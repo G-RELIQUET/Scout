@@ -4,10 +4,28 @@ Scout never reads, copies or stores Claude credentials: the command finds them
 by itself. Behaviour checked on 23 December 2026 with version 2.1.332.
 """
 
+import asyncio
+import contextlib
+import json
+import logging
+import os
+import signal
+import subprocess
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from scout.core.codec import to_plain
+from scout.core.errors import (
+    BrainReplyError,
+    ClaudeMissingError,
+    ClaudeSignedOutError,
+    GaugeUnreadableError,
+)
+
+log = logging.getLogger(__name__)
 
 ISOLATION = (
     "--safe-mode",
@@ -19,6 +37,27 @@ ISOLATION = (
     "--no-session-persistence",
 )
 """No tool, no MCP server, no setting or CLAUDE.md of the user, no session kept."""
+
+SIGNED_OUT = (
+    "Claude Code n'est relié à aucun compte."
+    " Pour vous connecter, lancez la commande « scout login »."
+)
+
+_QUICK = 30.0  # seconds, for what doesn't ask Claude anything
+
+_KEPT_VARIABLES = ("CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_GIT_BASH_PATH")
+
+_APART: dict[str, Any] = (
+    {"creationflags": subprocess.CREATE_NO_WINDOW}
+    if sys.platform == "win32"
+    else {"start_new_session": True}
+)
+"""No console window on Windows. Elsewhere, a group of its own: Ctrl-C is for Scout
+alone, and whatever the command started can be killed with it."""
+
+_SYSTEM_FOLDERS = (Path("/opt/homebrew/bin"), Path("/usr/local/bin"))
+_NPM_PROGRAM = Path("node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe")
+"""What npm's ``claude.cmd`` starts, from its own folder."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +75,14 @@ class Reply:
     duration_ms: int
 
 
+class WastedCallError(BrainReplyError):
+    """Claude was asked, for nothing. ``reply`` has no data, only what to record."""
+
+    def __init__(self, message: str, reply: Reply) -> None:
+        super().__init__(message)
+        self.reply = reply
+
+
 def locate(environ: Mapping[str, str] | None = None, platform: str | None = None) -> str:
     """Path of the ``claude`` command, found without running it.
 
@@ -46,7 +93,44 @@ def locate(environ: Mapping[str, str] | None = None, platform: str | None = None
 
     ``ClaudeMissingError`` says how to install Claude Code.
     """
-    raise NotImplementedError
+    environ = os.environ if environ is None else environ
+    platform = platform or sys.platform
+    chosen = environ.get("SCOUT_CLAUDE_PATH", "").strip()
+    if chosen:
+        path = Path(chosen)
+        places = [path.parent / _NPM_PROGRAM if path.suffix.lower() == ".cmd" else path]
+        problem = "Le réglage SCOUT_CLAUDE_PATH ne mène pas à Claude Code : corrigez-le."
+    else:
+        places = _usual_places(environ, platform)
+        problem = "Claude Code est introuvable sur cet ordinateur."
+    for place in places:
+        if os.access(place, os.X_OK) and place.is_file():
+            return str(place.absolute())
+    raise _missing(problem, platform)
+
+
+def _usual_places(environ: Mapping[str, str], platform: str) -> list[Path]:
+    windows = platform == "win32"
+    folders = [Path(folder) for folder in environ.get("PATH", "").split(os.pathsep)]
+    folders = [folder for folder in folders if folder.is_absolute()]
+    home = environ.get("USERPROFILE" if windows else "HOME")
+    if home:
+        folders.append(Path(home, ".local", "bin"))
+    if windows:
+        names = (Path("claude.exe"), _NPM_PROGRAM)
+        return [folder / name for name in names for folder in folders]
+    return [folder / "claude" for folder in (*folders, *_SYSTEM_FOLDERS)]
+
+
+def _missing(problem: str, platform: str) -> ClaudeMissingError:
+    terminal, line = (
+        ("PowerShell", "irm https://claude.ai/install.ps1 | iex")
+        if platform == "win32"
+        else ("un terminal", "curl -fsSL https://claude.ai/install.sh | bash")
+    )
+    return ClaudeMissingError(
+        f"{problem} Pour installer Claude Code, ouvrez {terminal} et collez cette ligne : {line}"
+    )
 
 
 class Claude:
@@ -75,7 +159,15 @@ class Claude:
 
         It also holds an e-mail address and names: they are dropped on the spot.
         """
-        raise NotImplementedError
+        code, answer = await self._run("auth", "status", seconds=_QUICK)
+        signed_in, plan = answer.get("loggedIn"), answer.get("subscriptionType")
+        if not isinstance(signed_in, bool):
+            log.warning("claude auth status: exit code %s, no usable answer", code)
+            raise BrainReplyError(
+                "Claude Code ne dit pas si un compte est connecté."
+                " Mettez-le à jour avec la commande « claude update »."
+            )
+        return Account(signed_in, plan if signed_in and plan and isinstance(plan, str) else None)
 
     async def usage(self) -> str:
         """The text of ``claude -p "/usage"``. Costs no token.
@@ -85,7 +177,18 @@ class Claude:
         would make the command unavailable. ``GaugeUnreadableError`` when the
         command fails or takes more than 30 seconds.
         """
-        raise NotImplementedError
+        code, answer = await self._run(
+            "-p", "/usage", "--output-format", "json", *ISOLATION, seconds=_QUICK
+        )
+        text = answer.get("result")
+        if code != 0 or answer.get("is_error") or not isinstance(text, str):
+            log.warning("claude -p /usage: exit code %s, no usable answer", code)
+            raise GaugeUnreadableError(
+                "Claude Code n'a pas donné votre consommation à Scout, qui réessaiera tout seul."
+                " Si ce message reste, mettez Claude Code à jour avec la commande"
+                " « claude update »."
+            )
+        return text
 
     async def ask(
         self,
@@ -99,14 +202,156 @@ class Claude:
         """One question, one answer in the imposed format (``structured_output``).
 
         ``prompt`` goes through standard input: it is long and untrusted, and a
-        command line is short and visible to other programs. Slash commands are
-        disabled, so a listing that starts with « / » is only text.
+        command line is short and visible to other programs. ``_as_plain_text``
+        makes it harmless: where the text says « @ », a quote of it holds U+FF20.
 
         ``ClaudeSignedOutError`` for « Not logged in », ``BrainReplyError`` for any
         other failure, a timeout or an answer without the imposed format.
         """
-        raise NotImplementedError
+        code, answer = await self._run(
+            "-p",
+            "--output-format",
+            "json",
+            "--model",
+            model,
+            "--system-prompt",
+            system,
+            "--json-schema",
+            json.dumps(to_plain(schema)),
+            "--disable-slash-commands",
+            *ISOLATION,
+            seconds=seconds,
+            text=_as_plain_text(prompt),
+        )
+        reply = _read_reply(answer, model)
+        failed = code != 0 or answer.get("is_error")
+        if reply.data is not None and not failed:
+            return reply
+        # « Not logged in · Please run /login », « Login expired · Please run /login »
+        if failed and "/login" in str(answer.get("result")):
+            raise ClaudeSignedOutError(SIGNED_OUT)
+        log.warning("claude -p: exit code %s, no usable answer", code)
+        problem = "Claude n'a pas donné de réponse utilisable. Scout réessaiera tout seul."
+        if answer:
+            raise WastedCallError(problem, reply)
+        raise BrainReplyError(problem)  # the command itself refused: Claude was never asked
 
     async def sign_in(self) -> Account:
         """Run the official ``claude auth login`` in the user's terminal, then check."""
-        raise NotImplementedError
+        await _finish(await self._start("auth", "login"))
+        return await self.account()
+
+    async def _run(
+        self, *arguments: str, seconds: float, text: str | None = None
+    ) -> tuple[int | None, dict[str, Any]]:
+        """The exit code and the JSON answer, empty when it is anything else.
+
+        Out of time, it reads like an error reported by the command.
+        """
+        process = await self._start(
+            *arguments,
+            stdin=subprocess.DEVNULL if text is None else subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            **_APART,
+        )
+        # "replace": half an emoji, cut by a careless site, must not stop the reading.
+        given = None if text is None else text.encode("utf-8", "replace")
+        try:
+            output = await _finish(process, given, seconds)
+        except TimeoutError:
+            log.warning("claude %s: stopped after %s seconds", arguments[0], seconds)
+            return None, {"is_error": True, "duration_ms": round(seconds * 1000)}
+        return process.returncode, _read_object(output)
+
+    async def _start(self, *arguments: str, **options: Any) -> asyncio.subprocess.Process:
+        command = (locate(),) if self._command is None else self._command
+        self._folder.mkdir(parents=True, exist_ok=True)
+        try:
+            return await asyncio.create_subprocess_exec(
+                *command, *arguments, cwd=self._folder, env=_clean_environment(), **options
+            )
+        except OSError as error:
+            log.warning("claude did not start: %s", error)
+            problem = "Claude Code ne démarre pas sur cet ordinateur."
+            raise _missing(problem, sys.platform) from error
+
+
+async def _finish(
+    process: asyncio.subprocess.Process, given: bytes | None = None, seconds: float | None = None
+) -> bytes:
+    """Its output, once it ends by itself. ``TimeoutError`` when its time is up.
+
+    Interrupted for any reason, it is killed: nothing goes on behind Scout's back.
+    """
+    try:
+        async with asyncio.timeout(seconds):
+            output, _ = await process.communicate(given)
+            return output
+    except BaseException:
+        _kill(process)
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(5):  # a helper out of reach may keep the pipe open
+                await process.wait()
+        raise
+
+
+def _kill(process: asyncio.subprocess.Process) -> None:
+    gone = contextlib.suppress(ProcessLookupError, PermissionError)
+    with gone:
+        process.kill()
+    if sys.platform != "win32":
+        with gone:  # its helpers, when it has a group of its own
+            os.killpg(process.pid, signal.SIGKILL)
+
+
+def _as_plain_text(prompt: str) -> str:
+    """Whatever the options, Claude Code acts on two things in a question.
+
+    A « / » at the very start is taken for a command, and « @path » attaches that
+    file of the computer, even without any tool. Seen with version 2.1.332.
+    """
+    return "Texte :\n" + prompt.replace("@", "\uff20")
+
+
+def _clean_environment() -> dict[str, str]:
+    """What the command needs, without what would replace the subscription."""
+    return {
+        name: value
+        for name, value in os.environ.items()
+        if name in _KEPT_VARIABLES
+        or not (name == "CLAUDECODE" or name.startswith(("ANTHROPIC_", "CLAUDE_CODE_")))
+    }
+
+
+def _read_object(output: bytes) -> dict[str, Any]:
+    """The error is dropped here: it would carry the raw output along."""
+    try:
+        answer = json.loads(output)
+    except ValueError:
+        return {}
+    return answer if isinstance(answer, dict) else {}
+
+
+def _read_reply(answer: Mapping[str, Any], asked: str) -> Reply:
+    models = _part(answer, "modelUsage")
+    usage = _part(answer, "usage")
+    return Reply(
+        data=answer.get("structured_output"),
+        # Several models when the command used another one for itself.
+        model=min(models, key=lambda name: asked not in name, default=asked),
+        input_tokens=_count(
+            usage, "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"
+        ),
+        output_tokens=_count(usage, "output_tokens"),
+        duration_ms=_count(answer, "duration_ms"),
+    )
+
+
+def _part(answer: Mapping[str, Any], name: str) -> Mapping[str, Any]:
+    part = answer.get(name)
+    return part if isinstance(part, dict) else {}
+
+
+def _count(part: Mapping[str, Any], *names: str) -> int:
+    return sum(value for name in names if isinstance(value := part.get(name), int))

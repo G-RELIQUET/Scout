@@ -111,6 +111,7 @@ Le relevé des annonces ne consomme rien sur l'abonnement : seules la lecture et
 ### Appeler Claude
 
 - **Sans outil et sans contexte personnel.** Mode sûr, aucun outil, aucun serveur MCP, aucun réglage ni `CLAUDE.md` de l'utilisateur, dossier vide, aucune trace de session.
+- **Avec un texte neutralisé.** Même sans outil, Claude Code prend un « / » en tête de question pour une commande et joint le fichier désigné par « @chemin ». Scout place donc une ligne fixe devant chaque texte et y remplace « @ » par « ＠ ».
 - **Par lots.** Plusieurs annonces par appel, pour limiter le nombre d'appels. La taille du lot se règle au jalon 4, sur mesures.
 - **Avec un format imposé.** L'option `--json-schema` contraint la réponse, vérifiée de nouveau à la réception.
 - **Avec le modèle adapté.** Haiku pour lire, Sonnet pour noter, désignés par leur nom court pour suivre les mises à jour.
