@@ -4,21 +4,43 @@ It knows nothing of listings. What there is to do comes as ``Task`` objects,
 each with its own pace: sites, mailbox, listings sent by the user.
 """
 
+import asyncio
+import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
-from datetime import timedelta
-from typing import Protocol
+from contextlib import suppress
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
+from functools import partial
+from typing import Any, Protocol
 
-from scout.brain.guard import Ruling
+from scout.brain.guard import Permission, Ruling
+from scout.core import french
 from scout.core.clock import Clock
-from scout.core.state import Control, ControlKind, RunReport
+from scout.core.errors import ScoutError
+from scout.core.state import (
+    Control,
+    ControlKind,
+    LoopSnapshot,
+    LoopStatus,
+    PauseReason,
+    RunOutcome,
+    RunReport,
+)
 from scout.store import Store
+
+log = logging.getLogger(__name__)
 
 TICK = timedelta(seconds=10)
 GAUGE_WHILE_WORKING = timedelta(minutes=5)
 GAUGE_WHILE_WAITING = timedelta(minutes=15)
 STOP_WITHIN = timedelta(seconds=20)
 KEEP_JOURNAL = timedelta(days=30)
+
+# Beyond that, something hangs: it is cancelled, and the loop goes on.
+_READING_AT_MOST = timedelta(minutes=2)
+_ANSWER_AT_MOST = timedelta(minutes=5)
+
+_GUARD = "the reading of the gauge"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -46,6 +68,52 @@ Handler = Callable[[Control], Awaitable[str]]
 """Does what a request asks and returns the French answer shown to the user."""
 
 
+class _Job:
+    """Work going on beside the loop: a pass, a reading of the gauge, an answer."""
+
+    def __init__(
+        self,
+        action: Callable[[], Awaitable[Any]],
+        at_most: timedelta,
+        now: datetime,
+        row: int = 0,
+    ) -> None:
+        self.work = asyncio.ensure_future(_call(action))
+        self.started_at = now
+        self.row = row  # of the run or of the request it belongs to
+        self.cut: RunOutcome | None = None  # why the loop cancelled it
+        self._at_most = at_most
+        self._beats = 0
+        self._cancelled_at: datetime | None = None
+
+    def beat(self, now: datetime) -> None:
+        """Counted in beats: the time the computer sleeps is not time spent working."""
+        self._beats += 1
+        if self._beats * TICK >= self._at_most:
+            self.cancel(RunOutcome.TOO_LONG, now)
+
+    def cancel(self, why: RunOutcome, now: datetime) -> None:
+        """May be repeated: code that swallows a cancellation gets another one."""
+        self.cut = self.cut or why
+        if _elapsed(self._cancelled_at, STOP_WITHIN, now):
+            self._cancelled_at = now
+            self.work.cancel()
+
+
+async def _call(action: Callable[[], Awaitable[Any]]) -> Any:
+    return await action()
+
+
+def _elapsed(since: datetime | None, length: timedelta, now: datetime) -> bool:
+    """Also true when it never began, or in the future: the computer had a wrong time."""
+    return since is None or not since <= now < since + length
+
+
+def _shown(error: BaseException, otherwise: str) -> str:
+    """Only the message of an expected problem is written for the user."""
+    return (str(error) if isinstance(error, ScoutError) else "") or otherwise
+
+
 class Loop:
     def __init__(
         self,
@@ -61,6 +129,27 @@ class Loop:
         self._tasks = tuple(tasks)
         self._clock = clock
         self._handlers = dict(handlers or {})
+
+        self._wake: asyncio.Future[None] | None = None
+        self._stopping = False
+        self._opened = False
+        self._started_at = clock.now()
+        self._tidied_at: datetime | None = None
+
+        # Two reasons to pause, and neither lifts the other.
+        self._user_pause = False
+        self._ruling: Ruling | None = None  # the last one
+        self._read_at: datetime | None = None
+
+        # What goes on beside the loop.
+        self._passes: dict[str, _Job] = {}
+        self._answering: dict[ControlKind, _Job] = {}
+        self._reading: _Job | None = None
+
+        self._turns: dict[str, datetime] = {}  # last start of each task. Without one, it is due
+        self._obeyed: set[int] = set()  # requests whose answer isn't saved yet
+        self._unsaved: list[tuple[Any, ...]] = []  # writes, repeated until they succeed
+        self._failing: dict[str, str] = {}  # what fails at the moment, and how
 
     async def run(self) -> None:
         """Work until ``request_stop``. The caller holds the ``LoopLock``.
@@ -100,7 +189,20 @@ class Loop:
         A database that stays locked, or a failed reading, is logged and tried
         again at the next tick. Only ``request_stop`` ends the loop.
         """
-        raise NotImplementedError
+        self._wake = asyncio.get_running_loop().create_future()
+        self._started_at = self._clock.now()
+        tick: asyncio.Future[None] | None = None
+        try:
+            while not self._stopping:
+                ticking = tick is None or tick.done()
+                self._attempt(self._beat, self._clock.now(), ticking)
+                if ticking:
+                    tick = asyncio.ensure_future(self._clock.sleep(TICK.total_seconds()))
+                await self._first_of(tick, self._wake)
+        finally:
+            if tick is not None:
+                tick.cancel()
+            await self._wind_up()
 
     def request_stop(self) -> None:
         """Ask for a clean end, from any thread or signal handler. Safe to repeat.
@@ -108,4 +210,328 @@ class Loop:
         Running tasks are cancelled and get ``STOP_WITHIN`` to finish. The last
         snapshot says ``STOPPED``.
         """
-        raise NotImplementedError
+        self._stopping = True
+        wake = self._wake
+        if wake is not None:
+            with suppress(RuntimeError):  # the event loop is already closed
+                wake.get_loop().call_soon_threadsafe(lambda: wake.done() or wake.set_result(None))
+
+    async def _first_of(self, *signals: asyncio.Future[None]) -> None:
+        """Wait for one of the signals, or for the end of something beside the loop."""
+        await asyncio.wait(
+            {*signals, *(job.work for job in self._jobs())}, return_when=asyncio.FIRST_COMPLETED
+        )
+
+    async def _wind_up(self) -> None:
+        """Cancel everything, leave it ``STOP_WITHIN`` to end, then say goodbye."""
+        now = self._clock.now()
+        self._collect(now)
+        for job in self._jobs():
+            job.cancel(RunOutcome.INTERRUPTED, now)
+        limit = asyncio.ensure_future(self._clock.sleep(STOP_WITHIN.total_seconds()))
+        while self._jobs() and not limit.done():
+            await self._first_of(limit)
+            self._collect(self._clock.now())
+        limit.cancel()
+
+        now = self._clock.now()
+        for name, job in self._passes.items():
+            log.warning("pass %r ignores its cancellation: left behind", name)
+            self._unsaved.append((self._store.runs.finish, job.row, job.cut, RunReport(), now))
+        self._passes.clear()
+        if self._opened or self._attempt(self._open, now):
+            self._save(
+                replace(
+                    self._snapshot(now),
+                    status=LoopStatus.STOPPED,
+                    pause_reason=PauseReason.USER if self._user_pause else None,
+                    resume_at=None,
+                    next_pass_at=None,
+                )
+            )
+
+    # One beat.
+
+    def _beat(self, now: datetime, ticking: bool) -> None:
+        """Look at everything once, without waiting for anything.
+
+        Comes at every ``TICK``, and in between as soon as something has ended.
+        """
+        if not self._opened and not self._attempt(self._open, now):
+            return
+        just_read = self._collect(now)
+        self._attempt(self._obey_requests, now)
+        self._hold_back(now, ticking)
+        if just_read:
+            self._attempt(self._start_due, now)
+        # Only on a tick: otherwise, a pass that can't start would be tried without a rest.
+        if ticking and self._must_read(now):
+            self._reading = _Job(self._guard.check, _READING_AT_MOST, now)
+        self._save(self._snapshot(now))
+        if ticking and _elapsed(self._tidied_at, timedelta(days=1), now):
+            self._attempt(self._tidy, now)
+
+    def _attempt(self, step: Callable[..., object], *arguments: Any) -> bool:
+        """A step that fails is logged, and doesn't prevent the others."""
+        name = getattr(step, "__qualname__", repr(step))
+        try:
+            step(*arguments)
+        except Exception as error:
+            if self._is_news(name, error):
+                log.exception("%s failed, tried again every %s", name, TICK)
+            return False
+        self._works(name)
+        return True
+
+    def _is_news(self, name: str, error: BaseException) -> bool:
+        """The same failure at every beat, for hours, would push all the rest out of the log."""
+        known = self._failing.get(name) == repr(error)
+        self._failing[name] = repr(error)
+        return not known
+
+    def _works(self, name: str) -> None:
+        if self._failing.pop(name, None) is not None:
+            log.info("%s works again", name)
+
+    def _open(self, now: datetime) -> None:
+        """Pick up where the last run ended, before anything is written over it."""
+        previous = self._recall(self._store.loop.read)
+        self._store.runs.close_interrupted(now)
+        for task in self._tasks:
+            last = self._recall(self._store.runs.last_done, task.name)
+            if last is not None:
+                self._turns[task.name] = last.started_at
+        self._user_pause = previous is not None and previous.pause_reason is PauseReason.USER
+        self._opened = True
+
+    def _recall(self, read: Callable[..., Any], *arguments: Any) -> Any:
+        """None for what another version of Scout wrote and this one can't read."""
+        try:
+            return read(*arguments)
+        except ValueError:  # from ``scout.core.codec``: trying again won't help
+            log.exception("the last run left something unreadable, Scout starts without it")
+            return None
+
+    def _tidy(self, now: datetime) -> None:
+        self._store.controls.forget_before(now - KEEP_JOURNAL)
+        self._store.runs.forget_before(now - KEEP_JOURNAL)
+        self._tidied_at = now
+
+    # What has ended.
+
+    def _jobs(self) -> list[_Job]:
+        reading = [self._reading] if self._reading is not None else []
+        return [*self._passes.values(), *self._answering.values(), *reading]
+
+    def _collect(self, now: datetime) -> bool:
+        """Take note of what has ended. True when the gauge has just been read."""
+        for task in self._tasks:
+            job = self._passes.get(task.name)
+            if job is not None and job.work.done():
+                del self._passes[task.name]
+                self._note_pass(task, job, now)
+        for kind, job in list(self._answering.items()):
+            if job.work.done():
+                del self._answering[kind]
+                self._note_answer(job, now)
+        job = self._reading
+        if job is None or not job.work.done():
+            return False
+        self._reading = None
+        return self._note_reading(job)
+
+    def _note_pass(self, task: Task, job: _Job, now: datetime) -> None:
+        report, outcome = RunReport(), RunOutcome.DONE
+        try:
+            report = job.work.result()
+        except (Exception, asyncio.CancelledError) as error:
+            outcome = RunOutcome.FAILED
+            if job.cut is None or not isinstance(error, asyncio.CancelledError):
+                log.error("pass %r failed", task.name, exc_info=error)
+                sentence = (
+                    f"{task.label} : un problème inattendu a interrompu ce passage."
+                    " Scout réessaiera au prochain."
+                )
+                report = RunReport(errors=(_shown(error, sentence),))
+        outcome = job.cut or outcome
+        if outcome is RunOutcome.INTERRUPTED:  # picked up as soon as Scout may work again
+            self._turns.pop(task.name, None)
+        self._unsaved.append((self._store.runs.finish, job.row, outcome, report, now))
+
+    def _note_answer(self, job: _Job, now: datetime) -> None:
+        try:
+            answer = job.work.result()
+        except (Exception, asyncio.CancelledError) as error:
+            if job.cut is RunOutcome.INTERRUPTED:  # the request waits for the next start
+                return
+            log.error("request %d failed", job.row, exc_info=error)
+            sentence = "Scout n'a pas pu traiter cette demande. Réessayez dans quelques minutes."
+            answer = _shown(error, sentence)
+        self._unsaved.append((self._store.controls.answer, job.row, answer, now))
+
+    def _note_reading(self, job: _Job) -> bool:
+        try:
+            ruling = job.work.result()
+        except (Exception, asyncio.CancelledError) as error:
+            if job.cut is not RunOutcome.INTERRUPTED and self._is_news(_GUARD, error):
+                log.error("%s failed, tried again every %s", _GUARD, TICK, exc_info=error)
+            return False
+        self._works(_GUARD)
+        if self._ruling is None or ruling.permission is not self._ruling.permission:
+            log.info("the guard says %s", ruling.permission)
+        self._ruling, self._read_at = ruling, job.started_at
+        return True
+
+    # What may run.
+
+    @property
+    def _limited(self) -> bool:
+        return self._ruling is not None and self._ruling.permission is Permission.STOP
+
+    @property
+    def _paused(self) -> bool:
+        return self._user_pause or self._limited
+
+    def _hold_back(self, now: datetime, ticking: bool) -> None:
+        """Cancel what takes too long and, during a pause, every pass."""
+        if ticking:
+            for job in self._jobs():
+                job.beat(now)
+        if self._paused:
+            for job in self._passes.values():
+                job.cancel(RunOutcome.INTERRUPTED, now)
+
+    def _due(self, now: datetime) -> list[Task]:
+        return [
+            task
+            for task in self._tasks
+            if task.name not in self._passes
+            and _elapsed(self._turns.get(task.name), task.every, now)
+        ]
+
+    def _start_due(self, now: datetime) -> None:
+        if self._paused:
+            return
+        for task in self._due(now):
+            row = self._store.runs.start(task.name, now)
+            self._turns[task.name] = now
+            self._passes[task.name] = _Job(task.run, task.at_most, now, row)
+
+    def _must_read(self, now: datetime) -> bool:
+        """Before every pass, at the end of a limit, and at a steady pace anyway."""
+        if self._reading is not None:
+            return False
+        if _GUARD in self._failing:
+            return True
+        if self._limited:
+            resume_at = self._ruling.resume_at
+            if resume_at is not None and self._read_at < resume_at <= now:
+                return True
+        elif not self._user_pause and self._due(now):
+            return True
+        pace = GAUGE_WHILE_WORKING if self._passes else GAUGE_WHILE_WAITING
+        return _elapsed(self._read_at, pace, now)
+
+    # Requests.
+
+    def _obey_requests(self, now: datetime) -> None:
+        waiting = self._store.controls.waiting()
+        self._obeyed.intersection_update(control.id for control in waiting)
+        gauge_awaited = self._ruling is None and _GUARD not in self._failing
+        for control in waiting:
+            if gauge_awaited and control.kind in (ControlKind.RESUME, ControlKind.RUN_NOW):
+                return  # the answer depends on the first reading. The next ones keep their order
+            if control.id not in self._obeyed and control.kind not in self._answering:
+                self._attempt(self._obey, control, now)
+
+    def _obey(self, control: Control, now: datetime) -> None:
+        answer = None
+        match control.kind:
+            case ControlKind.PAUSE:
+                self._user_pause = True
+                answer = "Scout est en pause. Il reprendra quand vous le lui demanderez."
+            case ControlKind.RESUME:
+                self._user_pause = False
+                answer = "Scout est en marche."
+                if self._limited:
+                    answer = f"Votre pause est levée, mais Scout attend encore. {self._limit(now)}."
+            case ControlKind.RUN_NOW:
+                answer = self._run_now(now)
+            case kind if kind in self._handlers:
+                action = partial(self._handlers[kind], control)
+                self._answering[kind] = _Job(action, _ANSWER_AT_MOST, now, control.id)
+            case _:
+                answer = (
+                    "Cette version de Scout ne sait pas répondre à cette demande."
+                    " Mettez Scout à jour, puis relancez-le."
+                )
+        self._obeyed.add(control.id)
+        if answer is not None:
+            self._unsaved.append((self._store.controls.answer, control.id, answer, now))
+
+    def _run_now(self, now: datetime) -> str:
+        if self._user_pause:
+            return (
+                "Scout est en pause, à votre demande."
+                " Pour qu'il fasse un passage, demandez-lui d'abord de reprendre."
+            )
+        self._turns.clear()
+        if self._limited:
+            return f"Scout est en pause. {self._limit(now)} et fera alors le passage demandé."
+        if self._tasks and not self._due(now):
+            return "Un passage est déjà en cours. Scout en fera un autre juste après."
+        return "C'est noté. Scout vérifie votre limite Claude, puis commence un passage."
+
+    def _limit(self, now: datetime) -> str:
+        """Why Scout waits, and until when. The caller ends the sentence."""
+        weekly = self._ruling.pause_reason is PauseReason.WEEKLY_LIMIT
+        resume_at = self._resume_at(now)
+        return (
+            f"La limite {'hebdomadaire' if weekly else 'de 5 heures'} de votre abonnement Claude"
+            " est presque atteinte, et Scout vous laisse ce qui reste. Il reprendra "
+            + (french.when(resume_at, now) if resume_at else "dès qu'elle sera remise à zéro")
+        )
+
+    # What everyone else sees.
+
+    def _resume_at(self, now: datetime) -> datetime | None:
+        """End of the limit. None when unknown, or announced for a time already past."""
+        resume_at = self._ruling.resume_at if self._limited else None
+        return resume_at if resume_at is not None and resume_at > now else None
+
+    def _next_pass_at(self, now: datetime) -> datetime | None:
+        """None when nobody knows: nothing to do, or a pause without a known end."""
+        resume_at = self._resume_at(now)
+        if self._user_pause or not self._tasks or (self._limited and resume_at is None):
+            return None
+        turns = [(self._turns.get(task.name), task.every) for task in self._tasks]
+        first = min(now if _elapsed(turn, every, now) else turn + every for turn, every in turns)
+        return max(first, resume_at or now)
+
+    def _snapshot(self, now: datetime) -> LoopSnapshot:
+        ruling = self._ruling
+        reason = PauseReason.USER if self._user_pause else None
+        if self._limited and not self._user_pause:
+            reason = ruling.pause_reason
+        problem = ruling.problem if ruling is not None else None
+        if _GUARD in self._failing:
+            problem = (
+                "Scout n'arrive pas à vérifier votre limite Claude, et ne commence aucun passage"
+                " en attendant. Il réessaie sans arrêt. Si cela dure, relancez-le."
+            )
+        return LoopSnapshot(
+            status=LoopStatus.PAUSED if self._paused else LoopStatus.RUNNING,
+            started_at=self._started_at,
+            heartbeat_at=now,
+            pause_reason=reason,
+            resume_at=None if self._user_pause else self._resume_at(now),
+            working_on=tuple(self._passes),
+            next_pass_at=self._next_pass_at(now),
+            gauge=ruling.gauge if ruling is not None else None,
+            brain_problem=problem,
+        )
+
+    def _save(self, snapshot: LoopSnapshot) -> None:
+        """The state first: a pause is confirmed once it would survive a crash."""
+        if self._attempt(self._store.loop.save, snapshot):
+            self._unsaved = [write for write in self._unsaved if not self._attempt(*write)]
