@@ -1,6 +1,6 @@
 # Contribuer à Scout
 
-Merci de votre aide. Le [cadrage](docs/cadrage.md) est terminé et le développement commence. Les avis sur les critères et les sources comptent autant que le code. Ouvrez un ticket pour en discuter avant d'écrire une fonctionnalité.
+Merci de votre aide. Le [cadrage](docs/cadrage.md) est terminé et le [socle](docs/roadmap.md#jalon-1-socle) est en cours. Les avis sur les critères et les sources comptent autant que le code. Ouvrez un ticket pour en discuter avant d'écrire une fonctionnalité.
 
 ## Trois règles sans exception
 
@@ -32,8 +32,19 @@ Ajouter une source sera la contribution la plus utile une fois le jalon 2 livré
 
 1. Copiez le dépôt sur votre compte GitHub, avec le bouton « Fork ».
 2. Créez-y une branche par sujet, par exemple `source-orpi`.
-3. Ouvrez une demande de fusion (« pull request ») vers `main`. Dites ce qui change et comment vous l'avez vérifié.
-4. Les tests se lancent seuls. Le mainteneur relit, puis fusionne.
+3. Vérifiez votre travail :
+
+   ```sh
+   python -m venv .venv                      # une seule fois
+   source .venv/bin/activate                 # Windows : .venv\Scripts\activate
+   python -m pip install --editable ".[dev]" # une seule fois
+   python -m pytest
+   ruff check .
+   ruff format .
+   ```
+
+4. Ouvrez une demande de fusion (« pull request ») vers `main`. Dites ce qui change et comment vous l'avez vérifié.
+5. Les tests se relancent seuls sur macOS, Linux et Windows. Le mainteneur relit, puis fusionne.
 
 `main` est la version publique : elle doit toujours marcher, et personne n'y écrit directement. Les branches `jalon-1`, `jalon-2-3` et suivantes portent le travail en cours des mainteneurs.
 

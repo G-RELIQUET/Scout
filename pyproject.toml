@@ -18,7 +18,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.4", "ruff>=0.14"]
+dev = ["pytest>=8.4", "ruff>=0.17,<0.18"] # a new ruff may bring new rules
 
 [project.scripts]
 scout = "scout.cli:main"
@@ -31,7 +31,6 @@ version = { attr = "scout.__version__" }
 
 [tool.setuptools.packages.find]
 include = ["scout*"]
-namespaces = false
 
 [tool.setuptools.package-data]
 scout = ["store/migrations/*.sql", "dashboard/static/*", "prompts/*.md"]

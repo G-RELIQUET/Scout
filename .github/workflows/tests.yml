@@ -22,7 +22,7 @@ jobs:
       fail-fast: false # show every system that fails, not only the first
       matrix:
         system: [ubuntu-latest, macos-latest, windows-latest]
-        python: ["3.11", "3.15"] # the oldest Scout accepts, the latest stable
+        python: ["3.11", "3.13", "3.15"] # the oldest accepted, the one users get, the latest
     # One command per step: on Windows, only the last one of a step can fail it.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

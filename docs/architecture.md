@@ -22,7 +22,7 @@ Validée le 23 décembre 2026. Des détails peuvent encore bouger pendant le dé
    scout/brain : appels à Claude + garde-fou      scout/core : vocabulaire commun
 ```
 
-La recherche et la présentation sont deux processus. L'un peut s'arrêter ou planter sans toucher l'autre. Ils ne s'importent jamais et communiquent par la base. Un test le vérifiera dès le jalon 1.
+La recherche et la présentation sont deux processus. L'un peut s'arrêter ou planter sans toucher l'autre. Ils ne s'importent jamais et communiquent par la base. Un test le vérifie à partir de ce tableau.
 
 | Module | Rôle | Peut importer |
 |---|---|---|
