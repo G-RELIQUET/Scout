@@ -202,8 +202,8 @@ class Claude:
         """One question, one answer in the imposed format (``structured_output``).
 
         ``prompt`` goes through standard input: it is long and untrusted, and a
-        command line is short and visible to other programs. Slash commands are
-        disabled, so a listing that starts with « / » is only text.
+        command line is short and visible to other programs. ``_as_plain_text``
+        makes it harmless: where the text says « @ », a quote of it holds U+FF20.
 
         ``ClaudeSignedOutError`` for « Not logged in », ``BrainReplyError`` for any
         other failure, a timeout or an answer without the imposed format.
@@ -221,7 +221,7 @@ class Claude:
             "--disable-slash-commands",
             *ISOLATION,
             seconds=seconds,
-            text=prompt,
+            text=_as_plain_text(prompt),
         )
         reply = _read_reply(answer, model)
         failed = code != 0 or answer.get("is_error")
@@ -303,6 +303,15 @@ def _kill(process: asyncio.subprocess.Process) -> None:
     if sys.platform != "win32":
         with gone:  # its helpers, when it has a group of its own
             os.killpg(process.pid, signal.SIGKILL)
+
+
+def _as_plain_text(prompt: str) -> str:
+    """Whatever the options, Claude Code acts on two things in a question.
+
+    A « / » at the very start is taken for a command, and « @path » attaches that
+    file of the computer, even without any tool. Seen with version 2.1.332.
+    """
+    return "Texte :\n" + prompt.replace("@", "\uff20")
 
 
 def _clean_environment() -> dict[str, str]:

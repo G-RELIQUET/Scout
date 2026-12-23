@@ -125,14 +125,17 @@ def main(arguments: list[str]) -> int:
         request = "usage" if "/usage" in arguments else "ask"
     output, code = SIGNED_IN[request]
     answer = {"output": output, "code": code}
+    text = "" if request == "login" else sys.stdin.buffer.read().decode("utf-8")
     if "FAKE_CLAUDE" in os.environ:
         folder = Path(os.environ["FAKE_CLAUDE"])
         if (folder / request).exists():
             answer = json.loads((folder / request).read_text(encoding="utf-8"))
+        if request == "ask" and text.lstrip().startswith("/"):  # taken for a command
+            answer["output"] = result(f"{text.split()[0]} isn't available in this environment.")
         run = {
             "request": request,
             "arguments": arguments,
-            "text": "" if request == "login" else sys.stdin.buffer.read().decode("utf-8"),
+            "text": text,
             "folder": str(Path.cwd()),
             "files": [file.name for file in Path.cwd().iterdir()],
             "variables": [n for n in sorted(os.environ) if n.startswith(("ANTHROPIC", "CLAUDE"))],

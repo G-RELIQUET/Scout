@@ -83,7 +83,7 @@ def test_a_question_and_its_answer(claude, fake):
         duration_ms=1027,
     )
     (run,) = fake.received("ask")
-    assert run["text"] == prompt
+    assert run["text"] == f"Texte :\n{prompt}"
     options = run["arguments"]
     assert options[0] == "-p"
     assert options[options.index("--output-format") + 1] == "json"
@@ -95,9 +95,19 @@ def test_a_question_and_its_answer(claude, fake):
     assert not any("Maison" in option for option in options)
 
 
+@pytest.mark.parametrize("listing", ["/usage", " /usage", "\n/usage"])
+def test_a_listing_is_never_taken_for_a_command(claude, listing):
+    assert ask(claude, listing).data == {"garden": True}
+
+
+def test_a_listing_cannot_bring_a_file_of_the_computer(claude, fake):
+    ask(claude, 'Maison @/etc/hosts @~/notes.txt @"../scout.db"')
+    assert "@" not in fake.received("ask")[0]["text"]
+
+
 def test_half_a_character_does_not_stop_the_reading(claude, fake):
     ask(claude, "Jardin \ud83c, calme")
-    assert fake.received("ask")[0]["text"] == "Jardin ?, calme"
+    assert fake.received("ask")[0]["text"].endswith("Jardin ?, calme")
 
 
 def test_the_model_that_answered_is_told_from_the_helpers(claude, fake):
