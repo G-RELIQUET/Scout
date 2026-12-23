@@ -315,7 +315,7 @@ def test_the_fake_store_is_faithful(fake, real):
 
 
 @simulated
-async def test_a_day_holds_the_exact_number_of_passes(world):
+async def test_a_day_holds_the_exact_number_of_passes(world, caplog):
     sites = world.work("sites", every=2 * HOUR, lasts=20 * MINUTE)
     mailbox = world.work("mailbox", every=10 * MINUTE, lasts=30 * SECOND)
     async with world.running(sites, mailbox):
@@ -328,6 +328,7 @@ async def test_a_day_holds_the_exact_number_of_passes(world):
         assert set(sites.starts + mailbox.starts) <= set(world.guard.reads)
         beats = [snapshot.heartbeat_at for snapshot in world.store.loop.saved]
         assert max(later - sooner for sooner, later in pairwise(beats)) == TICK
+        assert caplog.messages == ["the guard says go. No problem."]
 
 
 @simulated
@@ -614,6 +615,18 @@ async def test_a_problem_to_fix_is_looked_at_more_often(world):
 
 
 @simulated
+async def test_the_log_notes_a_ruling_once(world, caplog):
+    async with world.running(world.work()):
+        for ruling in (GO, NO_GAUGE):
+            world.guard.ruling = ruling
+            await world.clock.advance(3 * HOUR)
+        assert [line for line in caplog.messages if line.startswith("the guard says")] == [
+            "the guard says go. No problem.",
+            "the guard says no_claude. Vérifiez votre connexion Internet.",
+        ]
+
+
+@simulated
 async def test_without_claude_collecting_goes_on(world):
     sites = world.work()
     world.guard.ruling = Ruling(permission=Permission.NO_CLAUDE, problem="Connectez-vous à Claude.")
@@ -667,7 +680,8 @@ async def test_a_guard_that_breaks_is_tried_again_at_the_next_beat(world, errors
         assert await world.answer(ControlKind.PAUSE)
         for kind in (ControlKind.RESUME, ControlKind.RUN_NOW):
             assert "ne commence aucun passage" in await world.answer(kind)
-        assert len(errors()) == 1  # not one per beat
+        (error,) = errors()  # not one per beat
+        assert "broken" in str(error.exc_info[1])
 
         world.guard.failure = None
         await world.clock.advance(TICK)
@@ -810,14 +824,25 @@ async def test_no_request_lifts_the_limit(world, kind):
         assert sites.starts == ([START, reset] if kind is ControlKind.RUN_NOW else [START])
 
 
+@pytest.mark.parametrize(
+    ("reason", "resume_at", "name", "end"),
+    [
+        (PauseReason.FIVE_HOUR_LIMIT, START + 2 * HOUR, "limite de 5 heures", "à 11:00"),
+        (PauseReason.WEEKLY_LIMIT, None, "limite hebdomadaire", "dès qu'elle sera remise à zéro"),
+    ],
+)
 @simulated
-async def test_the_answer_knows_the_limit_from_the_first_second(world):
-    world.guard.limit(START + 2 * HOUR)
+async def test_the_answer_knows_the_limit_from_the_first_second(
+    world, reason, resume_at, name, end
+):
+    world.guard.limit(resume_at, reason)
     world.guard.takes = SECOND
     control = world.ask(ControlKind.RUN_NOW)
     async with world.running(world.work()):
         await world.clock.advance(SECOND)
-        assert "à 11:00" in world.store.controls.get(control).answer
+        answer = world.store.controls.get(control).answer
+        assert f"La {name} de votre abonnement Claude est presque atteinte" in answer
+        assert f"Il reprendra {end} et fera alors le passage demandé." in answer
 
 
 @simulated
@@ -847,6 +872,18 @@ async def test_the_two_pauses_are_independent(world):
 async def test_a_request_nobody_knows_is_answered_too(world):
     async with world.running():
         assert "Mettez Scout à jour" in await world.answer(ControlKind.TEST_MAILBOX)
+
+
+@simulated
+async def test_the_number_of_a_forgotten_request_may_come_back(world):
+    """SQLite gives it again once the journal is tidied."""
+    async with world.running():
+        assert await world.answer(ControlKind.PAUSE)
+        await world.clock.advance(TICK)
+        world.store.controls.all.clear()
+        assert await world.answer(ControlKind.RESUME)
+        assert list(world.store.controls.all) == [1]
+        assert world.state.status is LoopStatus.RUNNING
 
 
 @simulated
@@ -881,7 +918,8 @@ async def test_a_handler_that_fails_gives_an_answer(world, errors, failure, sent
 
     async with world.running(handlers={ControlKind.TEST_MAILBOX: handler}):
         assert sentence in await world.answer(ControlKind.TEST_MAILBOX)
-        assert len(errors()) == 1
+        (error,) = errors()
+        assert error.exc_info[1] is failure
 
 
 @simulated
@@ -906,7 +944,7 @@ async def test_a_request_cut_by_the_end_waits_for_the_next_start(world):
 
 
 @simulated
-async def test_a_locked_database_loses_nothing(world, errors):
+async def test_a_locked_database_loses_nothing(world, errors, caplog):
     sites = world.work(every=HOUR, lasts=5 * MINUTE)
     async with world.running(sites):
         await world.clock.advance(4 * MINUTE)
@@ -921,24 +959,28 @@ async def test_a_locked_database_loses_nothing(world, errors):
         first = world.store.runs.rows[1]
         assert (first.outcome, first.finished_at) == (RunOutcome.DONE, START + 5 * MINUTE)
         assert world.store.controls.get(control).answer
+        assert "works again" in caplog.text
         assert len(sites.starts) == 2
         await world.clock.advance(30 * MINUTE)
         assert len(sites.starts) == 2
 
 
+@pytest.mark.parametrize("until_the_end", [False, True])
 @simulated
-async def test_a_database_locked_at_start_does_not_lose_the_pause(world, errors, monkeypatch):
+async def test_a_database_locked_at_start_does_not_lose_the_pause(
+    world, errors, monkeypatch, until_the_end
+):
     sites = world.work()
     async with world.running(sites):
         await world.answer(ControlKind.PAUSE)
     read = Reluctant(monkeypatch, world.store.loop, "user_paused")
     async with world.running(sites):
         await world.clock.advance(MINUTE)
-        read.fails = False
+        read.fails = until_the_end
         await world.clock.advance(HOUR)
-        assert world.state.pause_reason is PauseReason.USER
-        assert len(sites.starts) == 1
-        assert len(errors()) == 1
+    assert world.state.pause_reason is PauseReason.USER
+    assert len(sites.starts) == 1
+    assert len(errors()) == 1
 
 
 @simulated
@@ -1052,6 +1094,28 @@ async def test_the_end_is_clean(world):
         assert world.state.next_pass_at is None
         assert world.outcomes == [RunOutcome.INTERRUPTED]
     loop.request_stop()
+    assert asyncio.all_tasks() == {asyncio.current_task()}
+
+
+@simulated
+async def test_a_pass_that_ends_with_the_loop_is_not_interrupted(world):
+    async def last():
+        loop.request_stop()
+        return RunReport(found=1)
+
+    task = Task(name="sites", label="Sites", every=HOUR, at_most=HOUR, run=last)
+    loop = Loop(world.store, world.guard, [task], world.clock)
+    await loop.run()
+    assert world.outcomes == [RunOutcome.DONE]
+
+
+@simulated
+async def test_a_stopped_loop_announces_nothing(world):
+    world.guard.limit(START + 2 * HOUR)
+    async with world.running(world.work()):
+        assert world.state.resume_at
+    assert world.state.status is LoopStatus.STOPPED
+    assert (world.state.pause_reason, world.state.resume_at) == (None, None)
 
 
 @simulated
@@ -1089,7 +1153,7 @@ async def test_a_reading_in_progress_does_not_delay_the_end(world):
 
 
 @simulated
-async def test_a_task_that_ignores_its_cancellation(world):
+async def test_a_task_that_ignores_its_cancellation(world, caplog):
     let_go = asyncio.Event()
 
     async def deaf():
@@ -1101,18 +1165,22 @@ async def test_a_task_that_ignores_its_cancellation(world):
     task = Task(name="sites", label="Sites", every=HOUR, at_most=10 * MINUTE, run=deaf)
     loop = Loop(world.store, world.guard, [task], world.clock)
     run = asyncio.create_task(loop.run())
-    await world.clock.advance(3 * HOUR)
-    assert len(world.store.runs.rows) == 1  # still running: never a second one
-    assert world.state.working_on == ("sites",)
+    try:
+        await world.clock.advance(3 * HOUR)
+        assert len(world.store.runs.rows) == 1  # still running: never a second one
+        assert world.state.working_on == ("sites",)
 
-    loop.request_stop()
-    await world.clock.advance(STOP_WITHIN - SECOND)
-    assert not run.done()
-    await world.clock.advance(SECOND)
-    assert run.done()
-    assert world.outcomes == [RunOutcome.TOO_LONG]
-    assert world.state.status is LoopStatus.STOPPED
-    let_go.set()
+        loop.request_stop()
+        await world.clock.advance(STOP_WITHIN - SECOND)
+        assert not run.done()
+        await world.clock.advance(SECOND)
+        assert run.done()
+        assert world.outcomes == [RunOutcome.TOO_LONG]
+        assert world.state.status is LoopStatus.STOPPED
+        assert world.state.working_on == ()
+        assert "left behind" in caplog.text
+    finally:
+        let_go.set()  # or a failure above would never end
 
 
 @simulated
@@ -1131,6 +1199,23 @@ async def test_a_cancelled_pass_has_time_to_finish_properly(world):
         await world.clock.advance(STOP_WITHIN)
         assert tidy == [START + TICK + 15 * SECOND]
         assert world.outcomes == [RunOutcome.INTERRUPTED]
+
+
+@simulated
+async def test_a_failure_while_being_cut_is_not_hidden(world, errors):
+    async def clumsy():
+        try:
+            await world.clock.sleep(3600)
+        finally:
+            raise ScoutError("Le disque est plein.")
+
+    task = Task(name="sites", label="Sites", every=HOUR, at_most=2 * HOUR, run=clumsy)
+    async with world.running(task):
+        await world.answer(ControlKind.PAUSE)
+        (run,) = world.store.runs.rows.values()
+        assert run.outcome is RunOutcome.INTERRUPTED
+        assert run.report.errors == ("Le disque est plein.",)
+        assert len(errors()) == 1
 
 
 @simulated

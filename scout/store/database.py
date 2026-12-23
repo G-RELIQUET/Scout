@@ -1,9 +1,10 @@
 """Opening, upgrading, reading and writing the SQLite file."""
 
+import shutil
 import sqlite3
 import time
 from collections.abc import Iterator, Mapping
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,11 @@ from scout.core.errors import StoreError
 
 MIGRATIONS = Path(__file__).parent / "migrations"
 WRITE_WAIT_SECONDS = 10.0
+
+_FULL = (
+    "Le disque est plein : Scout ne peut plus rien enregistrer."
+    " Libérez de la place, puis réessayez."
+)
 
 
 class Database:
@@ -212,10 +218,7 @@ def _explain(error: sqlite3.Error, path: Path) -> str:
                 " si cela dure, redémarrez votre ordinateur."
             )
         case sqlite3.SQLITE_FULL:
-            return (
-                "Le disque est plein : Scout ne peut plus rien enregistrer."
-                " Libérez de la place, puis réessayez."
-            )
+            return _FULL
         case (
             sqlite3.SQLITE_CANTOPEN
             | sqlite3.SQLITE_READONLY
@@ -235,6 +238,10 @@ def _explain(error: sqlite3.Error, path: Path) -> str:
 
 
 def _no_access(path: Path) -> str:
+    """On a full disk, SQLite mostly complains that it can't open a file of its own."""
+    with suppress(OSError):
+        if shutil.disk_usage(path.parent).free < 1_000_000:
+            return _FULL
     return (
         f"Scout n'a pas accès à ses données, dans le dossier « {path.parent} »."
         " Vérifiez que ce dossier existe et que vous avez le droit d'y écrire, puis réessayez."

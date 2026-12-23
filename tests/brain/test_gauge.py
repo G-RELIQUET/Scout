@@ -51,9 +51,11 @@ def test_a_doubtful_time_is_no_time(resets_at):
 def test_what_scout_does_not_know_changes_nothing():
     rows = usage_report()["rate_limits"]["limits"]
     other_place = {"model": None, "surface": {"display_name": "Ailleurs"}}
+    haiku = {"model": {"display_name": "Haiku"}, "surface": None}
     report = report_with(
         *rows,
         {"kind": "monthly", "percent": 99, "resets_at": None, "scope": None},
+        {"kind": "monthly_scoped", "percent": 99, "resets_at": None, "scope": haiku},
         {"kind": "weekly_scoped", "percent": 99, "resets_at": None, "scope": other_place},
         {"kind": "weekly_scoped", "percent": 99, "resets_at": None, "scope": None},
     )

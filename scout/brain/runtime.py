@@ -156,7 +156,8 @@ class Claude:
     """
 
     def __init__(self, folder: Path, command: Sequence[str] | None = None) -> None:
-        """``folder`` is empty, and created when missing.
+        """``folder`` is empty. Created when missing, but never its parent: a data folder
+        moved while Scout runs must not come back.
 
         ``command`` starts the program: a path, or an interpreter and a script.
         Without it, ``locate`` is asked at every run: Claude Code installed while
@@ -180,7 +181,7 @@ class Claude:
                 "Claude Code ne dit pas si un compte est connecté."
                 " Mettez-le à jour avec la commande « claude update »."
             )
-        return Account(signed_in, plan if signed_in and plan and isinstance(plan, str) else None)
+        return Account(signed_in, plan if plan and isinstance(plan, str) else None)
 
     async def usage(self) -> Mapping[str, Any]:
         """The report behind ``claude -p "/usage"``, for ``parse_usage``. No token.
@@ -292,7 +293,7 @@ class Claude:
 
     async def _start(self, *arguments: str, **options: Any) -> asyncio.subprocess.Process:
         command = (locate(),) if self._command is None else self._command
-        self._folder.mkdir(parents=True, exist_ok=True)
+        self._folder.mkdir(exist_ok=True)
         try:
             return await asyncio.create_subprocess_exec(
                 *command, *arguments, cwd=self._folder, env=_clean_environment(), **options

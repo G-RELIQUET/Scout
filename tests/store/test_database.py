@@ -1,12 +1,14 @@
 """The file itself: opening it, upgrading it, sharing it between processes."""
 
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
 import time
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -105,6 +107,8 @@ def test_a_database_out_of_reach_is_not_an_empty_one(path, tmp_path):
 
 
 def test_new_migrations_follow_a_copy_of_the_data(database, path, steps):
+    copy = path.with_name("scout.v0001.db")
+    copy.write_bytes(b"cut short by a power cut")
     with database.read():  # somebody is reading: what follows is not in the main file yet
         with database.write() as connection:
             connection.execute("UPDATE counter SET n = 7")
@@ -112,7 +116,6 @@ def test_new_migrations_follow_a_copy_of_the_data(database, path, steps):
         upgrade(path, migrations(steps, COUNTER, rename, "UPDATE counter SET total = total + 1;"))
     assert look(path, "SELECT total FROM counter") == [(8,)]
     assert look(path, "PRAGMA user_version") == [(3,)]
-    copy = path.with_name("scout.v0001.db")
     assert look(copy, "SELECT n FROM counter") == [(7,)]
     assert look(copy, "PRAGMA user_version") == [(1,)]
 
@@ -143,6 +146,7 @@ def test_a_wrong_migration_changes_nothing(database, path, steps):
     """
     with pytest.raises(StoreError) as problem:
         upgrade(path, migrations(steps, COUNTER, good, wrong))
+    assert str(problem.value).startswith("Scout n'a pas pu utiliser ses données")
     assert "nowhere" in str(problem.value.__cause__)
     assert look(path, "PRAGMA user_version") == [(1,)]
     assert look(path, "SELECT name FROM sqlite_schema") == [("counter",)]
@@ -317,6 +321,25 @@ def test_a_missing_database_is_not_replaced_by_an_empty_one(path):
     with pytest.raises(StoreError), Database(path).write():
         pass
     assert not path.exists()
+
+
+def test_a_full_disk_is_told_apart_from_a_closed_folder(path, monkeypatch):
+    with pytest.raises(StoreError, match="n'a pas accès"), Database(path).read():
+        pass
+    monkeypatch.setattr(shutil, "disk_usage", lambda folder: SimpleNamespace(free=4096))
+    with pytest.raises(StoreError, match="Le disque est plein"), Database(path).read():
+        pass
+
+
+def test_a_new_database_that_stays_busy_is_explained(path, steps, monkeypatch):
+    monkeypatch.setattr("scout.store.database.WRITE_WAIT_SECONDS", 0.05)
+    path.touch()
+    with closing(sqlite3.connect(path, isolation_level=None)) as other:
+        other.execute("BEGIN IMMEDIATE")
+        with pytest.raises(StoreError, match="Un autre programme"):
+            upgrade(path, migrations(steps, COUNTER))
+    upgrade(path, steps)
+    assert look(path, "SELECT n FROM counter") == [(0,)]
 
 
 def test_a_busy_database_is_explained(database, monkeypatch):

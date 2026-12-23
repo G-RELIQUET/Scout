@@ -81,6 +81,8 @@ def test_the_account_is_known_without_its_names(claude):
         ({"loggedIn": False, "authMethod": "none"}, 1, Account(signed_in=False)),
         ({"loggedIn": True, "authMethod": "api_key"}, 0, Account(signed_in=True)),
         ({**ACCOUNT, "subscriptionType": None}, 0, Account(signed_in=True)),
+        ({**ACCOUNT, "subscriptionType": ""}, 0, Account(signed_in=True)),
+        ({**ACCOUNT, "subscriptionType": {"name": "max"}}, 0, Account(signed_in=True)),
     ],
 )
 def test_no_plan_without_a_subscription(claude, fake, status, code, account):
@@ -140,6 +142,25 @@ def test_the_model_that_answered_is_told_from_the_helpers(claude, fake, asked):
     used = {"claude-opus-5-6": {}, "claude-sonnet-5-6": {}, "claude-haiku-5-5": {}}
     fake.prints("ask", result("", structured_output={}, usage=TOKENS, modelUsage=used))
     assert asked in ask(claude, model=asked).model
+
+
+def test_what_the_answer_does_not_say_stays_unknown(claude, fake):
+    fake.prints("ask", result("", structured_output={}))
+    unknown = Reply(data={}, model="haiku", input_tokens=None, output_tokens=None, duration_ms=0)
+    assert ask(claude) == unknown
+
+
+@pytest.mark.parametrize("call", CALLS.values())
+def test_what_the_command_complains_about_stays_off_the_screen(claude, capfd, call):
+    call(claude)
+    assert capfd.readouterr() == ("", "")
+
+
+def test_a_lost_data_folder_is_not_created_again(fake, tmp_path):
+    claude = Claude(tmp_path / "data" / "empty", COMMAND)
+    with pytest.raises(FileNotFoundError):
+        asyncio.run(claude.usage())
+    assert not (tmp_path / "data").exists()
 
 
 def test_the_command_runs_in_an_empty_folder_without_other_ways_to_pay(
@@ -209,6 +230,7 @@ def test_words_of_a_listing_are_not_taken_for_a_refusal(claude, fake, answer, is
         ("ask", result(PRIVATE, is_error=True), 1, BrainReplyError),
         ("ask", result(PRIVATE), 0, BrainReplyError),
         ("ask", result(PRIVATE, structured_output={}), 1, BrainReplyError),
+        ("ask", result(PRIVATE, structured_output={}, is_error=True), 0, BrainReplyError),
     ],
 )
 def test_a_failure_is_explained_without_quoting_the_command(
@@ -228,10 +250,11 @@ def test_a_failure_is_explained_without_quoting_the_command(
 
 
 @pytest.mark.parametrize("call", [*CALLS.values(), lambda claude: asyncio.run(claude.sign_in())])
-def test_without_the_command_every_call_says_how_to_install_it(tmp_path, call):
+def test_without_the_command_every_call_says_how_to_install_it(tmp_path, caplog, call):
     for claude in (Claude(tmp_path / "empty"), Claude(tmp_path / "empty", [str(tmp_path / "x")])):
         with pytest.raises(ClaudeMissingError, match=r"https://claude\.ai/install"):
             call(claude)
+    assert "claude did not start" in caplog.text  # with the reason, which the sentence leaves out
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="a script needs another form there")
@@ -277,19 +300,20 @@ def test_out_of_time_the_command_is_killed(claude, fake):
     assert all(is_gone(process) for process in run["processes"])
 
 
-def test_cancelled_the_command_is_killed(claude, fake):
-    fake.hangs("usage")
+@pytest.mark.parametrize(("request_", "call"), [("usage", Claude.usage), ("login", Claude.sign_in)])
+def test_cancelled_the_command_is_killed(claude, fake, request_, call):
+    fake.hangs(request_)
 
     async def scenario() -> None:
-        reading = asyncio.create_task(claude.usage())
-        while not fake.received("usage"):  # noqa: ASYNC110 (another process writes it)
+        running = asyncio.create_task(call(claude))
+        while not fake.received(request_):  # noqa: ASYNC110 (another process writes it)
             await asyncio.sleep(0.01)
-        reading.cancel()
+        running.cancel()
         with pytest.raises(asyncio.CancelledError):
-            await reading
+            await running
 
     asyncio.run(asyncio.wait_for(scenario(), 25))
-    (run,) = fake.received("usage")
+    (run,) = fake.received(request_)
     assert all(is_gone(process) for process in run["processes"])
 
 
@@ -297,12 +321,13 @@ def test_cancelled_the_command_is_killed(claude, fake):
     ("request_", "expected"),
     [("status", BrainReplyError), ("usage", GaugeUnreadableError), ("ask", BrainReplyError)],
 )
-def test_nothing_waits_forever(claude, fake, monkeypatch, request_, expected):
+def test_nothing_waits_forever(claude, fake, monkeypatch, caplog, request_, expected):
     monkeypatch.setattr(runtime, "_QUICK", 0.1)
     fake.hangs(request_)
     calls = {**CALLS, "ask": lambda claude: ask(claude, seconds=0.1)}
     with pytest.raises(expected, match="pas répondu à temps"):
         calls[request_](claude)
+    assert "stopped after 0.1 seconds" in caplog.text
 
 
 # --- Where the command is ---------------------------------------------------------

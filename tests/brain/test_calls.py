@@ -162,7 +162,7 @@ def test_a_question_cut_short_is_recorded_too(question, fake, calls):
     ((call, _),) = calls.kept
     assert (call.model, call.succeeded) == ("haiku", False)
     assert call.input_tokens is call.output_tokens is None
-    assert call.duration_ms > 0
+    assert 0 < call.duration_ms < 60_000
 
 
 def test_an_answer_already_paid_for_survives_a_failing_store(ask, calls, caplog):

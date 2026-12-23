@@ -219,7 +219,6 @@ class Loop:
         started with: nothing more is written then, not even the goodbye.
         """
         self._wake = asyncio.get_running_loop().create_future()
-        self._started_at = self._clock.now()
         tick: asyncio.Future[None] | None = None
         try:
             while not self._stopping and self._still_ours():
@@ -298,7 +297,7 @@ class Loop:
         if ticking and self._must_read(now):
             self._reading = _Job(self._guard.check, _READING_AT_MOST, now)
         self._save(self._snapshot(now))
-        if ticking and _elapsed(self._tidied_at, timedelta(days=1), now):
+        if _elapsed(self._tidied_at, timedelta(days=1), now):
             self._attempt(self._tidy, now)
 
     def _attempt(self, step: Callable[..., object], *arguments: Any) -> bool:
@@ -528,7 +527,7 @@ class Loop:
             return f"Scout est en pause. {self._limit(now)} et fera alors le passage demandé."
         if _GUARD in self._failing:
             return f"C'est noté. {_UNCHECKED}"
-        if self._tasks and not self._due(now):
+        if not self._due(now):
             return "Un passage est déjà en cours. Scout en fera un autre juste après."
         return "C'est noté. Scout vérifie votre limite Claude, puis commence un passage."
 

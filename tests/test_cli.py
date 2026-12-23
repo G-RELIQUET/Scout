@@ -225,7 +225,9 @@ def test_status_uses_the_folder_kept_for_claude_once_it_is_there(world, home, ra
 )
 def test_status_says_what_the_loop_is_doing(world, ran_before, capsys, snapshot, text):
     world.snapshot = snapshot
-    assert line(show(capsys), "État : ") == text
+    lines = show(capsys)
+    assert line(lines, "État : ") == text
+    assert not [text for text in lines if text.startswith("À corriger")]
 
 
 @pytest.mark.parametrize("status", [LoopStatus.RUNNING, LoopStatus.STOPPED])
@@ -265,9 +267,13 @@ def test_status_while_the_first_run_creates_its_database(world, home, capsys, fi
 
 def test_status_believes_the_lock_more_than_the_last_sign_of_life(world, ran_before, capsys):
     world.held = False  # killed a few seconds ago
-    world.snapshot = RUNNING
+    settings = Settings(ClaudeSettings(five_hour_max_percent=50))
+    world.snapshot = replace(RUNNING, brain_problem="Oublié.", settings=settings)
     assert line(show(capsys), "État : ").startswith("arrêté sans prévenir")
-    assert show_json(capsys)["loop"]["alive"] is False
+    data = show_json(capsys)
+    assert data["loop"]["alive"] is False
+    assert data["limits"]["five_hour_max_percent"] == 80  # those of the next start
+    assert data["problems"] == []
 
 
 def test_status_says_what_the_loop_complains_about(world, ran_before, capsys):
@@ -289,7 +295,8 @@ def test_status_lists_the_last_passes(world, ran_before, capsys):
         Run(6, "sites", begun[1], begun[1] + timedelta(minutes=5), RunOutcome.DONE,
             RunReport(found=1250, new=1)),
         Run(5, "sites", begun[2], begun[2] + timedelta(minutes=1), RunOutcome.FAILED, failed),
-        Run(4, "sites", begun[3], begun[3] + timedelta(hours=1), RunOutcome.TOO_LONG),
+        Run(4, "sites", begun[3], begun[3] + timedelta(hours=1), RunOutcome.TOO_LONG,
+            RunReport(found=2)),
         Run(3, "sites", begun[4], begun[4] + timedelta(days=3), RunOutcome.INTERRUPTED),
         Run(2, "sites", begun[5], begun[5], RunOutcome.DONE),  # one too many
     ]  # fmt: skip
@@ -301,7 +308,8 @@ def test_status_lists_the_last_passes(world, ran_before, capsys):
         "1\u202f250 annonces trouvées, 1 nouvelle",
         f"  sites, {when(begun[2], START)} : échec",
         "    Le site exemple ne répond pas.",
-        f"  sites, {when(begun[3], START)} : trop long, arrêté avant la fin",
+        f"  sites, {when(begun[3], START)} : trop long, arrêté avant la fin, "
+        "2 annonces trouvées, 0 nouvelle",
         f"  sites, {when(begun[4], START)} : interrompu",
     ]
 
@@ -353,6 +361,22 @@ def test_status_without_claude_still_shows_the_rest(world, capsys, account, text
     assert (data["gauge"], data["permission"], data["problems"]) == (None, "no_claude", [problem])
 
 
+def test_status_when_one_part_fails_alone(world, capsys):
+    world.account = BrainReplyError("Le compte est inconnu.")
+    lines = show(capsys)
+    assert line(lines, "À corriger : ") == "Le compte est inconnu."
+    assert line(lines, "Limite de 5 heures : ").startswith(percent(12))
+
+    world.account = Account(signed_in=True, plan="max")
+    world.ruling = StoreError("La jauge est inconnue.")
+    lines = show(capsys)
+    assert line(lines, "Claude : ") == "connecté, abonnement Max"
+    assert not [text for text in lines if text.startswith(("Limite", "Scout s'arrête"))]
+    data = show_json(capsys)
+    assert (data["gauge"], data["permission"]) == (None, None)
+    assert data["problems"] == ["La jauge est inconnue."]
+
+
 @pytest.mark.parametrize(
     ("held", "text"), [(True, "en marche"), (False, "arrêté. Pour le lancer : scout run")]
 )
@@ -395,6 +419,8 @@ def test_status_when_the_data_belong_to_someone_else(monkeypatch, world, home, r
 
 
 def test_status_with_wrong_settings_still_shows_the_rest(world, home, capsys):
+    gauge = replace(GAUGE, weekly_by_model={"haiku": Window(99, FRIDAY)})
+    world.ruling = Ruling(permission=Permission.STOP, gauge=gauge)
     write_settings(home, "claude:\n  five_hour_max_percents: 60\n")
     lines = show(capsys)
     assert "« five_hour_max_percent »" in line(lines, "À corriger : ")
@@ -434,13 +460,16 @@ def test_status_shows_the_limits_the_loop_obeys(world, home, ran_before, capsys,
     assert ("à son lancement" in "".join(lines)) is warned
 
 
-def test_status_shows_which_limit_is_reached(world, capsys):
+@pytest.mark.parametrize(
+    ("reached", "used", "other"), [("Sonnet", 85, "Haiku"), ("Haiku", 80, "Sonnet")]
+)
+def test_status_shows_which_limit_is_reached(world, capsys, reached, used, other):
     gauge = replace(
         GAUGE,
         five_hour=Window(0),
         weekly_by_model={
-            "sonnet": Window(85, FRIDAY),
-            "haiku": Window(79, FRIDAY),  # not reached
+            reached.lower(): Window(used, FRIDAY),
+            other.lower(): Window(79, FRIDAY),
             "fable": Window(99, FRIDAY),  # not used by Scout
         },
     )
@@ -451,8 +480,9 @@ def test_status_shows_which_limit_is_reached(world, capsys):
     assert line(lines, "Limite de 5 heures : ") == (
         f"{percent(0)} utilisé, heure de remise à zéro non précisée"
     )
-    assert line(lines, "Limite de la semaine pour Sonnet : ").startswith(f"{percent(85)} utilisés")
-    assert not [text for text in lines if "Fable" in text or "Haiku" in text]
+    week = line(lines, f"Limite de la semaine pour {reached} : ")
+    assert week.startswith(f"{percent(used)} utilisés")
+    assert not [text for text in lines if "Fable" in text or other in text]
     assert f"Scout s'arrête à {percent(80)} : limite atteinte." in lines
 
 

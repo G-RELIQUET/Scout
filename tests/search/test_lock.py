@@ -1,5 +1,6 @@
 """One loop per data folder, for real: files, processes and a brutal end."""
 
+import errno
 import subprocess
 import sys
 import threading
@@ -102,6 +103,20 @@ def test_a_lock_nobody_can_read_is_no_answer(path):
     path.mkdir()
     with pytest.raises(StoreError, match="dossier"):
         is_held(path)
+
+
+def test_a_disk_without_locks_is_not_a_loop_that_runs(path, monkeypatch):
+    """Some shared folders: Scout can't tell, so it neither starts nor claims anything."""
+    path.touch()
+
+    def refuses(_):
+        raise OSError(errno.ENOLCK, "no locks available")
+
+    monkeypatch.setattr(lock, "_take", refuses)
+    with pytest.raises(StoreError, match="disque de cet ordinateur"):
+        is_held(path)
+    with pytest.raises(StoreError, match="disque de cet ordinateur"), LoopLock(path):
+        pass
 
 
 def test_a_question_does_not_prevent_a_start(path):

@@ -204,6 +204,24 @@ service.tasks = lambda settings: [task]
 loop.STOP_WITHIN = timedelta(seconds=0.2)
 """
 
+STUCK = """
+import time
+from datetime import timedelta
+from scout.search import loop, service
+
+async def stuck():
+    time.sleep(60)
+
+hour = timedelta(hours=1)
+task = loop.Task(name="bloquée", label="Bloquée", every=hour, at_most=hour, run=stuck)
+service.tasks = lambda settings: [task]
+"""
+
+NOHUP = """
+import signal
+signal.signal(signal.SIGHUP, signal.SIG_IGN)
+"""
+
 WINDOWS = sys.platform == "win32"
 
 
@@ -303,6 +321,7 @@ def test_the_real_program_obeys_its_settings_and_the_gauge(private_home, fake):
         assert outcome == "done"
         assert from_text(now["loop"]["snapshot"]["next_pass_at"]) == from_text(began) + 45 * MINUTE
         assert now["limits"]["five_hour_max_percent"] == 30
+        assert now["loop"]["snapshot"]["settings"]["claude"]["five_hour_max_percent"] == 30
         assert (now["permission"], now["gauge"]["five_hour"]["percent"]) == ("go", 10)
         assert now["problems"] == []
         stop(running)
@@ -356,6 +375,32 @@ def test_the_real_program_ends_well_when_nobody_reads_it_any_more():
         finally:
             running.kill()
     assert status()["loop"]["snapshot"]["status"] == "stopped"
+
+
+@pytest.mark.skipif(WINDOWS, reason="there is no such signal there")
+def test_the_real_program_outlives_its_terminal_when_told_to():
+    running = scout("run", first=QUICK + NOHUP)
+    try:
+        before = news(wait_until(running, news))["heartbeat_at"]
+        running.send_signal(signal.SIGHUP)
+        wait_until(running, lambda now: news(now)["heartbeat_at"] > before)
+        stop(running, "SIGTERM")
+    finally:
+        running.kill()
+
+
+@pytest.mark.skipif(WINDOWS, reason="a console sends it another way")
+def test_a_second_ctrl_c_ends_a_program_that_is_stuck():
+    with scout("run", first=STUCK) as running:
+        try:
+            wait_until(running, lambda now: news(now).get("working_on"))
+            give_up = time.monotonic() + 20
+            while running.poll() is None and time.monotonic() < give_up:
+                running.send_signal(signal.SIGINT)
+                time.sleep(0.2)
+            assert running.poll() == -signal.SIGINT
+        finally:
+            running.kill()
 
 
 def test_a_task_deaf_to_its_cancellation_does_not_hold_the_program():

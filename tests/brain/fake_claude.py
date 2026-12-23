@@ -167,7 +167,7 @@ def main(arguments: list[str]) -> int:
             "files": [file.name for file in Path.cwd().iterdir()],
             "variables": [n for n in sorted(os.environ) if n.startswith(("ANTHROPIC", "CLAUDE"))],
             "attaches_files": os.environ.get("CLAUDE_CODE_DISABLE_ATTACHMENTS") != "1",
-            "processes": [os.getpid(), *(_start_helper() if answer.get("hangs") else [])],
+            "processes": [os.getpid(), *(_start_helper(request) if answer.get("hangs") else [])],
         }
         with (folder / "journal").open("a", encoding="utf-8") as journal:
             journal.write(json.dumps(run) + "\n")
@@ -177,11 +177,13 @@ def main(arguments: list[str]) -> int:
     if answer.get("hangs"):
         time.sleep(60)
     sys.stdout.buffer.write(answer["output"].encode("utf-8"))
+    if request != "login":
+        print(f"warning: {PRIVATE}", file=sys.stderr)
     return answer["code"]
 
 
-def _start_helper() -> list[int]:
-    if sys.platform == "win32":  # only the command itself is stopped there
+def _start_helper(request: str) -> list[int]:
+    if sys.platform == "win32" or request == "login":  # only the command itself is stopped then
         return []
     import subprocess  # slow to load, and rarely needed
 
