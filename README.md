@@ -1,0 +1,47 @@
+# Scout
+
+**Un agent open source qui cherche votre logement à votre place, avec votre abonnement Claude.**
+
+> **Projet en construction.** Le cadrage est terminé, le code commence. Il n'y a encore rien à installer.
+
+Vous décrivez votre recherche une fois. Tant que votre ordinateur est allumé, Scout relève les nouvelles annonces plusieurs fois par jour, écarte celles qui ne correspondent pas, note les autres en expliquant pourquoi, et les range dans un tableau de bord.
+
+## Comment il marchera
+
+1. **Vous décrivez votre recherche**, en une phrase ou dans un formulaire : ville ou périmètre, prix, surface, chambres, jardin, balcon, DPE, et une trentaine d'autres critères.
+2. **Scout relève les annonces** des réseaux d'agences et des agences de votre secteur. Pour Leboncoin, SeLoger, PAP et Bien'ici, il lit les alertes e-mail envoyées à une adresse réservée. Une extension de navigateur lui transmet l'annonce que vous regardez, là où les conditions du site le permettent.
+3. **Claude lit les descriptions** pour trouver ce que les filtres habituels ignorent : exposition, travaux, vis-à-vis, calme.
+4. **Vous triez** dans le tableau de bord. Chaque annonce arrive avec sa note, ses raisons et le lien vers l'original.
+
+## Installation
+
+Pas encore disponible. Une phrase suffira, à écrire dans [Claude Code](https://code.claude.com/docs/en/quickstart) :
+
+> Installe Scout depuis https://github.com/G-RELIQUET/Scout et guide-moi.
+
+Claude installera ce qui manque, vérifiera que tout marche et vous accompagnera jusqu'à votre première recherche.
+
+## Ses principes
+
+- **Chez vous.** Scout tourne sur votre machine et y enregistre ses données. Pas de compte Scout, pas de serveur Scout, aucun accès à votre boîte mail personnelle. Le texte des annonces et vos souhaits sont envoyés à Claude, chez Anthropic.
+- **Sans facture en plus.** Scout utilise votre abonnement Claude. Claude limite ce qu'un abonné peut consommer par tranche de 5 heures : Scout s'arrête à 80 % de cette limite, pour vous en laisser.
+- **Correct avec les sites.** Il se présente, respecte `robots.txt` (le fichier où un site indique ce qu'un robot peut lire), va lentement et s'arrête au premier refus. Il écarte les sites dont les conditions interdisent les robots ou l'extraction. Il ne contourne aucune protection.
+- **Honnête.** Une information absente est affichée comme absente.
+
+## Documentation
+
+| Document | Contenu |
+|---|---|
+| [Cadrage](docs/cadrage.md) | Le projet, les décisions, les questions ouvertes, les risques |
+| [Critères](docs/criteres.md) | Tout ce que l'on pourra demander à Scout |
+| [Sources](docs/sources.md) | Les sites étudiés, le cadre légal, les règles de collecte |
+| [Architecture](docs/architecture.md) | Les deux moitiés, la boucle, le garde-fou, les données |
+| [Jalons](docs/roadmap.md) | Ce qui sera livré, dans quel ordre |
+
+## Contribuer
+
+Les avis sur les critères et les sources sont les plus utiles en ce moment. Voir [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Licence
+
+[AGPL-3.0](LICENSE). Scout s'inspire de [Sellbird](https://github.com/ethanplusai/sellbird), sans en reprendre le code. Il n'est affilié ni à Anthropic, ni aux sites d'annonces cités.

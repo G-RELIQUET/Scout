@@ -1,0 +1,56 @@
+# Contribuer à Scout
+
+Merci de votre aide. Le [cadrage](docs/cadrage.md) est terminé et le développement commence. Les avis sur les critères et les sources comptent autant que le code. Ouvrez un ticket pour en discuter avant d'écrire une fonctionnalité.
+
+## Trois règles sans exception
+
+### 1. Aucune vraie donnée dans le dépôt
+
+Le dépôt est public. Ne mettez jamais dans un commit, un test, un ticket ou une demande d'ajout :
+
+- une vraie annonce, sa description, ses photos ou son adresse ;
+- le nom, le téléphone ou l'e-mail d'un vendeur, d'un agent ou d'une agence ;
+- votre propre recherche, votre budget ou votre base `data/`.
+
+Pour un test, écrivez une annonce inventée qui reproduit la structure de la page. Les vraies pages utiles à la mise au point vont dans `tests/fixtures/private/`, ignoré par git. Les noms de sites et de réseaux peuvent être cités.
+
+### 2. Aucun contournement
+
+Une source qui refuse les robots n'est pas forcée. Les captchas, les faux navigateurs, la rotation d'adresses IP et les API privées d'applications mobiles sont refusés. Les [règles de collecte](docs/sources.md#règles-que-le-code-impose-à-toutes-les-sources) s'appliquent à toutes les sources.
+
+### 3. Aucun identifiant Claude
+
+Scout passe par la commande `claude` officielle. Le code ne lit, ne copie et ne stocke jamais les identifiants de connexion.
+
+## Choisir un travail
+
+Chaque jalon se divise en lots qui ne touchent pas aux mêmes fichiers ([jalons](docs/roadmap.md#ordre-et-travail-en-parallèle)). Prenez un lot à la fois : une source, un lecteur d'alerte, une page du tableau de bord. Annoncez-le dans un ticket, pour que deux personnes ne modifient pas les mêmes fichiers.
+
+Ajouter une source sera la contribution la plus utile une fois le jalon 2 livré. Remplissez la [liste de contrôle](docs/sources.md#ajouter-une-source) et joignez-la à votre demande.
+
+## Proposer un changement
+
+1. Copiez le dépôt sur votre compte GitHub, avec le bouton « Fork ».
+2. Créez-y une branche par sujet, par exemple `source-orpi`.
+3. Ouvrez une demande de fusion (« pull request ») vers `main`. Dites ce qui change et comment vous l'avez vérifié.
+4. Les tests se lancent seuls. Le mainteneur relit, puis fusionne.
+
+`main` est la version publique : elle doit toujours marcher, et personne n'y écrit directement. Les branches `jalon-1`, `jalon-2-3` et suivantes portent le travail en cours des mainteneurs.
+
+## Code
+
+- Python 3.11 ou plus récent. Code et noms en anglais, interface et documentation en français.
+- `scout/search` et `scout/dashboard` ne s'importent jamais l'un l'autre.
+- Chaque comportement a son test. Aucun test n'appelle le réseau ni Claude.
+- Une erreur se signale. Une source en panne ne doit jamais passer pour une source sans annonce.
+- Proposez du code que vous avez écrit. Scout ne reprend le code d'aucun autre projet, Sellbird et Fredy compris. Pour ajouter une bibliothèque, ouvrez d'abord un ticket.
+
+## Commits
+
+Écrivez vos messages en français. Signez vos commits pour certifier que vous avez le droit de proposer ce code ([Developer Certificate of Origin](https://developercertificate.org/)) :
+
+```sh
+git commit -s -m "Décrire le changement"
+```
+
+Votre contribution est publiée sous [AGPL-3.0](LICENSE).

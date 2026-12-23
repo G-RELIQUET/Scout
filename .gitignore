@@ -1,0 +1,37 @@
+# Local instructions for the coding agent: per machine, never published
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+
+# User data: searches, collected listings, logs
+data/
+*.db
+*.db-shm
+*.db-wal
+exports/
+
+# Secrets and local settings
+.env
+*.env
+scout.yaml
+
+# Real e-mails and real pages kept locally while building parsers
+tests/fixtures/private/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# Editors and systems
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

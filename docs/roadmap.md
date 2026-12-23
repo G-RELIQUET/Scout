@@ -1,0 +1,168 @@
+# Jalons
+
+Chaque jalon livre quelque chose d'utilisable et se termine par une validation.
+
+| Jalon | Résultat | État |
+|---|---|---|
+| 0. Cadrage | Décisions, critères et sources validés | Terminé le 23 décembre 2026 |
+| 1. Socle | Une boucle qui tourne à vide et s'arrête à 80 % | **En cours** |
+| 2. Collecte | Cinq réseaux d'agences en base, sans IA | À venir |
+| 3. Tableau de bord | Régler sa recherche et trier | À venir |
+| 4. Lecture par Claude | Descriptions lues, notes expliquées | À venir |
+| 5. Grands portails | Leboncoin, SeLoger et autres, par alertes e-mail et par extension | À venir |
+| 6. Couverture maximale | Jusqu'à dix-neuf réseaux, les agences locales, doublons regroupés | À venir |
+| 7. Données publiques | Prix du marché, risques, temps de trajet, carte | À venir |
+| 8. Version 1.0 | Installation sans terminal | À venir |
+
+## Ordre et travail en parallèle
+
+```
+0 ── 1 ──┬── 2 Collecte ─────────┬── 4 ──┬── 5 Grands portails ────┬── 8
+         └── 3 Tableau de bord ──┘       ├── 6 Couverture ─────────┤
+                                         └── 7 Données publiques ──┘
+```
+
+Les jalons 2 et 3 avancent en même temps : ils ne se rejoignent que par la base, dont la structure est fixée au jalon 1. Les jalons 5, 6 et 7 aussi. Chacun garde sa propre validation.
+
+À l'intérieur d'un jalon, le travail se divise en lots qui ne touchent pas aux mêmes fichiers. Une source d'annonces, un lecteur d'alerte ou une page du tableau de bord forme un lot : c'est aussi la bonne taille pour une première contribution.
+
+## Jalon 0. Cadrage
+
+**Contenu**
+
+- Valider les [décisions](cadrage.md#décisions).
+- Valider la [liste des critères](criteres.md).
+- Lire les conditions d'utilisation des sources. Fait le 23 décembre 2026 pour la première vague et l'essentiel de la deuxième ([résultat](sources.md#état-des-sources)).
+
+**Fini quand** les décisions et la liste des critères sont validées, et que chaque source de la première vague a un avis daté sur ses conditions d'utilisation. C'est le cas depuis le 23 décembre 2026. La recherche réelle pour les essais est attendue avant le jalon 2.
+
+## Jalon 1. Socle
+
+**Contenu**
+
+- Commandes `scout run` et `scout status`.
+- Base et migrations, réglages, dossier utilisateur, verrou contre un double lancement.
+- Boucle : passages, pauses, arrêt propre, reprise après veille.
+- Module `brain` : appel isolé, jauge, arrêt à 80 %.
+- Tests automatiques sur macOS, Linux et Windows. Modèles de tickets et de demandes d'ajout.
+- Installation guidée, première version : une phrase écrite dans Claude Code installe Scout et vérifie qu'il marche. Chaque jalon suivant la complète.
+
+**Fini quand**
+
+- la boucle tourne 24 heures à vide sans erreur ;
+- `scout status` affiche la vraie jauge et son heure de remise à zéro ;
+- une jauge simulée à 80 % provoque l'arrêt, puis la reprise après la remise à zéro ;
+- sur un ordinateur où Scout est absent, la phrase d'installation mène à un `scout status` qui fonctionne ;
+- un test échoue si la recherche et la présentation s'importent l'une l'autre ;
+- aucun test n'appelle le réseau ni Claude.
+
+## Jalon 2. Collecte
+
+Safti ouvre la voie : ville et date dans le plan de site, données complètes sur la fiche. IAD, Orpi, Foncia et Citya suivent en parallèle.
+
+**Contenu**
+
+- Règles communes de collecte : nom du robot, `robots.txt`, rythme, plafond, arrêt au premier refus.
+- Contrat d'une source, étapes 1, 2, 3, 4 et 9 de la [boucle](architecture.md#la-boucle-de-recherche).
+- Règle de chaque critère, communes et rayon.
+- Les cinq réseaux de la première vague.
+
+**Fini quand**
+
+- les cinq réseaux donnent de vraies annonces correspondant à la recherche d'essai, avec prix, surface, pièces, ville et lien (zone élargie pour un réseau qui n'y a rien) ;
+- un second passage lancé aussitôt n'ouvre aucune fiche déjà lue ;
+- une annonce retenue est relue une fois par jour au plus, et une baisse de prix simulée est enregistrée ;
+- un refus simulé met la source en pause et apparaît dans `scout status` ;
+- le journal montre au moins trois secondes entre deux requêtes à un même site.
+
+## Jalon 3. Tableau de bord
+
+**Contenu**
+
+- Pages Nouveautés, Suivi, Ma recherche, Sources et État.
+- Formulaire de critères avec les trois niveaux. Export et import d'une recherche.
+- Garder, écarter avec un motif, prendre des notes. Les annonces écartées par Scout restent consultables.
+- Commandes `scout dashboard` et `scout demo`, la seconde avec des annonces inventées.
+- Utilisable au clavier et lisible dans une fenêtre étroite. Il ne s'ouvre que sur l'ordinateur où Scout est installé.
+
+**Fini quand** une personne qui découvre Scout règle sa recherche et trie dix annonces sans aide, et que tout se fait au clavier et dans une fenêtre étroite.
+
+## Jalon 4. Lecture par Claude
+
+**Contenu**
+
+- Lecture des descriptions, avec citation pour chaque fait.
+- Note et explication en une phrase, souhaits libres compris.
+- Saisie de la recherche par une phrase.
+- Consommation affichée.
+
+**Fini quand**
+
+- sur 50 annonces annotées à la main, au moins 95 % des faits extraits sont justes, et tous ont une citation ;
+- un viager est écarté quand la recherche l'exclut ;
+- une pause au milieu d'un lot ne fait ni perdre ni relire deux fois une annonce ;
+- une annonce piégée, qui contient des consignes pour l'IA, est lue comme une annonce ordinaire ;
+- la consommation moyenne par annonce est mesurée et publiée dans la documentation.
+
+## Jalon 5. Grands portails
+
+**Contenu**
+
+- Lecture d'une [adresse e-mail dédiée](sources.md#alertes-e-mail-et-accès-à-la-messagerie), en lecture seule.
+- Lecture des alertes de Leboncoin, SeLoger, PAP et Bien'ici.
+- Extension pour Chrome et Firefox : un clic envoie l'annonce affichée.
+- Ajout d'une annonce par copier-coller.
+- Guides illustrés : créer ses alertes, installer l'extension.
+
+**Fini quand**
+
+- une alerte reçue de chacun des quatre portails devient une annonce au relevé suivant, sans qu'aucun e-mail soit modifié ;
+- le journal ne montre aucune requête de Scout vers ces portails ;
+- un clic sur une annonce affichée la fait apparaître dans Scout en moins d'une minute, sauf pendant une pause à 80 % ou sur un site dont les conditions l'interdisent ;
+- un test vérifie que l'extension ne demande aucun accès permanent aux sites et que son code n'ouvre ni onglet ni page.
+
+## Jalon 6. Couverture maximale
+
+**Contenu**
+
+- La [deuxième vague](sources.md#deuxième-vague-jalon-6) de réseaux.
+- Les agences locales : découverte autour de la zone de recherche, contrôle de leurs conditions, lecture générique.
+- Regroupement du même bien publié sur plusieurs sites, annulable d'un clic.
+- Demandes d'accord aux réseaux qui interdisent les robots.
+
+**Fini quand**
+
+- douze réseaux au moins sont actifs, ceux du jalon 2 compris ;
+- dans le département d'essai, chaque agence indépendante qui a un site est classée : lue, illisible, ou fermée par un refus ou par ses conditions ;
+- trois sur quatre au moins de celles qui affichent leurs prix et l'autorisent sont lues ;
+- sur 100 regroupements vérifiés à la main, deux au plus sont faux.
+
+## Jalon 7. Données publiques
+
+**Contenu**
+
+- Prix au m² comparé aux ventes récentes de la commune.
+- Risques connus à proximité.
+- Temps de trajet vers une adresse.
+- Carte.
+
+**Fini quand** chaque fiche affiche ces informations avec leur source et leur date, ou indique pourquoi elles manquent.
+
+## Jalon 8. Version 1.0
+
+**Contenu**
+
+- Installeurs macOS et Windows, si l'installation par Claude ne suffit pas.
+- Lancement au démarrage, mise à jour.
+- Premier lancement guidé, connexion à Claude comprise.
+- Extension publiée dans les boutiques de Chrome et de Firefox.
+- Notification système, guide utilisateur.
+- Audit de sécurité et avis d'un juriste sur la collecte.
+
+**Fini quand** une personne sans connaissance technique installe Scout, le connecte à Claude et voit ses premières annonces, seule.
+
+À prévoir : un compte développeur Apple et un certificat Windows pour signer les installeurs, et des [frais d'inscription](https://developer.chrome.com/docs/webstore/register) à la boutique de Chrome.
+
+## Après la 1.0
+
+Location, consultation depuis un téléphone, avis par personne dans un foyer, zone dessinée sur la carte, accès aux annonces depuis Claude.

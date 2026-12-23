@@ -1,0 +1,116 @@
+# Cadrage
+
+État au 23 décembre 2026 : cadrage validé, aucune fonctionnalité développée. Le développement commence au [jalon 1](roadmap.md#jalon-1-socle).
+
+## Ce que Scout fait
+
+Scout cherche un logement à votre place. Vous décrivez votre recherche une fois. Tant que l'ordinateur est allumé, il relève les nouvelles annonces plusieurs fois par jour, écarte celles qui ne correspondent pas, note les autres en expliquant pourquoi, puis les range dans un tableau de bord. Il tourne sur votre ordinateur, avec votre propre abonnement Claude.
+
+Il se compose de deux moitiés indépendantes, reliées par une base de données :
+
+| | Recherche | Présentation |
+|---|---|---|
+| Rôle | Relever, trier, noter | Montrer, régler, décider |
+| Fonctionne | En boucle, sans personne devant l'écran | Quand vous ouvrez le tableau de bord |
+| Utilise Claude | Pour lire les descriptions et noter | Pour préremplir les critères à partir d'une phrase |
+| Écrit | Annonces, prix, notes | Critères, favoris, refus |
+
+## Ce que Scout ne fait pas
+
+- Il ne contacte ni agence ni vendeur.
+- Il ne contourne aucune protection : captcha, blocage, connexion obligatoire.
+- Il ne republie pas les annonces. Chaque fiche renvoie à l'annonce d'origine.
+- Il ne donne pas d'avis juridique, financier ou technique sur un bien.
+
+## Parcours visé pour la version 1.0
+
+1. **Installer.** Vous écrivez une phrase dans Claude Code, le programme d'Anthropic qui relie l'ordinateur à votre abonnement : « Installe Scout depuis https://github.com/G-RELIQUET/Scout et guide-moi ». Claude installe ce qui manque, vérifie que tout marche et ouvre le tableau de bord. Un installeur à double-cliquer est aussi prévu.
+2. **Connecter Claude.** Scout se sert de la connexion de Claude Code. Si elle manque, il lance la connexion officielle.
+3. **Décrire sa recherche.** Une phrase suffit : « maison avec jardin à 20 minutes de Nantes, 350 000 € maximum ». Scout en tire un formulaire prérempli, à corriger et à valider.
+4. **Choisir ses sources.** Des réseaux d'agences à cocher, des alertes e-mail à brancher, une extension de navigateur pour les grands portails.
+5. **Trier.** Les annonces arrivent classées. On garde, ou on écarte avec un motif.
+
+## Où saisir ses critères
+
+Dans le tableau de bord. Un fichier de configuration écarterait la plupart des utilisateurs, et une faute de frappe y passerait inaperçue.
+
+Un fichier `scout.yaml` existe aussi, mais il est facultatif et ne contient que des réglages techniques (fréquence, seuils, port). Une recherche peut être exportée puis importée, pour la partager ou la sauvegarder.
+
+## Pourquoi en local
+
+- **Les règles d'Anthropic excluent un site en ligne.** Une application tierce ne peut ni proposer la connexion Claude.ai, ni faire passer des requêtes par l'abonnement de ses utilisateurs ([règles officielles](https://code.claude.com/docs/en/legal-and-compliance)). Un site « connectez votre compte Claude » est donc impossible. Les mêmes règles précisent qu'elles n'empêchent pas un utilisateur de se connecter à Claude Code, non modifié, avec son propre abonnement. Scout s'appuie sur ce cas, mais elles ne parlent pas explicitement d'un outil local comme lui (voir [Risques](#risques)).
+- **Un serveur commun changerait la nature du projet.** Il rassemblerait les annonces pour tous les utilisateurs, comme Jinka, condamné en 2025 pour ses extractions sur SeLoger ([détails](sources.md#cadre-légal)).
+- **Les recherches restent chez vous.** Elles sont enregistrées sur votre machine, sans serveur Scout. Une partie en sort pour que Scout fonctionne : votre phrase de départ et vos souhaits vont à Claude, chez Anthropic ; l'adresse d'un trajet va au service public de l'IGN ; OpenStreetMap et les sites consultés voient la zone recherchée.
+
+En contrepartie, Scout ne travaille que si l'ordinateur est allumé, et le tableau de bord ne s'ouvre que sur cet ordinateur. À la reprise, Scout rattrape son retard : la plupart des réseaux publient la liste complète de leurs annonces, et les e-mails attendent dans la boîte. Une annonce publiée puis retirée pendant l'arrêt lui échappe, et d'autres peuvent lui échapper sur les sites sans liste complète.
+
+## Principes
+
+- **Pas de modèle quand une règle suffit.** Prix, surface et distance se calculent. Claude lit le texte libre et évalue les souhaits.
+- **Toute note s'explique.** Un fait tiré d'une description garde la citation qui le prouve.
+- **Une information absente reste « non précisée ».** Scout ne la devine pas et n'écarte pas l'annonce en silence.
+- **Une panne se voit.** Une source bloquée s'affiche comme bloquée, jamais comme « aucune annonce ».
+- **L'abonnement sert d'abord à son propriétaire.** Claude limite la consommation par tranche de 5 heures. À 80 % de cette limite, Scout s'arrête.
+
+## Décisions
+
+| N° | Sujet | Décision | État |
+|---|---|---|---|
+| D1 | Licence | AGPL-3.0, projet ouvert aux contributions | Validé |
+| D2 | Moteur | Abonnement Claude de l'utilisateur, par la commande `claude` officielle | Validé |
+| D3 | Limite de 5 heures | Arrêt complet de la boucle à 80 %, reprise après la remise à zéro | Validé |
+| D4 | Découpage | Deux moitiés, recherche et présentation | Validé |
+| D5 | Méthode | Travail par jalons, aucun développement avant la fin du cadrage | Validé |
+| D6 | Consignes d'agent | `CLAUDE.md` reste local ; les règles communes vont dans `CONTRIBUTING.md` | Validé |
+| D7 | Saisie des critères | Dans le tableau de bord, `scout.yaml` facultatif pour la technique | Validé |
+| D8 | Hébergement | En local uniquement | Validé |
+| D9 | Leboncoin, SeLoger et autres grands portails | Par leurs propres alertes e-mail et par une extension de navigateur, sans robot | Validé |
+| D10 | Périmètre de la 1.0 | Achat. La location vient après | Validé |
+| D11 | Installation | En ligne de commande pour les contributeurs d'abord, installeur grand public au jalon 8 | Validé |
+| D12 | Technique | Python 3.11+, FastAPI, SQLite, pages sans étape de compilation | Validé |
+| D13 | Code de Sellbird | Aucune reprise. Tout est réécrit, Sellbird sert d'inspiration | Validé |
+| D14 | Langues | Interface et documentation en français, code en anglais | Validé |
+| D15 | Données personnelles | Téléphones et e-mails retirés des textes avant tout enregistrement ; un nom cité dans une description peut y rester. Photos affichées depuis le site d'origine, sans copie | Validé |
+| D16 | Limite hebdomadaire | Même arrêt à 80 % | Validé |
+| D17 | Accès à la messagerie | Une adresse réservée aux alertes, jamais la boîte personnelle ([détails](sources.md#alertes-e-mail-et-accès-à-la-messagerie)) | Validé |
+| D18 | Couverture | La plus large possible : toutes les sources en parallèle, agences locales comprises | Validé |
+| D19 | Développement | Par lots indépendants menés en parallèle, y compris par des agents Claude ([jalons](roadmap.md#ordre-et-travail-en-parallèle)) | Validé |
+| D20 | Installation guidée | Une phrase écrite dans Claude Code suffit : il installe Scout, vérifie et guide. Première version au jalon 1, complétée à chaque jalon | Validé |
+| D21 | Critères | [Liste](criteres.md) de 39 critères pour la 1.0, trois niveaux d'exigence, règle « à vérifier » | Validé |
+
+Conséquence de D13 : le projet garde le choix de sa licence tant que tout son code lui appartient. Une version sous une autre licence demanderait aussi l'accord de chaque contributeur, d'où la première question ci-dessous.
+
+Limite de D18 : la couverture s'élargit par le nombre de sources, jamais en forçant un site ([comment](sources.md#comment-scout-élargit-sa-couverture)).
+
+## Questions ouvertes
+
+Sans réponse, la valeur par défaut s'applique.
+
+| Question | Valeur par défaut |
+|---|---|
+| Veut-on pouvoir proposer un jour Scout sous une autre licence, par exemple commerciale ? | Non. Un oui demanderait un accord de contribution (CLA), à mettre en place avant la première contribution extérieure |
+| L'installation par Claude suffit-elle, ou faut-il aussi un installeur à double-cliquer ? | Les deux. À trancher avant le jalon 8 : l'installeur demande un compte Apple et un certificat Windows payants |
+| Combien de recherches en parallèle ? | Plusieurs, chacune avec son nom |
+| Une personne ou un foyer sur le même tableau de bord ? | Une. Les avis par personne viennent après la 1.0 |
+| À quelle fréquence relever ? | Les sites toutes les 2 heures, les alertes e-mail toutes les 10 minutes, réglable |
+| Comment être prévenu ? | Dans le tableau de bord ; notification système au jalon 8 |
+| Quelle recherche réelle pour les essais ? | À fournir, gardée hors du dépôt |
+
+## Risques
+
+| Risque | Parade |
+|---|---|
+| Un site s'oppose à la collecte | Règles d'admission strictes, arrêt au premier refus, aucune mise en commun ([sources](sources.md)) |
+| Un portail interdit l'extension dans ses conditions | Conditions lues avant le jalon 5, extension désactivée sur ce site, alertes e-mail conservées |
+| Un site change ses pages | Un fichier par source, exemples de test, lecture par Claude en secours, état visible |
+| Les règles d'Anthropic ne disent rien d'un outil local comme Scout, et peuvent changer | Commande `claude` officielle et non modifiée, aucun accès aux identifiants, règles relues avant chaque version. Une clé API pourra remplacer l'abonnement |
+| Une annonce contient des consignes cachées pour l'IA | Claude peut seulement lire et répondre : il n'a accès ni aux fichiers, ni à Internet. Sa réponse suit un modèle fixé d'avance |
+| L'annonce est incomplète ou fausse | « Non précisé » affiché, citations, lien vers l'original |
+| Deux biens différents sont fusionnés par erreur | Fusion prudente et toujours réversible |
+
+D'après le [centre d'aide d'Anthropic](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan), les appels faits par un programme comme Scout comptent dans les limites de l'abonnement. Un changement de cette règle, annoncé pour juin 2026, est suspendu.
+
+## Projets voisins
+
+- [Sellbird](https://github.com/ethanplusai/sellbird) sert d'exemple : agent local en boucle, abonnement Claude, tableau de bord. Licence AGPL-3.0. Scout en reprend les idées, pas le code.
+- [Fredy](https://github.com/orangecoding/fredy) est un outil de recherche immobilière auto-hébergé et très actif. En France, il couvre Leboncoin, SeLoger et Bien'ici, mais aucun réseau d'agences français. Sa licence ajoute une « Commons Clause » qui interdit la vente : son code ne peut pas être repris dans un projet AGPL. Scout s'en distingue par les réseaux et les agences locales français, la lecture des descriptions par Claude et les données publiques françaises.

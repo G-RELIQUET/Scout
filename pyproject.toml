@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+# "scout" is taken on PyPI. The import package is still "scout".
+name = "scout-immo"
+version = "0.0.0"
+description = "Agent immobilier autonome et open source : il relève les nouvelles annonces, les trie selon vos critères et les présente dans un tableau de bord local."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
+# Dependencies and the "scout" command arrive with milestone 1 (docs/roadmap.md).
+dependencies = []
+
+[project.urls]
+Source = "https://github.com/G-RELIQUET/Scout"
+
+[tool.setuptools.packages.find]
+include = ["scout*"]
