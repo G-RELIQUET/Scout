@@ -142,14 +142,17 @@ def _run(home: Home, asked: argparse.Namespace) -> int:
     settings = load_settings(home.settings_file)
     start_logging(home, verbose=asked.verbose)
     logger.info("Scout %s, Python %s, %s", __version__, sys.version.split()[0], sys.platform)
-    print(
-        "Scout démarre. Il tourne tant que cette fenêtre reste ouverte. Pour l'arrêter : Ctrl-C.",
-        flush=True,
-    )
     with suppress(KeyboardInterrupt):
-        serve(home, settings)
+        serve(home, settings, _say_it_runs)
     print("Scout est arrêté.")
     return 0
+
+
+def _say_it_runs() -> None:
+    print(
+        "Scout est en marche tant que cette fenêtre reste ouverte. Pour l'arrêter : Ctrl-C.",
+        flush=True,
+    )
 
 
 def _login(home: Home, asked: argparse.Namespace) -> int:

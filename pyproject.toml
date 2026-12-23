@@ -14,7 +14,7 @@ license-files = ["LICENSE"]
 # Each library is added by the milestone that first uses it.
 dependencies = [
     "pyyaml>=6.0",
-    "tzdata; sys_platform == 'win32'", # Windows has no time zones of its own
+    "tzdata", # Windows and some small Linux systems have no time zones of their own
 ]
 
 [project.optional-dependencies]

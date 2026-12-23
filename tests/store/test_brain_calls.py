@@ -19,7 +19,7 @@ def test_calls_come_back_oldest_first_from_the_asked_moment(tmp_path):
     calls = Store.open(tmp_path / "scout.db").brain_calls
     assert calls.since(START) == []
 
-    failed = replace(READING, task="score", output_tokens=0, succeeded=False)
+    failed = replace(READING, task="score", input_tokens=0, output_tokens=None, succeeded=False)
     calls.record(READING, START)
     calls.record(failed, START + timedelta(hours=5))
     calls.record(READING, START + timedelta(hours=5))

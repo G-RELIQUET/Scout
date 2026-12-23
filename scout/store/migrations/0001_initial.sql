@@ -119,8 +119,8 @@ CREATE TABLE brain_calls (
     called_at      TEXT NOT NULL,
     task           TEXT NOT NULL,
     model          TEXT NOT NULL,
-    input_tokens   INTEGER NOT NULL,
-    output_tokens  INTEGER NOT NULL,
+    input_tokens   INTEGER,  -- NULL when Claude said nothing of it
+    output_tokens  INTEGER,
     duration_ms    INTEGER NOT NULL,
     succeeded      INTEGER NOT NULL CHECK (succeeded IN (0, 1))
 ) STRICT;

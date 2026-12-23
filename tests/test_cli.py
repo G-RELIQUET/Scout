@@ -6,7 +6,7 @@ import logging
 import os
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
@@ -92,9 +92,10 @@ def world(monkeypatch, home):
         async def check(self) -> Ruling:
             return answer("ruling")
 
-    def serve(home: Home, settings: Settings) -> None:
+    def serve(home: Home, settings: Settings, started: Callable[[], None]) -> None:
         world.calls.append(("serve", home, settings))
         answer("served")
+        started()
 
     monkeypatch.setattr(cli, "Claude", FakeClaude)
     monkeypatch.setattr(cli, "Guard", FakeGuard)
@@ -425,7 +426,7 @@ def test_run_explains_what_stops_it(world, home, capsys, problem):
     problem.__cause__ = OSError("technical words")
     world.served = problem
     assert cli.main(["run"]) == 1
-    assert capsys.readouterr().err == f"{problem}\n"
+    assert capsys.readouterr() == ("", f"{problem}\n")  # never said to be running
     assert "technical words" in (home.logs / "scout.log").read_text(encoding="utf-8")
 
 

@@ -90,7 +90,8 @@ def find_home(
 def prepare(home: Home) -> None:
     """Create the folders. Only the user can open them (0700, not on Windows).
 
-    ``StoreError`` with a clear sentence when the disk refuses.
+    ``StoreError`` with a clear sentence when the disk refuses, except for the
+    logs: Scout runs without them.
     """
     try:
         if not home.root.exists():  # else it is the user's own, and keeps its rights

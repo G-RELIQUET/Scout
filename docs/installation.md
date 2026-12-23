@@ -35,7 +35,7 @@ Deux réflexes à garder :
 | `uv` | Installer Scout et le mettre à jour | [Astral](https://docs.astral.sh/uv/), son éditeur |
 | Python 3.13 | Le langage dans lequel Scout est écrit. C'est une copie à part, qui ne change rien à celle de votre ordinateur | Version préparée par Astral, téléchargée par `uv` |
 | Scout | Le programme lui-même | [Sa page GitHub](https://github.com/G-RELIQUET/Scout) |
-| PyYAML, et tzdata sur Windows | De petites bibliothèques dont Scout a besoin | [PyPI](https://pypi.org/project/PyYAML/), le catalogue public de Python |
+| PyYAML et tzdata | De petites bibliothèques dont Scout a besoin | [PyPI](https://pypi.org/project/PyYAML/), le catalogue public de Python |
 | La commande `claude`, si elle manque | Parler à Claude. L'application Claude seule ne suffit pas à Scout | [Anthropic](https://code.claude.com/docs/fr/setup) |
 
 Sans la commande `claude`, l'ensemble occupe environ 100 Mo. Tout reste dans votre dossier personnel, désigné ici par `~`. `uv` ajoute aussi une ligne aux réglages de votre terminal, pour qu'il trouve la commande `scout`.

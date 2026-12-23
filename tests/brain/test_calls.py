@@ -130,8 +130,8 @@ def test_an_answer_that_never_came_is_recorded_too(ask, fake, calls):
     with pytest.raises(BrainReplyError):
         ask(seconds=0.1)
     ((call, _),) = calls.kept
-    assert (call.model, call.output_tokens, call.duration_ms) == ("haiku", 0, 100)
-    assert call.succeeded is False
+    assert (call.model, call.duration_ms, call.succeeded) == ("haiku", 100, False)
+    assert call.input_tokens is call.output_tokens is None  # unknown isn't 0
 
 
 @pytest.mark.parametrize(

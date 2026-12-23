@@ -114,7 +114,7 @@ class BrainCall:
 
     task: str
     model: str
-    input_tokens: int
-    output_tokens: int
+    input_tokens: int | None  # None when Claude said nothing of it: unknown isn't 0
+    output_tokens: int | None
     duration_ms: int
     succeeded: bool

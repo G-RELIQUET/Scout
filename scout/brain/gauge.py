@@ -37,7 +37,9 @@ def parse_usage(text: str, now: datetime) -> Gauge:
     that can't be read, keeps its percentage.
 
     ``GaugeUnreadableError`` when the session or the week of all models has no
-    percentage. Never guess: a wrong gauge would eat the user's own usage.
+    percentage, or when the text says « last-known usage »: the server could not be
+    asked, and the figures may be an hour old. Never guess: a wrong gauge would eat
+    the user's own usage.
     """
     windows: dict[str, Window] = {}
     for line in text.splitlines():
@@ -48,7 +50,6 @@ def parse_usage(text: str, now: datetime) -> Gauge:
             windows.setdefault(name, window)  # lines further down hold the user's own words
     five_hour = windows.pop("session", None)
     weekly = windows.pop("all models", None)
-    # Shown when the server can't be asked: figures up to an hour old, not a reading.
     stale = "last-known usage" in text.lower()
     if five_hour is None or weekly is None or stale:
         raise GaugeUnreadableError(

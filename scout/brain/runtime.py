@@ -70,8 +70,8 @@ class Account:
 class Reply:
     data: Any  # the answer, in the imposed format
     model: str  # the exact model that answered
-    input_tokens: int  # cached ones included
-    output_tokens: int
+    input_tokens: int | None  # cached ones included; None when the answer doesn't say
+    output_tokens: int | None
     duration_ms: int
 
 
@@ -344,7 +344,7 @@ def _read_reply(answer: Mapping[str, Any], asked: str) -> Reply:
             usage, "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"
         ),
         output_tokens=_count(usage, "output_tokens"),
-        duration_ms=_count(answer, "duration_ms"),
+        duration_ms=_count(answer, "duration_ms") or 0,
     )
 
 
@@ -353,5 +353,6 @@ def _part(answer: Mapping[str, Any], name: str) -> Mapping[str, Any]:
     return part if isinstance(part, dict) else {}
 
 
-def _count(part: Mapping[str, Any], *names: str) -> int:
-    return sum(value for name in names if isinstance(value := part.get(name), int))
+def _count(part: Mapping[str, Any], *names: str) -> int | None:
+    counts = [value for name in names if isinstance(value := part.get(name), int)]
+    return sum(counts) if counts else None
