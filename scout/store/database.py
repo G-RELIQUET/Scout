@@ -5,7 +5,9 @@ import time
 from collections.abc import Iterator, Mapping
 from contextlib import closing, contextmanager
 from pathlib import Path
+from typing import Any
 
+from scout.core.codec import from_plain
 from scout.core.errors import StoreError
 
 MIGRATIONS = Path(__file__).parent / "migrations"
@@ -49,6 +51,20 @@ class Database:
             connection.execute("BEGIN IMMEDIATE")
             yield connection
             connection.execute("COMMIT")
+
+
+def decode(kind: Any, value: Any) -> Any:
+    """``from_plain`` for what the file holds.
+
+    Changing the shape of what is kept as JSON takes a migration, like a table.
+    """
+    try:
+        return from_plain(kind, value)
+    except ValueError as error:
+        raise StoreError(
+            "Une partie des données de Scout vient d'une autre version, et celle-ci ne sait"
+            " pas la lire. Mettez Scout à jour, puis relancez-le."
+        ) from error
 
 
 def upgrade(path: Path, migrations: Path = MIGRATIONS) -> None:

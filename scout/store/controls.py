@@ -7,9 +7,9 @@ from datetime import datetime
 from typing import Any
 
 from scout.core.clock import to_text
-from scout.core.codec import from_plain, to_plain
+from scout.core.codec import to_plain
 from scout.core.state import Control, ControlKind
-from scout.store.database import Database
+from scout.store.database import Database, decode
 
 
 class Controls:
@@ -69,4 +69,4 @@ class Controls:
 
 
 def _control(row: sqlite3.Row) -> Control:
-    return from_plain(Control, {**row, "payload": json.loads(row["payload"])})
+    return decode(Control, {**row, "payload": json.loads(row["payload"])})

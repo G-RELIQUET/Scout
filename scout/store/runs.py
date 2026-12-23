@@ -5,9 +5,9 @@ import sqlite3
 from datetime import datetime
 
 from scout.core.clock import to_text
-from scout.core.codec import from_plain, to_plain
+from scout.core.codec import to_plain
 from scout.core.state import Run, RunOutcome, RunReport
-from scout.store.database import Database
+from scout.store.database import Database, decode
 
 
 class Runs:
@@ -71,4 +71,4 @@ class Runs:
 
 
 def _run(row: sqlite3.Row) -> Run:
-    return from_plain(Run, {**row, "report": json.loads(row["report"])})
+    return decode(Run, {**row, "report": json.loads(row["report"])})

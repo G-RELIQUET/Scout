@@ -93,9 +93,11 @@ def test_an_unknown_listing(listings):
     assert listings.prices(42) == []
 
 
-def test_a_listing_is_saved_whole_or_not_at_all(listings):
+def test_a_listing_is_saved_whole_or_not_at_all(listings, path):
+    with Database(path).write() as connection:
+        connection.execute("DROP TABLE prices")  # where the last thing is written
     with pytest.raises(StoreError):
-        listings.save(priced(0), START)  # the last thing written, and the schema refuses it
+        listings.save(FULL, START)
     assert listings.find("exemple", "A1") is None
 
 
@@ -140,12 +142,20 @@ def test_what_the_draft_carries_replaces_what_was_known(listings):
     assert (after.id, after.property_id) == (before.id, before.property_id)
 
 
-def test_facts_are_replaced_origin_by_origin(listings):
-    listings.save(FULL, START)
+def test_an_alert_completes_what_a_page_said(listings):
+    before = listings.save(FULL, START, whole_page=True).listing
+    after = listings.save(priced(335_000), LATER).listing
+    assert after.known == replace(before.known, price=335_000)
+    assert after.opened_at == before.opened_at == START
+
+
+def test_a_page_read_again_drops_what_it_no_longer_says(listings):
+    listings.save(FULL, START, whole_page=True)
     fields = (Fact("price", 350_000, FIELD), Fact("rooms", 5, FIELD))
-    after = listings.save(replace(BARE, facts=fields), LATER).listing
+    after = listings.save(replace(BARE, facts=fields), LATER, whole_page=True).listing
     others = {fact for fact in FULL.facts if fact.origin is not FIELD}
     assert set(after.facts) == {*fields, *others}
+    assert after.opened_at == LATER
 
 
 def test_a_fact_given_twice_counts_as_in_the_draft(listings):

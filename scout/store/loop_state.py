@@ -2,9 +2,9 @@
 
 import json
 
-from scout.core.codec import from_plain, to_plain
+from scout.core.codec import to_plain
 from scout.core.state import LoopSnapshot
-from scout.store.database import Database
+from scout.store.database import Database, decode
 
 
 class LoopState:
@@ -23,4 +23,4 @@ class LoopState:
         """None when the loop has never run on this data."""
         with self._database.read() as connection:
             row = connection.execute("SELECT snapshot FROM loop_state").fetchone()
-        return None if row is None else from_plain(LoopSnapshot, json.loads(row["snapshot"]))
+        return None if row is None else decode(LoopSnapshot, json.loads(row["snapshot"]))

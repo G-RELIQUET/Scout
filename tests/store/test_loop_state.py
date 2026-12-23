@@ -1,8 +1,12 @@
 from dataclasses import replace
 from datetime import timedelta
 
+import pytest
+
+from scout.core.errors import StoreError
 from scout.core.state import Gauge, LoopSnapshot, LoopStatus, PauseReason, Window
 from scout.store import Store
+from scout.store.database import Database
 from tests.fakes import START
 
 RUNNING = LoopSnapshot(status=LoopStatus.RUNNING, started_at=START, heartbeat_at=START)
@@ -34,3 +38,11 @@ def test_only_the_last_sign_of_life_is_kept(tmp_path):
 def test_it_outlives_the_loop(tmp_path):
     Store.open(tmp_path / "scout.db").loop.save(PAUSED)
     assert Store.open(tmp_path / "scout.db").loop.read() == PAUSED
+
+
+def test_a_state_written_by_another_version_is_a_clear_error(tmp_path):
+    store = Store.open(tmp_path / "scout.db")
+    with Database(tmp_path / "scout.db").write() as connection:
+        connection.execute('INSERT INTO loop_state VALUES (1, \'{"mood": "happy"}\')')
+    with pytest.raises(StoreError):
+        store.loop.read()

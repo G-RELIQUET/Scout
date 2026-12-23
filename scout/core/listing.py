@@ -238,6 +238,8 @@ class Fact:
         if self.origin is Origin.TEXT and not (self.quote or "").strip():
             raise ValueError(f"{self.name}: a fact read in a text needs its quote")
         object.__setattr__(self, "value", from_plain(fact_type(self.name), self.value))
+        if self.name == "price" and self.value <= 0:
+            raise ValueError("price: 0 means « on request », a fact to leave out")
 
 
 def merge(facts: Iterable[Fact]) -> Facts:

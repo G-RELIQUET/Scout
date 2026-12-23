@@ -39,6 +39,7 @@ def test_a_fact_takes_the_type_of_its_field():
     [
         ("price", "350 000 €"),
         ("price", True),
+        ("price", 0),
         ("rooms", 4.5),
         ("garden", "oui"),
         ("kind", "castle"),

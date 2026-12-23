@@ -6,9 +6,9 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from scout.core.clock import from_text, to_text
-from scout.core.codec import from_plain, to_plain
+from scout.core.codec import to_plain
 from scout.core.listing import Listing, ListingDraft, Origin
-from scout.store.database import Database
+from scout.store.database import Database, decode
 
 _BY_ID = "SELECT * FROM listings WHERE id = ?"
 _BY_SOURCE = "SELECT * FROM listings WHERE source = ? AND external_id = ?"
@@ -31,7 +31,14 @@ class Listings:
     def __init__(self, database: Database) -> None:
         self._database = database
 
-    def save(self, draft: ListingDraft, now: datetime, *, starting_stock: bool = False) -> Saved:
+    def save(
+        self,
+        draft: ListingDraft,
+        now: datetime,
+        *,
+        starting_stock: bool = False,
+        whole_page: bool = False,
+    ) -> Saved:
         """Create the listing, or complete the one with the same source and external id.
 
         First time: it gets its own property, and ``starting_stock`` is recorded.
@@ -41,11 +48,15 @@ class Listings:
         - ``last_seen_at`` moves on and ``withdrawn_at`` is cleared: it is online;
         - the channel, address, title, description and publication date change
           only when the draft carries one, so a bare address erases nothing;
-        - for each origin present in the draft, its facts replace all the facts
-          of that origin. Other origins are left alone;
+        - a fact replaces the one with the same name and origin;
         - a different description drops the facts read in the old one
-          (``Origin.TEXT``) and clears ``read_at``, unless the draft brings its own;
+          (``Origin.TEXT``). ``read_at`` is cleared too, unless the draft brings a
+          reading of the new one;
         - a price different from the last one adds a row to the history.
+
+        ``whole_page`` means that the draft holds all the page states, not just an
+        address or an alert. ``opened_at`` is set, and the facts of the same origins
+        that the page no longer states are dropped.
         """
         moment = to_text(now)
         with self._database.write() as connection:
@@ -55,7 +66,13 @@ class Listings:
             else:
                 listing_id = before.id
                 _complete(connection, before, draft, moment)
-            _replace_facts(connection, listing_id, draft, moment)
+            if whole_page:
+                connection.execute(
+                    "UPDATE listings SET opened_at = ? WHERE id = ?", (moment, listing_id)
+                )
+                for origin in {fact.origin for fact in draft.facts}:
+                    _drop_facts(connection, listing_id, origin)
+            _add_facts(connection, listing_id, draft, moment)
             listing = _read(connection, _BY_ID, listing_id)
             previous_price = _follow_price(connection, listing, moment)
         return Saved(listing, is_new=before is None, previous_price=previous_price)
@@ -86,7 +103,7 @@ def _read(connection: sqlite3.Connection, query: str, *values: object) -> Listin
         "SELECT name, value, origin, quote FROM facts WHERE listing_id = ? ORDER BY name, origin",
         (row["id"],),
     )
-    return from_plain(
+    return decode(
         Listing,
         {
             **row,
@@ -123,10 +140,10 @@ def _create(
 def _complete(
     connection: sqlite3.Connection, before: Listing, draft: ListingDraft, moment: str
 ) -> None:
-    already_read = any(fact.origin is Origin.TEXT for fact in draft.facts)
-    if draft.description not in ("", before.description) and not already_read:
-        connection.execute("UPDATE listings SET read_at = NULL WHERE id = ?", (before.id,))
+    if draft.description not in ("", before.description):
         _drop_facts(connection, before.id, Origin.TEXT)
+        if not any(fact.origin is Origin.TEXT for fact in draft.facts):
+            connection.execute("UPDATE listings SET read_at = NULL WHERE id = ?", (before.id,))
     connection.execute(
         "UPDATE listings SET channel = ?, url = ?, title = ?, description = ?, published_at = ?,"
         " last_seen_at = ?, withdrawn_at = NULL WHERE id = ?",
@@ -142,12 +159,10 @@ def _complete(
     )
 
 
-def _replace_facts(
+def _add_facts(
     connection: sqlite3.Connection, listing_id: int, draft: ListingDraft, moment: str
 ) -> None:
-    for origin in {fact.origin for fact in draft.facts}:
-        _drop_facts(connection, listing_id, origin)
-    # OR REPLACE: a fact given twice keeps its last value, as in ``merge``.
+    # A fact given twice keeps its last value, as in ``merge``.
     connection.executemany(
         "INSERT OR REPLACE INTO facts (listing_id, name, origin, value, quote, seen_at)"
         " VALUES (?, ?, ?, ?, ?, ?)",
