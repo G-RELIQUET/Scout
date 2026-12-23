@@ -1,0 +1,381 @@
+"""The file itself: opening it, upgrading it, sharing it between processes."""
+
+import os
+import sqlite3
+import subprocess
+import sys
+import time
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+
+from scout.core.errors import StoreError
+from scout.store.database import MIGRATIONS, Database, upgrade
+
+ROOT = Path(__file__).parents[2]
+
+COUNTER = """
+CREATE TABLE counter (n INTEGER NOT NULL) STRICT;
+INSERT INTO counter VALUES (0);
+"""
+FAMILY = """
+CREATE TABLE parents (id INTEGER PRIMARY KEY) STRICT;
+CREATE TABLE children (
+    parent_id INTEGER NOT NULL REFERENCES parents (id) ON DELETE CASCADE
+) STRICT;
+INSERT INTO parents VALUES (1);
+INSERT INTO children VALUES (1);
+"""
+
+
+def migrations(folder: Path, *scripts: str) -> Path:
+    folder.mkdir(exist_ok=True)
+    for number, script in enumerate(scripts, 1):
+        (folder / f"{number:04}_step.sql").write_text(script, encoding="utf-8")
+    return folder
+
+
+def look(path: Path, query: str) -> list[tuple]:
+    """What the file really holds, read without Scout's code."""
+    with closing(sqlite3.connect(path)) as connection:
+        return connection.execute(query).fetchall()
+
+
+def value(connection: sqlite3.Connection) -> int:
+    return connection.execute("SELECT n FROM counter").fetchone()["n"]
+
+
+@pytest.fixture
+def path(tmp_path: Path) -> Path:
+    return tmp_path / "scout.db"
+
+
+@pytest.fixture
+def steps(tmp_path: Path) -> Path:
+    return tmp_path / "steps"
+
+
+@pytest.fixture
+def database(path: Path, steps: Path) -> Database:
+    """A counter at zero."""
+    upgrade(path, migrations(steps, COUNTER))
+    return Database(path)
+
+
+# --- Upgrading ------------------------------------------------------------------
+
+
+def test_a_new_database_gets_every_migration(path, tmp_path):
+    upgrade(path)
+    assert look(path, "PRAGMA user_version") == [(len(list(MIGRATIONS.glob("*.sql"))),)]
+    assert look(path, "SELECT count(*) FROM listings") == [(0,)]
+    assert [file.name for file in tmp_path.iterdir()] == ["scout.db"], "nothing to copy yet"
+
+
+def test_new_migrations_follow_a_copy_of_the_data(database, path, steps):
+    with database.read():  # somebody is reading: what follows is not in the main file yet
+        with database.write() as connection:
+            connection.execute("UPDATE counter SET n = 7")
+        rename = "ALTER TABLE counter RENAME COLUMN n TO total;"
+        upgrade(path, migrations(steps, COUNTER, rename, "UPDATE counter SET total = total + 1;"))
+    assert look(path, "SELECT total FROM counter") == [(8,)]
+    assert look(path, "PRAGMA user_version") == [(3,)]
+    copy = path.with_name("scout.v0001.db")
+    assert look(copy, "SELECT n FROM counter") == [(7,)]
+    assert look(copy, "PRAGMA user_version") == [(1,)]
+
+
+@pytest.mark.parametrize("end", ["", ";", "; -- the end;", ";\n-- the end\n"])
+def test_a_migration_may_hold_any_sql(path, steps, end):
+    script = """
+        -- a comment; with a semicolon
+        CREATE TABLE notes (note TEXT NOT NULL) STRICT; /* another;
+        one; */
+        CREATE TRIGGER follow AFTER UPDATE ON counter BEGIN
+            INSERT INTO notes VALUES ('one;
+two');
+            INSERT INTO notes VALUES ('it''s three;');
+        END;
+        UPDATE counter SET n = 1"""
+    upgrade(path, migrations(steps, COUNTER, script + end))
+    assert look(path, "SELECT note FROM notes") == [("one;\ntwo",), ("it's three;",)]
+
+
+def test_a_wrong_migration_changes_nothing(database, path, steps):
+    good = "CREATE TABLE good (n INTEGER) STRICT;"
+    wrong = """
+        CREATE TABLE extra (n INTEGER) STRICT;
+        UPDATE counter SET n = 99;
+        INSERT INTO nowhere VALUES (1);
+        DROP TABLE counter;
+    """
+    with pytest.raises(StoreError) as problem:
+        upgrade(path, migrations(steps, COUNTER, good, wrong))
+    assert "nowhere" in str(problem.value.__cause__)
+    assert look(path, "PRAGMA user_version") == [(1,)]
+    assert look(path, "SELECT name FROM sqlite_schema") == [("counter",)]
+    assert look(path, "SELECT n FROM counter") == [(0,)]
+
+    upgrade(path, migrations(steps, COUNTER, good, "UPDATE counter SET n = 2;"))
+    assert look(path, "PRAGMA user_version") == [(3,)]
+    assert look(path, "SELECT n FROM counter") == [(2,)]
+
+
+def test_rebuilding_a_table_keeps_the_rows_that_point_to_it(path, steps):
+    rebuild = """
+        CREATE TABLE new_parents (id INTEGER PRIMARY KEY, name TEXT) STRICT;
+        INSERT INTO new_parents (id) SELECT id FROM parents;
+        DROP TABLE parents;
+        ALTER TABLE new_parents RENAME TO parents;
+    """
+    upgrade(path, migrations(steps, FAMILY, rebuild))
+    assert look(path, "SELECT parent_id FROM children") == [(1,)]
+
+
+def test_a_migration_that_breaks_a_link_is_refused(path, steps):
+    with pytest.raises(StoreError):
+        upgrade(path, migrations(steps, FAMILY, "DELETE FROM parents;"))
+    assert look(path, "SELECT name FROM sqlite_schema") == []
+
+
+def test_opening_an_up_to_date_database_never_waits(database, path, steps, monkeypatch):
+    monkeypatch.setattr("scout.store.database.WRITE_WAIT_SECONDS", 0)
+    with database.write() as connection:
+        connection.execute("UPDATE counter SET n = 1")
+        upgrade(path, steps)
+    assert look(path, "SELECT n FROM counter") == [(1,)]
+    assert not path.with_name("scout.v0001.db").exists()
+
+
+def test_a_database_from_a_newer_scout_is_left_alone(path, steps, tmp_path):
+    upgrade(path, migrations(steps, COUNTER, "UPDATE counter SET n = 2;"))
+    with pytest.raises(StoreError, match="version plus récente"):
+        upgrade(path, migrations(tmp_path / "older", COUNTER))
+    assert look(path, "PRAGMA user_version") == [(2,)]
+    assert look(path, "SELECT n FROM counter") == [(2,)]
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        lambda content: b"not a database",
+        lambda content: content[:50],
+        lambda content: content[: len(content) // 2],
+    ],
+    ids=["something else", "nearly empty", "cut in half"],
+)
+def test_a_damaged_database_is_explained_and_kept(database, path, steps, damage):
+    path.write_bytes(damage(path.read_bytes()))
+    damaged = path.read_bytes()
+    with pytest.raises(StoreError, match="abîmées"):
+        upgrade(path, steps)
+    with pytest.raises(StoreError, match="abîmées"), database.read() as connection:
+        value(connection)
+    assert path.read_bytes() == damaged
+
+
+def test_damage_deeper_in_the_file_is_explained_when_met(database, path):
+    content = path.read_bytes()
+    path.write_bytes(content[:4096] + b"\xff" * (len(content) - 4096))
+    with pytest.raises(StoreError, match="abîmées"), database.read() as connection:
+        value(connection)
+
+
+@pytest.mark.parametrize("folder", ["missing", "file.txt"])
+def test_an_unusable_folder_is_explained(tmp_path, folder):
+    (tmp_path / "file.txt").touch()
+    with pytest.raises(StoreError) as problem:
+        upgrade(tmp_path / folder / "scout.db")
+    assert f"« {tmp_path / folder} »" in str(problem.value)
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0, reason="needs a folder that refuses its own user"
+)
+def test_a_protected_folder_is_explained(database, path, steps, tmp_path):
+    tmp_path.chmod(0o500)
+    try:
+        with pytest.raises(StoreError, match="le droit d'y écrire"):
+            upgrade(path, steps)
+    finally:
+        tmp_path.chmod(0o700)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no such rights")
+def test_only_the_user_can_read_the_files(database, path, steps, tmp_path):
+    path.chmod(0o644)  # as after a copy made by hand
+    upgrade(path, migrations(steps, COUNTER, "CREATE TABLE more (n INTEGER) STRICT;"))
+    with database.write() as connection:
+        connection.execute("UPDATE counter SET n = 1")
+        rights = {file.name: file.stat().st_mode & 0o777 for file in tmp_path.glob("scout.*")}
+    assert rights == dict.fromkeys(
+        ["scout.db", "scout.db-wal", "scout.db-shm", "scout.v0001.db"], 0o600
+    )
+
+
+def test_neither_the_name_of_the_folder_nor_a_relative_path_matters(tmp_path, monkeypatch):
+    folder = tmp_path / "Zoé & Cie #1, 100% à l'étage"
+    folder.mkdir()
+    upgrade(folder / "scout.db", migrations(tmp_path / "steps", COUNTER))
+    monkeypatch.chdir(folder)
+    with Database(Path("scout.db")).write() as connection:
+        connection.execute("UPDATE counter SET n = 1")
+    assert look(folder / "scout.db", "SELECT n FROM counter") == [(1,)]
+    assert [file.name for file in folder.iterdir()] == ["scout.db"], "a connection is still open"
+
+
+# --- Reading and writing --------------------------------------------------------
+
+
+@pytest.mark.parametrize("error", [ValueError("mine"), OSError("mine"), KeyboardInterrupt()])
+def test_an_exception_undoes_the_write_and_comes_out_unchanged(database, error):
+    with pytest.raises(type(error)) as raised, database.write() as connection:
+        connection.execute("UPDATE counter SET n = 1")
+        raise error
+    assert raised.value is error
+    with database.read() as connection:
+        assert value(connection) == 0
+
+
+def test_a_sqlite_error_becomes_a_sentence_with_its_cause(database):
+    with pytest.raises(StoreError) as problem, database.write() as connection:
+        connection.execute("UPDATE counter SET n = 1")
+        connection.execute("SELECT * FROM nowhere")
+    assert isinstance(problem.value.__cause__, sqlite3.OperationalError)
+    assert "nowhere" not in str(problem.value)
+    with database.read() as connection:
+        assert value(connection) == 0
+
+
+def test_a_failed_write_frees_the_file_at_once(database, monkeypatch):
+    monkeypatch.setattr("scout.store.database.WRITE_WAIT_SECONDS", 0)
+    kept = []  # an unfinished query, as the traceback of an error keeps them
+    with pytest.raises(ValueError), database.write() as connection:
+        kept.append(connection.execute("SELECT 1 UNION SELECT 2"))
+        raise ValueError
+    with database.write() as connection:
+        connection.execute("UPDATE counter SET n = 1")
+
+
+def test_links_between_tables_are_enforced(path, steps):
+    upgrade(path, migrations(steps, FAMILY))
+    with pytest.raises(StoreError), Database(path).write() as connection:
+        connection.execute("INSERT INTO children VALUES (42)")
+
+
+def test_a_reader_can_not_write(database):
+    with pytest.raises(StoreError), database.read() as connection:
+        connection.execute("UPDATE counter SET n = 1")
+
+
+def test_a_reader_keeps_one_view_while_somebody_writes(database):
+    with database.read() as reader:
+        with database.write() as writer:
+            writer.execute("UPDATE counter SET n = 1")
+            with database.read() as other:
+                assert value(other) == 0, "not saved yet"
+        assert value(reader) == 0, "saved after this view began"
+    with database.read() as reader:
+        assert value(reader) == 1
+
+
+def test_a_missing_database_is_not_replaced_by_an_empty_one(path):
+    with pytest.raises(StoreError), Database(path).read():
+        pass
+    with pytest.raises(StoreError), Database(path).write():
+        pass
+    assert not path.exists()
+
+
+def test_a_busy_database_is_explained(database, monkeypatch):
+    monkeypatch.setattr("scout.store.database.WRITE_WAIT_SECONDS", 0.05)
+    with (
+        database.write(),
+        pytest.raises(StoreError, match="Un autre programme"),
+        database.write(),
+    ):
+        pass
+
+
+def test_a_full_disk_is_explained(database):
+    with pytest.raises(StoreError, match="disque est plein"), database.write() as connection:
+        connection.execute("PRAGMA max_page_count = 1")  # no room for one more page
+        connection.execute("CREATE TABLE large AS SELECT zeroblob(100000)")
+    with database.write() as connection:
+        connection.execute("UPDATE counter SET n = 1")
+
+
+# --- Several processes ----------------------------------------------------------
+
+PROCESS = """
+import os, sys, time
+from pathlib import Path
+from scout.store.database import Database, upgrade
+print("ready", flush=True)
+start = float(sys.stdin.read())
+"""
+
+
+def run(count: int, script: str, *arguments: object) -> list[int]:
+    """Exit codes of real processes that start their work at the same moment."""
+    command = [sys.executable, "-c", PROCESS + script, *map(str, arguments)]
+    pipe = subprocess.PIPE
+    started = [subprocess.Popen(command, cwd=ROOT, stdin=pipe, stdout=pipe) for _ in range(count)]
+    for process in started:
+        process.stdout.readline()  # slow part over: Python and its imports
+    start = time.time() + 0.05
+    for process in started:
+        process.stdin.write(b"%f" % start)
+        process.stdin.close()
+    codes = [process.wait(timeout=30) for process in started]
+    for process in started:
+        process.stdout.close()
+    return codes
+
+
+def test_two_processes_write_at_once_and_lose_nothing(database, path):
+    add = """
+for _ in range(200):
+    with Database(Path(sys.argv[1])).write() as connection:
+        (n,) = connection.execute("SELECT n FROM counter").fetchone()
+        connection.execute("UPDATE counter SET n = ?", (n + 1,))
+"""
+    assert run(2, add, path) == [0, 0]
+    assert look(path, "SELECT n FROM counter") == [(400,)]
+
+
+@pytest.mark.parametrize("version", [0, 1], ids=["new", "older"])
+def test_two_processes_open_the_same_database_together(tmp_path, steps, version):
+    folder = tmp_path / "data"
+    folder.mkdir()
+    paths = [folder / f"{number}.db" for number in range(40)]
+    migrations(steps, COUNTER)
+    if version == 1:
+        for path in paths:
+            upgrade(path, steps)
+    migrations(steps, COUNTER, "INSERT INTO counter VALUES (1);")
+    open_all = """
+for number in range(40):
+    while time.time() < start + number * 0.005:
+        pass  # both processes go at the same moment, every time
+    upgrade(Path(sys.argv[1]) / f"{number}.db", Path(sys.argv[2]))
+"""
+    assert run(2, open_all, folder, steps) == [0, 0]
+    for path in paths:
+        assert look(path, "PRAGMA user_version") == [(2,)]
+        assert look(path, "SELECT n FROM counter") == [(0,), (1,)]
+    copies = list(folder.glob("*.v0001.db"))
+    assert len(copies) == version * len(paths)
+    assert all(look(copy, "SELECT n FROM counter") == [(0,)] for copy in copies)
+
+
+def test_a_process_killed_while_writing_leaves_nothing(database, path):
+    die = """
+with Database(Path(sys.argv[1])).write() as connection:
+    connection.execute("UPDATE counter SET n = 99")
+    os._exit(9)
+"""
+    assert run(1, die, path) == [9]
+    with database.write() as connection:
+        assert value(connection) == 0
