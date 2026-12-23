@@ -12,7 +12,7 @@ from scout.store.brain_calls import BrainCalls
 class Brain:
     """Guard, then call, then record. No other module calls ``Claude.ask``."""
 
-    def __init__(self, claude: Claude | None, guard: Guard, calls: BrainCalls, clock: Clock):
+    def __init__(self, claude: Claude, guard: Guard, calls: BrainCalls, clock: Clock) -> None:
         self._claude = claude
         self._guard = guard
         self._calls = calls

@@ -28,8 +28,7 @@ class Ruling:
 class Guard:
     """Reads the gauge again at every call. Keeps nothing between two calls."""
 
-    def __init__(self, claude: Claude | None, settings: ClaudeSettings, clock: Clock) -> None:
-        """``claude`` is None when the command isn't on this computer."""
+    def __init__(self, claude: Claude, settings: ClaudeSettings, clock: Clock) -> None:
         self._claude = claude
         self._settings = settings
         self._clock = clock

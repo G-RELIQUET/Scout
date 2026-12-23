@@ -5,10 +5,10 @@ build-backend = "setuptools.build_meta"
 [project]
 # "scout" is taken on PyPI. The import package and the command are still "scout".
 name = "scout-immo"
-version = "0.1.0"
 description = "Agent immobilier autonome et open source : il relève les nouvelles annonces, les trie selon vos critères et les présente dans un tableau de bord local."
 readme = "README.md"
 requires-python = ">=3.11"
+dynamic = ["version"] # scout.__version__
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
 # Each library is added by the milestone that first uses it.
@@ -25,6 +25,9 @@ scout = "scout.cli:main"
 
 [project.urls]
 Source = "https://github.com/G-RELIQUET/Scout"
+
+[tool.setuptools.dynamic]
+version = { attr = "scout.__version__" }
 
 [tool.setuptools.packages.find]
 include = ["scout*"]
@@ -43,6 +46,7 @@ filterwarnings = ["error"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+extend-exclude = ["*.md"] # code samples in the docs are laid out by hand
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "DTZ", "BLE", "ASYNC", "PTH", "S", "RUF"]

@@ -28,6 +28,11 @@ class Home:
         return self.data / "scout.lock"
 
     @property
+    def empty(self) -> Path:
+        """Stays empty: ``claude`` runs from here, with nothing around to read."""
+        return self.data / "empty"
+
+    @property
     def cache(self) -> Path:
         return self.data / "cache"
 

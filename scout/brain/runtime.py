@@ -36,6 +36,19 @@ class Reply:
     duration_ms: int
 
 
+def locate(environ: Mapping[str, str] | None = None, platform: str | None = None) -> str:
+    """Path of the ``claude`` command, found without running it.
+
+    ``SCOUT_CLAUDE_PATH`` alone when it is set, even if it leads nowhere. Else the
+    ``PATH``, then the usual places, because a program started with the computer
+    gets a short ``PATH``. On Windows, a real ``claude.exe`` comes before npm's
+    ``claude.cmd``, whose arguments would go through another command interpreter.
+
+    ``ClaudeMissingError`` says how to install Claude Code.
+    """
+    raise NotImplementedError
+
+
 class Claude:
     """Runs the command. Knows nothing of listings, limits or the database.
 
@@ -43,30 +56,19 @@ class Claude:
     is never billed instead of the subscription; the current folder is an empty
     one; the process is killed when its time is up or when the caller is cancelled.
     Command output is never logged.
+
+    Every method raises ``ClaudeMissingError`` when the command isn't there.
     """
 
-    def __init__(self, command: Sequence[str], folder: Path) -> None:
-        """``command`` starts the program: a path, or an interpreter and a script."""
-        self._command = tuple(command)
-        self._folder = folder
+    def __init__(self, folder: Path, command: Sequence[str] | None = None) -> None:
+        """``folder`` is empty, and created when missing.
 
-    @classmethod
-    def find(
-        cls,
-        folder: Path,
-        environ: Mapping[str, str] | None = None,
-        platform: str | None = None,
-    ) -> "Claude":
-        """Look for the command without running it.
-
-        ``SCOUT_CLAUDE_PATH`` alone when it is set, even if it leads nowhere. Else
-        the ``PATH``, then the usual places, because a program started with the
-        computer gets a short ``PATH``. On Windows, a real ``claude.exe`` comes
-        before npm's ``claude.cmd``.
-
-        ``ClaudeMissingError`` says how to install Claude Code.
+        ``command`` starts the program: a path, or an interpreter and a script.
+        Without it, ``locate`` is asked at every run: Claude Code installed while
+        Scout runs is noticed without a restart.
         """
-        raise NotImplementedError
+        self._folder = folder
+        self._command = None if command is None else tuple(command)
 
     async def account(self) -> Account:
         """``claude auth status``: JSON, exit code 1 when nobody is signed in.
