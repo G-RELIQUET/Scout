@@ -46,6 +46,13 @@ class FakeClock:
 
 
 async def _settle() -> None:
-    """Let every coroutine that can move go as far as it can."""
-    for _ in range(50):
+    """Let every coroutine that can move go as far as it can.
+
+    Code that never rests would burn the user's processor: the test fails.
+    """
+    ready = asyncio.get_running_loop()._ready  # private, but nothing else tells
+    for _ in range(500):
         await asyncio.sleep(0)
+        if not ready:
+            return
+    raise AssertionError("something never rests")

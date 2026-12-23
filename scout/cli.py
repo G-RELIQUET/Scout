@@ -74,7 +74,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     2 a command that does not exist. Output stays readable on a Windows console
     that does not speak UTF-8.
     """
-    _replace_missing_letters("scout.text")
+    _replace_missing_letters()
     try:
         asked = _parser().parse_args(argv)
     except SystemExit as end:  # --version, --help, or a command that does not exist
@@ -176,8 +176,8 @@ def _login(home: Home, asked: argparse.Namespace) -> int:
 def _status(home: Home, asked: argparse.Namespace) -> int:
     findings = _look(home)
     if asked.json:
-        _replace_missing_letters("scout.json")
-        print(json.dumps(to_plain(_for_programs(findings)), ensure_ascii=False, indent=2))
+        # Accents are escaped: the other program may expect another encoding than the console's.
+        print(json.dumps(to_plain(_for_programs(findings)), indent=2))
     else:
         print("\n".join(_for_people(findings)))
     return 0
@@ -420,11 +420,11 @@ def _s(count: int) -> str:
 # --- Consoles without UTF-8 -------------------------------------------------------
 
 
-def _replace_missing_letters(handler: str) -> None:
+def _replace_missing_letters() -> None:
     """Printing never fails, whatever letters the console knows."""
     for stream in (sys.stdout, sys.stderr):
         if isinstance(stream, io.TextIOWrapper):
-            stream.reconfigure(errors=handler)
+            stream.reconfigure(errors="scout.simpler")
 
 
 _CLOSEST = str.maketrans({"€": "EUR", "’": "'", "«": '"', "»": '"'})
@@ -439,13 +439,4 @@ def _simpler(error: UnicodeError) -> tuple[str, int]:
     return "".join(letters).encode("ascii", "replace").decode("ascii"), error.end
 
 
-def _escaped(error: UnicodeError) -> tuple[str, int]:
-    """``\\u202f``: any JSON reader turns it back into the letter."""
-    if not isinstance(error, UnicodeEncodeError):
-        raise error
-    missing = error.object[error.start : error.end]
-    return json.dumps(missing)[1:-1], error.end
-
-
-codecs.register_error("scout.text", _simpler)
-codecs.register_error("scout.json", _escaped)
+codecs.register_error("scout.simpler", _simpler)

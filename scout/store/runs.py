@@ -4,7 +4,7 @@ import json
 import sqlite3
 from datetime import datetime
 
-from scout.core.clock import to_text
+from scout.core.clock import from_text, to_text
 from scout.core.codec import to_plain
 from scout.core.state import Run, RunOutcome, RunReport
 from scout.store.database import Database, decode
@@ -48,14 +48,15 @@ class Runs:
             ).fetchall()
         return [_run(row) for row in rows]
 
-    def last_done(self, task: str) -> Run | None:
-        """The last pass of this task that ended as ``DONE``."""
+    def last_done_at(self, task: str) -> datetime | None:
+        """When the last pass of this task that ended as ``DONE`` began."""
         with self._database.read() as connection:
             row = connection.execute(
-                "SELECT * FROM runs WHERE task = ? AND outcome = ? ORDER BY id DESC LIMIT 1",
+                "SELECT started_at FROM runs WHERE task = ? AND outcome = ?"
+                " ORDER BY id DESC LIMIT 1",
                 (task, RunOutcome.DONE),
             ).fetchone()
-        return None if row is None else _run(row)
+        return None if row is None else from_text(row["started_at"])
 
     def forget_before(self, moment: datetime) -> int:
         """Delete finished rows started before ``moment``. Returns how many.

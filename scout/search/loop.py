@@ -51,7 +51,7 @@ class Task:
     pass: the loop does not repeat what the task has already saved.
     """
 
-    name: str  # "sites"
+    name: str  # "sites": in French too, ``scout status`` and the journal show it
     label: str  # French, for the screen: « Relevé des sites »
     every: timedelta  # from the start of a pass to the start of the next
     at_most: timedelta  # beyond that, the pass is cut
@@ -294,23 +294,19 @@ class Loop:
             log.info("%s works again", name)
 
     def _open(self, now: datetime) -> None:
-        """Pick up where the last run ended, before anything is written over it."""
-        previous = self._recall(self._store.loop.read)
+        """Pick up where the last run ended, before anything is written over it.
+
+        Only what is needed is read: the rest, written by another version of Scout,
+        could prevent the start for ever.
+        """
+        user_pause = self._store.loop.user_paused()
         self._store.runs.close_interrupted(now)
         for task in self._tasks:
-            last = self._recall(self._store.runs.last_done, task.name)
-            if last is not None:
-                self._turns[task.name] = last.started_at
-        self._user_pause = previous is not None and previous.pause_reason is PauseReason.USER
+            started_at = self._store.runs.last_done_at(task.name)
+            if started_at is not None:
+                self._turns[task.name] = started_at
+        self._user_pause = user_pause
         self._opened = True
-
-    def _recall(self, read: Callable[..., Any], *arguments: Any) -> Any:
-        """None for what another version of Scout wrote and this one can't read."""
-        try:
-            return read(*arguments)
-        except ValueError:  # from ``scout.core.codec``: trying again won't help
-            log.exception("the last run left something unreadable, Scout starts without it")
-            return None
 
     def _tidy(self, now: datetime) -> None:
         self._store.controls.forget_before(now - KEEP_JOURNAL)

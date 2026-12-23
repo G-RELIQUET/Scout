@@ -36,15 +36,15 @@ def test_the_latest_come_first(runs):
 
 
 def test_the_last_one_done_is_known_for_each_task(runs):
-    assert runs.last_done("sites") is None
+    assert runs.last_done_at("sites") is None
     for minute, (task, outcome) in enumerate(
         [("sites", DONE), ("sites", DONE), ("mailbox", DONE), ("sites", FAILED)]
     ):
         runs.finish(runs.start(task, minutes(minute)), outcome, EMPTY, minutes(minute))
     runs.start("sites", minutes(10))
-    assert runs.last_done("sites").started_at == minutes(1)
-    assert runs.last_done("mailbox").started_at == minutes(2)
-    assert runs.last_done("captures") is None
+    assert runs.last_done_at("sites") == minutes(1)
+    assert runs.last_done_at("mailbox") == minutes(2)
+    assert runs.last_done_at("captures") is None
 
 
 def test_what_a_crash_left_open_is_closed(runs):

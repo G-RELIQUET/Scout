@@ -3,7 +3,7 @@
 import json
 
 from scout.core.codec import to_plain
-from scout.core.state import LoopSnapshot
+from scout.core.state import LoopSnapshot, PauseReason
 from scout.store.database import Database, decode
 
 
@@ -24,3 +24,11 @@ class LoopState:
         with self._database.read() as connection:
             row = connection.execute("SELECT snapshot FROM loop_state").fetchone()
         return None if row is None else decode(LoopSnapshot, json.loads(row["snapshot"]))
+
+    def user_paused(self) -> bool:
+        """Whether the user had paused Scout. Known whichever version wrote the rest."""
+        with self._database.read() as connection:
+            row = connection.execute(
+                "SELECT json_extract(snapshot, '$.pause_reason') AS reason FROM loop_state"
+            ).fetchone()
+        return row is not None and row["reason"] == PauseReason.USER

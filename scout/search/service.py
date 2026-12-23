@@ -1,10 +1,12 @@
 """Puts the loop together and runs it. The only place that knows every part."""
 
 import asyncio
+import logging
 import signal
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from datetime import timedelta
 from types import FrameType
+from typing import Any
 
 from scout.brain.guard import Guard
 from scout.brain.runtime import Claude
@@ -15,6 +17,8 @@ from scout.core.state import RunReport
 from scout.search.lock import LoopLock
 from scout.search.loop import Loop, Task
 from scout.store import Store
+
+log = logging.getLogger(__name__)
 
 # Ctrl-C, a service manager, a closed terminal, a closed Windows console.
 STOP_SIGNALS = ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK")
@@ -33,7 +37,7 @@ def serve(home: Home, settings: Settings, started: Callable[[], None]) -> None:
         loop = Loop(Store.open(home.database), guard, tasks(settings), clock)
         _on_stop_signal(loop.request_stop)
         started()
-        asyncio.run(loop.run())
+        _run(loop.run())
 
 
 def tasks(settings: Settings) -> tuple[Task, ...]:
@@ -51,6 +55,20 @@ def tasks(settings: Settings) -> tuple[Task, ...]:
 
 async def _nothing_yet() -> RunReport:
     return RunReport()
+
+
+def _run(work: Coroutine[Any, Any, None]) -> None:
+    """``asyncio.run``, except that a task deaf to its cancellation is left behind.
+
+    ``Loop.run`` has already waited for it, and ``asyncio.run`` would wait forever.
+    """
+    events = asyncio.new_event_loop()
+    # For the log: the default is to complain on the user's screen.
+    events.set_exception_handler(lambda _, context: log.warning("asyncio: %s", context["message"]))
+    try:
+        events.run_until_complete(work)
+    finally:
+        events.close()
 
 
 def _on_stop_signal(stop: Callable[[], None]) -> None:

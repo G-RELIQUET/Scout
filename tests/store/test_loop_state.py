@@ -46,3 +46,14 @@ def test_a_state_written_by_another_version_is_a_clear_error(tmp_path):
         connection.execute('INSERT INTO loop_state VALUES (1, \'{"mood": "happy"}\')')
     with pytest.raises(StoreError):
         store.loop.read()
+
+
+def test_the_pause_of_the_user_is_known_whichever_version_wrote_the_rest(tmp_path):
+    loop = Store.open(tmp_path / "scout.db").loop
+    assert not loop.user_paused(), "the loop has never run"
+    loop.save(PAUSED)
+    assert not loop.user_paused(), "a limit of Claude is not the user's pause"
+    loop.save(replace(PAUSED, pause_reason=PauseReason.USER))
+    with Database(tmp_path / "scout.db").write() as connection:
+        connection.execute("UPDATE loop_state SET snapshot = json_set(snapshot, '$.mood', 'happy')")
+    assert loop.user_paused()

@@ -362,7 +362,6 @@ def test_status_for_programs(world, home, ran_before, capsys):
     world.runs = [Run(1, "sites", START, START, RunOutcome.DONE, RunReport(found=2))]
     world.ruling = Ruling(permission=Permission.GO, gauge=GAUGE, problem="À corriger l'été.")
     text = "\n".join(show(capsys, "--json"))
-    assert "À corriger l'été." in text
     data = json.loads(text)
     assert list(data) == [
         "version",
@@ -573,4 +572,6 @@ def test_a_console_without_utf_8(world, monkeypatch, encoding):
     assert ("350 000 EUR" in text) == (encoding != "cp1252")
     assert ("Été" in text) == (encoding != "ascii")
     assert "??." in text
-    assert json.loads(shown("--json"))["problems"] == [problem]
+    for_programs = shown("--json")
+    assert for_programs.isascii()
+    assert json.loads(for_programs)["problems"] == [problem]

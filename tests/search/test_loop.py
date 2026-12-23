@@ -42,7 +42,6 @@ from scout.search.loop import (
 from scout.store.controls import Controls
 from scout.store.loop_state import LoopState
 from scout.store.runs import Runs
-from tests import fakes
 from tests.fakes import START, FakeClock
 
 SECOND, MINUTE, HOUR = timedelta(seconds=1), timedelta(minutes=1), timedelta(hours=1)
@@ -107,6 +106,10 @@ class FakeLoopState:
         self._store.reach()
         return self.saved[-1] if self.saved else None
 
+    def user_paused(self):
+        self._store.reach()
+        return bool(self.saved) and self.saved[-1].pause_reason is PauseReason.USER
+
 
 class FakeRuns:
     def __init__(self, store):
@@ -136,10 +139,10 @@ class FakeRuns:
     def latest(self, limit=20):
         return list(self.rows.values())[::-1][:limit]
 
-    def last_done(self, task):
+    def last_done_at(self, task):
         self._store.reach()
         done = [r for r in self.rows.values() if r.task == task and r.outcome is RunOutcome.DONE]
-        return done[-1] if done else None
+        return done[-1].started_at if done else None
 
     def forget_before(self, moment):
         self._store.reach()
@@ -274,25 +277,6 @@ def simulated(test):
         asyncio.run(test(*args, **fixtures))
 
     return run
-
-
-@pytest.fixture(autouse=True)
-def exact_time(monkeypatch):
-    """Wake-ups that cost what they need, and a loop that must rest between two of them.
-
-    ``FakeClock`` gives 50 turns to every wake-up: a day takes seconds, and a loop
-    that spins, burning the user's processor, would go unseen.
-    """
-
-    async def settle():
-        ready = asyncio.get_running_loop()._ready
-        for _ in range(500):
-            await asyncio.sleep(0)
-            if not ready:
-                return
-        pytest.fail("the loop never rests")
-
-    monkeypatch.setattr(fakes, "_settle", settle)
 
 
 @pytest.fixture(autouse=True)
@@ -899,7 +883,7 @@ async def test_a_database_locked_at_start_does_not_lose_the_pause(world, errors,
     sites = world.work()
     async with world.running(sites):
         await world.answer(ControlKind.PAUSE)
-    read = Reluctant(monkeypatch, world.store.loop, "read")
+    read = Reluctant(monkeypatch, world.store.loop, "user_paused")
     async with world.running(sites):
         await world.clock.advance(MINUTE)
         read.fails = False
@@ -907,19 +891,6 @@ async def test_a_database_locked_at_start_does_not_lose_the_pause(world, errors,
         assert world.state.pause_reason is PauseReason.USER
         assert len(sites.starts) == 1
         assert len(errors()) == 1
-
-
-@simulated
-async def test_a_memory_from_another_version_does_not_prevent_the_start(world, errors, monkeypatch):
-    def unreadable(*_):
-        raise ValueError("LoopSnapshot: unknown ['mood']")
-
-    monkeypatch.setattr(world.store.loop, "read", unreadable)
-    monkeypatch.setattr(world.store.runs, "last_done", unreadable)
-    sites = world.work()
-    async with world.running(sites):
-        assert sites.starts == [START]
-        assert len(errors()) == 2
 
 
 @simulated
