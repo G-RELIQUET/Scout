@@ -1,0 +1,381 @@
+"""The search: 39 criteria, three levels, free wishes.
+
+``CRITERIA`` is the single list behind the form, the rules, the facts Claude is
+asked for and docs/criteres.md. A test compares it with that document.
+"""
+
+from collections import Counter
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import Any
+
+from scout.core import listing
+from scout.core.codec import from_plain, to_plain
+from scout.core.errors import CriteriaError
+
+
+class Level(StrEnum):
+    REQUIRED = "required"  # « Obligatoire » : discards a listing that fails it
+    WISHED = "wished"  # « Souhaité » : raises the score, never discards
+    IGNORED = "ignored"  # « Indifférent » : the starting value
+
+
+# --- Settings: what can be asked of a criterion ---------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Commune:
+    insee: str
+    name: str
+    postcode: str
+
+
+@dataclass(frozen=True, slots=True)
+class Place:
+    """A point chosen by the user: the centre of a town, or an address."""
+
+    label: str
+    latitude: float
+    longitude: float
+
+
+class TravelMode(StrEnum):
+    CAR = "car"
+    WALK = "walk"
+
+
+@dataclass(frozen=True, slots=True)
+class Between:
+    """From ``minimum`` to ``maximum``, both included. At least one is set."""
+
+    minimum: float | None = None
+    maximum: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class OneOf:
+    """Any of these values will do."""
+
+    values: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
+class NoneOf:
+    """Not one of these values."""
+
+    values: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
+class Present:
+    """The listing has it, at least this large when ``minimum`` is set."""
+
+    minimum: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class WantedOrRefused:
+    wanted: bool
+
+
+@dataclass(frozen=True, slots=True)
+class FloorRange:
+    minimum: int | None = None
+    maximum: int | None = None
+    not_ground_floor: bool = False
+    top_floor: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class FromFloor:
+    """Needed from this floor up."""
+
+    floor: int
+
+
+@dataclass(frozen=True, slots=True)
+class WorstClass:
+    """This class or a better one."""
+
+    worst: listing.EnergyClass
+
+
+@dataclass(frozen=True, slots=True)
+class Communes:
+    communes: tuple[Commune, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Within:
+    center: Place
+    kilometers: float
+
+
+@dataclass(frozen=True, slots=True)
+class TravelTime:
+    to: Place
+    minutes: int
+    by: TravelMode = TravelMode.CAR
+
+
+@dataclass(frozen=True, slots=True)
+class Words:
+    """Whole words or expressions, looked for without case or accents."""
+
+    required: tuple[str, ...] = ()
+    forbidden: tuple[str, ...] = ()
+
+
+Setting = (
+    Between
+    | OneOf
+    | NoneOf
+    | Present
+    | WantedOrRefused
+    | FloorRange
+    | FromFloor
+    | WorstClass
+    | Communes
+    | Within
+    | TravelTime
+    | Words
+)
+
+
+# --- The list -------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class CriterionSpec:
+    key: str
+    label: str  # French, exactly as in docs/criteres.md
+    group: str  # French section title, exactly as in docs/criteres.md
+    setting: type
+    choices: type[StrEnum] | None = None  # for ``OneOf`` and ``NoneOf``
+    bounds: tuple[str, ...] = ()  # which ends the form offers, for ``Between`` and ``Present``
+    unit: str = ""
+    judged_from: int = 2  # first milestone able to judge it
+
+    @property
+    def options(self) -> tuple[StrEnum, ...]:
+        """What the form offers. ``OTHER`` is a fact, never something to ask for."""
+        return tuple(c for c in self.choices or () if c.name != "OTHER")
+
+
+_BOTH = ("minimum", "maximum")
+_MIN = ("minimum",)
+_MAX = ("maximum",)
+
+_PROJECT = "Projet"
+_PLACE = "Localisation"
+_BUDGET = "Budget"
+_SIZE = "Surfaces et pièces"
+_OUTSIDE = "Extérieur"
+_ANNEXES = "Stationnement et annexes"
+_FLAT = "Appartement et copropriété"
+_ENERGY = "Énergie et bâti"
+_RISK = "Risques et marché"
+_AD = "Annonce"
+
+_SPECS = (
+    CriterionSpec("transaction", "Transaction", _PROJECT, OneOf, listing.Transaction),
+    CriterionSpec("kind", "Type de bien", _PROJECT, OneOf, listing.Kind),
+    CriterionSpec("newness", "Ancien ou neuf", _PROJECT, OneOf, listing.Newness),
+    CriterionSpec("condition", "État", _PROJECT, OneOf, listing.Condition),
+    CriterionSpec("sale_forms", "À exclure", _PROJECT, NoneOf, listing.SaleForm),
+    CriterionSpec("cities", "Villes", _PLACE, Communes),
+    CriterionSpec("radius", "Rayon", _PLACE, Within, unit="km"),
+    CriterionSpec("excluded_cities", "Communes exclues", _PLACE, Communes),
+    CriterionSpec("travel_time", "Temps de trajet", _PLACE, TravelTime, unit="min", judged_from=7),
+    CriterionSpec("price", "Prix", _BUDGET, Between, bounds=_BOTH, unit="€"),
+    CriterionSpec("price_margin", "Marge de négociation", _BUDGET, Between, bounds=_MAX, unit="%"),
+    CriterionSpec("price_per_m2", "Prix au m²", _BUDGET, Between, bounds=_MAX, unit="€/m²"),
+    CriterionSpec("price_drop", "Baisse de prix", _BUDGET, Present),
+    CriterionSpec(
+        "condo_fees", "Charges de copropriété", _BUDGET, Between, bounds=_MAX, unit="€/an"
+    ),
+    CriterionSpec("living_area", "Surface habitable", _SIZE, Between, bounds=_BOTH, unit="m²"),
+    CriterionSpec("land_area", "Surface du terrain", _SIZE, Between, bounds=_BOTH, unit="m²"),
+    CriterionSpec("rooms", "Pièces", _SIZE, Between, bounds=_BOTH),
+    CriterionSpec("bedrooms", "Chambres", _SIZE, Between, bounds=_BOTH),
+    CriterionSpec("bathrooms", "Salles de bain ou d'eau", _SIZE, Between, bounds=_MIN),
+    CriterionSpec("single_level", "Plain-pied, ou chambre au rez-de-chaussée", _SIZE, Present),
+    CriterionSpec("garden", "Jardin", _OUTSIDE, Present, bounds=_MIN, unit="m²"),
+    CriterionSpec("outdoor_spaces", "Balcon, terrasse, loggia", _OUTSIDE, Present),
+    CriterionSpec("pool", "Piscine", _OUTSIDE, WantedOrRefused),
+    CriterionSpec("orientations", "Exposition", _OUTSIDE, OneOf, listing.Orientation),
+    CriterionSpec("views", "Vue", _OUTSIDE, OneOf, listing.View),
+    CriterionSpec("parking", "Garage, parking, box", _ANNEXES, Between, bounds=_MIN),
+    CriterionSpec("storage_rooms", "Cave, sous-sol, grenier", _ANNEXES, Present),
+    CriterionSpec("floor", "Étage", _FLAT, FloorRange),
+    CriterionSpec("lift", "Ascenseur", _FLAT, FromFloor),
+    CriterionSpec("energy_class", "DPE", _ENERGY, WorstClass, listing.EnergyClass),
+    CriterionSpec("ghg_class", "GES", _ENERGY, WorstClass, listing.EnergyClass),
+    CriterionSpec("heating", "Chauffage", _ENERGY, OneOf, listing.Heating),
+    CriterionSpec("year_built", "Année de construction", _ENERGY, Between, bounds=_BOTH),
+    CriterionSpec("risks", "Risques", _RISK, NoneOf, listing.Risk, judged_from=7),
+    CriterionSpec(
+        "market_gap",
+        "Écart avec le marché",
+        _RISK,
+        Between,
+        bounds=_MAX,
+        unit="%",
+        judged_from=7,
+    ),
+    CriterionSpec("seller", "Vendeur", _AD, OneOf, listing.Seller),
+    CriterionSpec("words", "Mots obligatoires ou interdits", _AD, Words),
+    CriterionSpec("with_photos", "Avec photos seulement", _AD, Present),
+    CriterionSpec("age", "Ancienneté", _AD, Between, bounds=_MAX, unit="jours"),
+)
+
+CRITERIA: Mapping[str, CriterionSpec] = {spec.key: spec for spec in _SPECS}
+
+PLACE_KEYS = ("cities", "radius", "travel_time")
+"""At least one of them is required: a search always says where."""
+
+
+# --- The search -----------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Criterion:
+    key: str
+    level: Level
+    setting: Setting  # kept while ignored, so that the form remembers it
+    strict: bool = False  # required and not stated: discard instead of « à vérifier »
+
+    @property
+    def spec(self) -> CriterionSpec:
+        return CRITERIA[self.key]
+
+
+@dataclass(frozen=True, slots=True)
+class Search:
+    name: str
+    criteria: tuple[Criterion, ...] = ()
+    wishes: tuple[str, ...] = ()  # free text, weighed by Claude
+    active: bool = True
+    id: int | None = field(default=None, compare=False)
+
+    def get(self, key: str) -> Criterion | None:
+        """The criterion if the user set it, whatever its level."""
+        return next((c for c in self.criteria if c.key == key), None)
+
+    def problems(self) -> list[str]:
+        """French sentences, one per thing to fix. Empty when the search can run."""
+        found = [] if self.name.strip() else ["Donnez un nom à cette recherche."]
+        counts = Counter(c.key for c in self.criteria)
+        found += [
+            f"« {CRITERIA[key].label} » est réglé deux fois." for key, n in counts.items() if n > 1
+        ]
+        for criterion in self.criteria:
+            if criterion.level is not Level.IGNORED:
+                found += _setting_problems(criterion)
+
+        def required(key: str) -> Setting | None:
+            criterion = self.get(key)
+            return criterion.setting if criterion and criterion.level is Level.REQUIRED else None
+
+        if required("kind") is None:
+            found.append("Indiquez au moins un type de bien, en « obligatoire ».")
+        if all(required(key) is None for key in PLACE_KEYS):
+            found.append("Indiquez une ville, un rayon ou un temps de trajet, en « obligatoire ».")
+        price = required("price")
+        if not isinstance(price, Between) or price.maximum is None:
+            found.append("Indiquez un prix maximum, en « obligatoire ».")
+        return found
+
+    def to_plain(self) -> dict[str, Any]:
+        """JSON-ready, without the id: used by the database, the API and the export."""
+        return {
+            "name": self.name,
+            "active": self.active,
+            "wishes": list(self.wishes),
+            "criteria": [
+                {
+                    "key": c.key,
+                    "level": c.level.value,
+                    "strict": c.strict,
+                    "setting": to_plain(c.setting),
+                }
+                for c in self.criteria
+            ],
+        }
+
+    @classmethod
+    def from_plain(cls, data: Any, *, id: int | None = None) -> "Search":
+        """The inverse of ``to_plain``. Anything unreadable: ``CriteriaError``.
+
+        Reads an incomplete search without complaint: ``problems()`` judges it.
+        """
+        try:
+            criteria = tuple(_read_criterion(item) for item in data["criteria"])
+            return cls(
+                name=from_plain(str, data["name"]),
+                criteria=criteria,
+                wishes=from_plain(tuple[str, ...], data.get("wishes", [])),
+                active=from_plain(bool, data.get("active", True)),
+                id=id,
+            )
+        except (KeyError, TypeError, ValueError, AttributeError) as error:
+            raise CriteriaError(
+                "Cette recherche est illisible. Recréez-la dans « Ma recherche »."
+            ) from error
+
+
+def _read_criterion(item: Mapping[str, Any]) -> Criterion:
+    spec = CRITERIA[item["key"]]
+    return Criterion(
+        key=spec.key,
+        level=Level(item["level"]),
+        setting=from_plain(spec.setting, item["setting"]),
+        strict=from_plain(bool, item.get("strict", False)),
+    )
+
+
+def _setting_problems(criterion: Criterion) -> list[str]:
+    problem = _setting_problem(criterion.spec, criterion.setting)
+    return [f"« {criterion.spec.label} » : {problem}"] if problem else []
+
+
+def _setting_problem(spec: CriterionSpec, setting: Setting) -> str | None:
+    if not isinstance(setting, spec.setting):
+        return "réglage inattendu."
+    match setting:
+        case Between(minimum=low, maximum=high):
+            if (low is not None and "minimum" not in spec.bounds) or (
+                high is not None and "maximum" not in spec.bounds
+            ):
+                return "réglage inattendu."
+            if low is None and high is None:
+                return "indiquez une valeur."
+            if (low or 0) < 0 or (high or 0) < 0:
+                return "la valeur ne peut pas être négative."
+            if low is not None and high is not None and low > high:
+                return "le minimum dépasse le maximum."
+        case Present(minimum=low) if low is not None:
+            if "minimum" not in spec.bounds:
+                return "réglage inattendu."
+            if low < 0:
+                return "la valeur ne peut pas être négative."
+        case FloorRange(minimum=low, maximum=high):
+            if setting == FloorRange():
+                return "indiquez une valeur."
+            if low is not None and high is not None and low > high:
+                return "le minimum dépasse le maximum."
+        case FromFloor(floor=floor) if floor < 0:
+            return "l'étage ne peut pas être négatif."
+        case OneOf(values=values) | NoneOf(values=values):
+            if not values or not values <= set(spec.options):
+                return "choisissez au moins une valeur de la liste."
+        case Communes(communes=()):
+            return "ajoutez au moins une commune."
+        case Within(kilometers=distance) if distance <= 0:
+            return "la distance doit dépasser zéro."
+        case TravelTime(minutes=minutes) if minutes <= 0:
+            return "la durée doit dépasser zéro."
+        case Words(required=(), forbidden=()):
+            return "ajoutez au moins un mot."
+    return None

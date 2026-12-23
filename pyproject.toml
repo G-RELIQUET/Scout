@@ -3,19 +3,50 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-# "scout" is taken on PyPI. The import package is still "scout".
+# "scout" is taken on PyPI. The import package and the command are still "scout".
 name = "scout-immo"
-version = "0.0.0"
+version = "0.1.0"
 description = "Agent immobilier autonome et open source : il relève les nouvelles annonces, les trie selon vos critères et les présente dans un tableau de bord local."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
-# Dependencies and the "scout" command arrive with milestone 1 (docs/roadmap.md).
-dependencies = []
+# Each library is added by the milestone that first uses it.
+dependencies = [
+    "pyyaml>=6.0",
+    "tzdata; sys_platform == 'win32'", # Windows has no time zones of its own
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.4", "ruff>=0.14"]
+
+[project.scripts]
+scout = "scout.cli:main"
 
 [project.urls]
 Source = "https://github.com/G-RELIQUET/Scout"
 
 [tool.setuptools.packages.find]
 include = ["scout*"]
+namespaces = false
+
+[tool.setuptools.package-data]
+scout = ["store/migrations/*.sql", "dashboard/static/*", "prompts/*.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."] # tests run on this copy of the code, never on an installed one
+addopts = ["-ra", "--import-mode=importlib", "--strict-markers", "--strict-config"]
+xfail_strict = true
+filterwarnings = ["error"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "DTZ", "BLE", "ASYNC", "PTH", "S", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"] # French typography: « », ’ and narrow spaces
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S"]
