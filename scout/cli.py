@@ -1,6 +1,52 @@
 """The ``scout`` command."""
 
-from collections.abc import Sequence
+import argparse
+import asyncio
+import codecs
+import io
+import json
+import logging
+import os
+import sys
+import unicodedata
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import NoReturn
+
+from scout import __version__
+from scout.brain.guard import Guard, Permission, Ruling
+from scout.brain.runtime import Account, Claude
+from scout.core.clock import Clock, SystemClock
+from scout.core.codec import to_plain
+from scout.core.errors import BrainError, ClaudeMissingError, ClaudeSignedOutError, ScoutError
+from scout.core.french import duration, number, percent, when
+from scout.core.logs import start_logging
+from scout.core.paths import Home, find_home, prepare
+from scout.core.settings import ClaudeSettings, load_settings
+from scout.core.state import LoopSnapshot, LoopStatus, PauseReason, Run, RunOutcome, Window
+from scout.search.service import serve
+from scout.store import Store
+from scout.store.database import Database
+
+logger = logging.getLogger(__name__)
+
+_HELP = """\
+Scout cherche votre logement à votre place, avec votre abonnement Claude.
+
+  scout run        lance Scout. Pour l'arrêter : Ctrl-C
+  scout status     dit où en est Scout et ce qu'il y a à corriger
+  scout login      ouvre la connexion officielle à Claude
+  scout --version  donne la version de Scout
+
+Pour aider quelqu'un ou écrire un programme :
+
+  scout run --verbose    note plus de détails dans le journal
+  scout status --json    donne le même état, lisible par un programme
+"""
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -28,4 +74,375 @@ def main(argv: Sequence[str] | None = None) -> int:
     2 a command that does not exist. Output stays readable on a Windows console
     that does not speak UTF-8.
     """
-    raise NotImplementedError
+    _replace_missing_letters("scout.text")
+    try:
+        asked = _parser().parse_args(argv)
+    except SystemExit as end:  # --version, --help, or a command that does not exist
+        return int(end.code or 0)
+    home = find_home()
+    try:
+        return asked.command(home, asked)
+    except ScoutError as error:
+        logger.warning("Expected problem", exc_info=True)  # the cause is for the log only
+        print(error, file=sys.stderr)
+    except KeyboardInterrupt:
+        print("Interrompu.", file=sys.stderr)
+    except Exception:
+        with suppress(ScoutError):  # maybe the very first command: no folder yet
+            prepare(home)
+        start_logging(home)
+        logger.exception("Unexpected error")
+        print(_describe_crash(home), file=sys.stderr)
+    return 1
+
+
+def _describe_crash(home: Home) -> str:
+    text = "Scout s'est arrêté sur une erreur imprévue."
+    log = home.logs / "scout.log"
+    if log.exists():  # else ``start_logging`` has just said why
+        text += f" Le détail est dans « {log} » : montrez ce journal à la personne qui vous aide."
+    return text
+
+
+# --- Commands ---------------------------------------------------------------------
+
+
+class _Parser(argparse.ArgumentParser):
+    """``argparse`` only speaks English: it reads the command line, and says nothing."""
+
+    def format_help(self) -> str:
+        return _HELP
+
+    def error(self, message: str) -> NoReturn:
+        self.exit(2, f"Scout ne connaît pas cette commande.\n\n{_HELP}")
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = _Parser()
+    parser.add_argument("--version", action="version", version=f"Scout {__version__}")
+    parser.set_defaults(command=_help)
+    commands = parser.add_subparsers()
+    run = commands.add_parser("run")
+    run.add_argument("--verbose", action="store_true")
+    run.set_defaults(command=_run)
+    status = commands.add_parser("status")
+    status.add_argument("--json", action="store_true")
+    status.set_defaults(command=_status)
+    commands.add_parser("login").set_defaults(command=_login)
+    return parser
+
+
+def _help(home: Home, asked: argparse.Namespace) -> int:
+    print(_HELP, end="")
+    return 0
+
+
+def _run(home: Home, asked: argparse.Namespace) -> int:
+    prepare(home)
+    settings = load_settings(home.settings_file)
+    start_logging(home, verbose=asked.verbose)
+    logger.info("Scout %s, Python %s, %s", __version__, sys.version.split()[0], sys.platform)
+    print(
+        "Scout démarre. Il tourne tant que cette fenêtre reste ouverte. Pour l'arrêter : Ctrl-C.",
+        flush=True,
+    )
+    with suppress(KeyboardInterrupt):
+        serve(home, settings)
+    print("Scout est arrêté.")
+    return 0
+
+
+def _login(home: Home, asked: argparse.Namespace) -> int:
+    prepare(home)
+    start_logging(home)
+    print("Scout ouvre la connexion officielle à Claude. Suivez ses indications.", flush=True)
+    account = asyncio.run(Claude(home.empty).sign_in())
+    if not account.signed_in:
+        raise ClaudeSignedOutError(
+            "La connexion à Claude n'a pas abouti. Pour réessayer : scout login"
+        )
+    if account.plan is None:
+        raise BrainError(
+            "Vous êtes connecté, mais ce compte n'a pas d'abonnement Claude, et Scout en a "
+            "besoin. Pour choisir un autre compte : scout login"
+        )
+    print(f"Claude : {_describe_account(account)}")
+    return 0
+
+
+def _status(home: Home, asked: argparse.Namespace) -> int:
+    findings = _look(home)
+    if asked.json:
+        _replace_missing_letters("scout.json")
+        print(json.dumps(to_plain(_for_programs(findings)), ensure_ascii=False, indent=2))
+    else:
+        print("\n".join(_for_people(findings)))
+    return 0
+
+
+# --- What ``scout status`` looks at -----------------------------------------------
+
+
+@dataclass(kw_only=True)
+class _Findings:
+    """None means that Scout could not find out."""
+
+    home: Home
+    now: datetime
+    limits: ClaudeSettings | None = None
+    alive: bool | None = None
+    snapshot: LoopSnapshot | None = None
+    last_runs: list[Run] | None = None
+    claude_found: bool = True
+    account: Account | None = None
+    ruling: Ruling | None = None
+    problems: list[str] = field(default_factory=list)  # French: what the user has to fix
+
+    def note(self, problem: str | None) -> None:
+        if problem and problem not in self.problems:
+            self.problems.append(problem)
+
+    @contextmanager
+    def noting_problems(self) -> Iterator[None]:
+        """One part that fails never hides the others."""
+        try:
+            yield
+        except ScoutError as error:
+            self.note(str(error))
+
+
+def _look(home: Home) -> _Findings:
+    """Creates nothing and changes nothing, even before the first run."""
+    clock = SystemClock()
+    findings = _Findings(home=home, now=clock.now())
+    with findings.noting_problems():
+        findings.limits = load_settings(home.settings_file).claude
+    _look_at_the_loop(findings)
+    asyncio.run(_look_at_claude(findings, clock))
+    return findings
+
+
+def _look_at_the_loop(findings: _Findings) -> None:
+    file = findings.home.database
+    try:
+        file.stat()
+    except FileNotFoundError:  # never run
+        findings.alive, findings.last_runs = False, []
+        return
+    except OSError:
+        findings.note(
+            f"Scout ne peut pas ouvrir « {file} ». Vérifiez que vous avez le droit de lire ce "
+            "dossier."
+        )
+        return
+    store = Store(Database(file))
+    with findings.noting_problems():
+        findings.snapshot = store.loop.read()
+        findings.alive = bool(findings.snapshot and findings.snapshot.is_alive(findings.now))
+    with findings.noting_problems():
+        findings.last_runs = store.runs.latest(5)
+
+
+async def _look_at_claude(findings: _Findings, clock: Clock) -> None:
+    with _empty_folder(findings.home) as folder:
+        claude = Claude(folder)
+        try:
+            findings.account = await claude.account()
+        except ScoutError as error:
+            findings.claude_found = not isinstance(error, ClaudeMissingError)
+            findings.note(str(error))
+        with findings.noting_problems():
+            guard = Guard(claude, findings.limits or ClaudeSettings(), clock)
+            findings.ruling = await guard.check()
+            findings.note(findings.ruling.problem)
+
+
+@contextmanager
+def _empty_folder(home: Home) -> Iterator[Path]:
+    """Where ``claude`` runs from. Before the first run, a temporary one: no trace is left."""
+    if os.access(home.empty, os.X_OK):
+        yield home.empty
+    else:
+        with TemporaryDirectory(prefix="scout-", ignore_cleanup_errors=True) as folder:
+            yield Path(folder)
+
+
+# --- How it is shown --------------------------------------------------------------
+
+
+def _for_programs(findings: _Findings) -> dict[str, object]:
+    account, ruling, limits = findings.account, findings.ruling, findings.limits
+    return {
+        "version": __version__,
+        "home": str(findings.home.root),
+        "loop": {"alive": findings.alive, "snapshot": findings.snapshot},
+        "claude": {
+            "found": findings.claude_found,
+            "signed_in": account and account.signed_in,
+            "plan": account and account.plan,
+        },
+        "gauge": ruling and ruling.gauge,
+        "permission": limits and ruling and ruling.permission,
+        "limits": limits
+        and {
+            "five_hour_max_percent": limits.five_hour_max_percent,
+            "weekly_max_percent": limits.weekly_max_percent,
+        },
+        "last_runs": findings.last_runs,
+        "problems": findings.problems,
+    }
+
+
+def _for_people(findings: _Findings) -> Iterator[str]:
+    yield f"Scout {__version__}"
+    yield f"État : {_describe_loop(findings)}"
+    if not findings.claude_found:
+        yield "Claude : absent de cet ordinateur"
+    elif findings.account:
+        yield f"Claude : {_describe_account(findings.account)}"
+    else:
+        yield "Claude : inconnu"
+    yield from _describe_limits(findings)
+    yield from _describe_runs(findings)
+    yield f"Données : {findings.home.data}"
+    for problem in findings.problems:
+        yield f"À corriger : {problem}"
+
+
+_PAUSES = {
+    PauseReason.FIVE_HOUR_LIMIT: ", limite de 5 heures atteinte",
+    PauseReason.WEEKLY_LIMIT: ", limite de la semaine atteinte",
+    PauseReason.USER: " à votre demande",
+    None: "",
+}
+
+
+def _describe_loop(findings: _Findings) -> str:
+    snapshot, now = findings.snapshot, findings.now
+    if findings.alive is None:
+        return "inconnu"
+    if snapshot is None:
+        return "arrêté. Pour le lancer : scout run"
+    if snapshot.status is LoopStatus.STOPPED:
+        return f"arrêté {when(snapshot.heartbeat_at, now)}. Pour le relancer : scout run"
+    if not findings.alive:
+        return (
+            f"arrêté sans prévenir, dernier signe de vie {when(snapshot.heartbeat_at, now)}. "
+            "Pour le relancer : scout run"
+        )
+    if snapshot.status is LoopStatus.PAUSED:
+        resume = f". Reprise {when(snapshot.resume_at, now)}" if snapshot.resume_at else ""
+        return f"en pause{_PAUSES[snapshot.pause_reason]}{resume}"
+    if snapshot.working_on:
+        return f"en marche, passage en cours : {', '.join(snapshot.working_on)}"
+    if snapshot.next_pass_at:
+        return f"en marche, prochain passage {when(snapshot.next_pass_at, now)}"
+    return "en marche"
+
+
+def _describe_account(account: Account) -> str:
+    if not account.signed_in:
+        return "déconnecté. Pour le connecter : scout login"
+    if account.plan is None:
+        return "connecté, mais sans abonnement Claude"
+    return f"connecté, abonnement {account.plan.capitalize()}"
+
+
+def _describe_limits(findings: _Findings) -> Iterator[str]:
+    ruling, limits = findings.ruling, findings.limits
+    if ruling is None or ruling.gauge is None:
+        return
+    gauge = ruling.gauge
+    windows = {"de 5 heures": gauge.five_hour, "de la semaine": gauge.weekly}
+    if limits:  # the week of one model: only shown when it is what stops Scout
+        windows |= {
+            f"de la semaine pour {model.capitalize()}": window
+            for model, window in gauge.weekly_by_model.items()
+            if (model in limits.reading_model or model in limits.scoring_model)
+            and window.percent >= limits.weekly_max_percent
+        }
+    for name, window in windows.items():
+        yield f"Limite {name} : {_describe_window(window, findings.now)}"
+    if limits:
+        stop = f"Scout s'arrête à {percent(limits.five_hour_max_percent)}"
+        if limits.weekly_max_percent != limits.five_hour_max_percent:
+            stop += f" sur 5 heures et à {percent(limits.weekly_max_percent)} sur la semaine"
+        yield f"{stop}{' : limite atteinte' if ruling.permission is Permission.STOP else ''}."
+
+
+def _describe_window(window: Window, now: datetime) -> str:
+    used = f"{percent(window.percent)} utilisé{_s(window.percent)}"
+    if window.resets_at is None:
+        return f"{used}, heure de remise à zéro non précisée"
+    return f"{used}, remise à zéro {when(window.resets_at, now)}"
+
+
+_OUTCOMES = {
+    RunOutcome.DONE: "terminé",
+    RunOutcome.FAILED: "échec",
+    RunOutcome.INTERRUPTED: "interrompu",
+    RunOutcome.TOO_LONG: "trop long, arrêté avant la fin",
+}
+
+
+def _describe_runs(findings: _Findings) -> Iterator[str]:
+    if not findings.last_runs:
+        yield f"Derniers passages : {'inconnus' if findings.last_runs is None else 'aucun'}"
+        return
+    yield "Derniers passages :"
+    for run in findings.last_runs:
+        yield f"  {run.task}, {when(run.started_at, findings.now)} : {_describe_run(run, findings)}"
+        for error in run.report.errors:
+            yield f"    {error}"
+
+
+def _describe_run(run: Run, findings: _Findings) -> str:
+    if run.outcome is None:
+        text = "en cours" if findings.alive else "interrompu"
+    else:
+        text = _OUTCOMES[run.outcome]
+    if run.outcome is RunOutcome.DONE and run.finished_at:
+        text += f" en {duration(run.finished_at - run.started_at)}"
+    found, new = run.report.found, run.report.new
+    if found:
+        text += f", {number(found)} annonce{_s(found)} trouvée{_s(found)}"
+        text += f", {number(new)} nouvelle{_s(new)}"
+    return text
+
+
+def _s(count: int) -> str:
+    return "s" if count > 1 else ""
+
+
+# --- Consoles without UTF-8 -------------------------------------------------------
+
+
+def _replace_missing_letters(handler: str) -> None:
+    """Printing never fails, whatever letters the console knows."""
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors=handler)
+
+
+_CLOSEST = str.maketrans({"€": "EUR", "’": "'", "«": '"', "»": '"'})
+
+
+def _simpler(error: UnicodeError) -> tuple[str, int]:
+    """« é » becomes « e », and a narrow space an ordinary one."""
+    if not isinstance(error, UnicodeEncodeError):
+        raise error
+    missing = error.object[error.start : error.end].translate(_CLOSEST)
+    letters = [c for c in unicodedata.normalize("NFKD", missing) if not unicodedata.combining(c)]
+    return "".join(letters).encode("ascii", "replace").decode("ascii"), error.end
+
+
+def _escaped(error: UnicodeError) -> tuple[str, int]:
+    """``\\u202f``: any JSON reader turns it back into the letter."""
+    if not isinstance(error, UnicodeEncodeError):
+        raise error
+    missing = error.object[error.start : error.end]
+    return json.dumps(missing)[1:-1], error.end
+
+
+codecs.register_error("scout.text", _simpler)
+codecs.register_error("scout.json", _escaped)

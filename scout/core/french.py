@@ -7,10 +7,29 @@ inside large numbers.
 
 from datetime import datetime, timedelta, tzinfo
 
+_NARROW = "\u202f"
+_NEAR = {-1: "hier", 0: "aujourd'hui", 1: "demain"}
+_DAYS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+_MONTHS = (
+    "janvier",
+    "février",
+    "mars",
+    "avril",
+    "mai",
+    "juin",
+    "juillet",
+    "août",
+    "septembre",
+    "octobre",
+    "novembre",
+    "décembre",
+)
+
 
 def clock_time(moment: datetime, zone: tzinfo | None = None) -> str:
     """« 14 h 20 », « 9 h 05 », « 0 h 00 ». ``zone`` None: the computer's own."""
-    raise NotImplementedError
+    local = moment.astimezone(zone)
+    return f"{local.hour} h {local.minute:02}"
 
 
 def when(moment: datetime, now: datetime, zone: tzinfo | None = None) -> str:
@@ -20,24 +39,47 @@ def when(moment: datetime, now: datetime, zone: tzinfo | None = None) -> str:
     « vendredi 25 décembre à 23 h 00 », with the year only when it differs:
     « vendredi 1er janvier 2027 à 8 h 00 ». Days are counted in ``zone``.
     """
-    raise NotImplementedError
+    date, today = moment.astimezone(zone).date(), now.astimezone(zone).date()
+    day = _NEAR.get((date - today).days)
+    if day is None:
+        rank = "1er" if date.day == 1 else date.day
+        day = f"{_DAYS[date.weekday()]} {rank} {_MONTHS[date.month - 1]}"
+        if date.year != today.year:
+            day += f" {date.year}"
+    return f"{day} à {clock_time(moment, zone)}"
 
 
 def duration(length: timedelta) -> str:
     """« moins d'une minute », « 5 minutes », « 1 heure », « 2 h 05 », « 3 jours »."""
-    raise NotImplementedError
+    minutes = length // timedelta(minutes=1)
+    if minutes < 1:
+        return "moins d'une minute"
+    hours, minutes = divmod(minutes, 60)
+    if hours < 1:
+        return _count(minutes, "minute")
+    if hours < 24:
+        return f"{hours} h {minutes:02}" if minutes else _count(hours, "heure")
+    return _count(hours // 24, "jour")
 
 
 def percent(value: int) -> str:
     """« 80 % »."""
-    raise NotImplementedError
+    return f"{value}{_NARROW}%"
 
 
 def number(value: float) -> str:
     """« 350 000 », « 92,5 ». At most two decimals, none when they are zero."""
-    raise NotImplementedError
+    return _two_decimals(value).rstrip("0").rstrip(",")
 
 
 def euros(value: float) -> str:
     """« 350 000 € »."""
-    raise NotImplementedError
+    return f"{_two_decimals(value).removesuffix(',00')}{_NARROW}€"
+
+
+def _count(count: int, word: str) -> str:
+    return f"{count} {word}{'s' if count > 1 else ''}"
+
+
+def _two_decimals(value: float) -> str:
+    return f"{value:z,.2f}".replace(",", _NARROW).replace(".", ",")
