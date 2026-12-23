@@ -1,0 +1,3 @@
+# Ignored by git, but needed in the working copies of coding agents
+CLAUDE.md
+tests/fixtures/private/

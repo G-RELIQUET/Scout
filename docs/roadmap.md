@@ -40,7 +40,7 @@ Les jalons 2 et 3 avancent en même temps : ils ne se rejoignent que par la base
 
 **Contenu**
 
-- Commandes `scout run` et `scout status`.
+- Commandes `scout run`, `scout status` et `scout login`, qui ouvre la connexion officielle à Claude.
 - Base et migrations, réglages, dossier utilisateur, verrou contre un double lancement.
 - Boucle : passages, pauses, arrêt propre, reprise après veille.
 - Module `brain` : appel isolé, jauge, arrêt à 80 %.

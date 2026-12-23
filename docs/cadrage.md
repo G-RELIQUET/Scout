@@ -56,7 +56,7 @@ En contrepartie, Scout ne travaille que si l'ordinateur est allumé, et le table
 
 | N° | Sujet | Décision | État |
 |---|---|---|---|
-| D1 | Licence | AGPL-3.0, projet ouvert aux contributions | Validé |
+| D1 | Licence | AGPL-3.0, projet ouvert aux contributions. Aucune version sous une autre licence | Validé |
 | D2 | Moteur | Abonnement Claude de l'utilisateur, par la commande `claude` officielle | Validé |
 | D3 | Limite de 5 heures | Arrêt complet de la boucle à 80 %, reprise après la remise à zéro | Validé |
 | D4 | Découpage | Deux moitiés, recherche et présentation | Validé |
@@ -78,7 +78,7 @@ En contrepartie, Scout ne travaille que si l'ordinateur est allumé, et le table
 | D20 | Installation guidée | Une phrase écrite dans Claude Code suffit : il installe Scout, vérifie et guide. Première version au jalon 1, complétée à chaque jalon | Validé |
 | D21 | Critères | [Liste](criteres.md) de 39 critères pour la 1.0, trois niveaux d'exigence, règle « à vérifier » | Validé |
 
-Conséquence de D13 : le projet garde le choix de sa licence tant que tout son code lui appartient. Une version sous une autre licence demanderait aussi l'accord de chaque contributeur, d'où la première question ci-dessous.
+Conséquence de D1 : aucun accord particulier n'est demandé aux contributeurs. Signer ses commits suffit.
 
 Limite de D18 : la couverture s'élargit par le nombre de sources, jamais en forçant un site ([comment](sources.md#comment-scout-élargit-sa-couverture)).
 
@@ -88,7 +88,6 @@ Sans réponse, la valeur par défaut s'applique.
 
 | Question | Valeur par défaut |
 |---|---|
-| Veut-on pouvoir proposer un jour Scout sous une autre licence, par exemple commerciale ? | Non. Un oui demanderait un accord de contribution (CLA), à mettre en place avant la première contribution extérieure |
 | L'installation par Claude suffit-elle, ou faut-il aussi un installeur à double-cliquer ? | Les deux. À trancher avant le jalon 8 : l'installeur demande un compte Apple et un certificat Windows payants |
 | Combien de recherches en parallèle ? | Plusieurs, chacune avec son nom |
 | Une personne ou un foyer sur le même tableau de bord ? | Une. Les avis par personne viennent après la 1.0 |

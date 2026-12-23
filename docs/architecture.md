@@ -137,6 +137,8 @@ La documentation annonce que `--bare`, qui ignore la connexion Claude.ai, devien
 | `requests` | Une ligne par requête : heure, site, adresse, réponse. Sert au rythme, au plafond quotidien et à la preuve |
 | `brain_calls` | Appels à Claude : tâche, modèle, tokens |
 
+`sources` et `requests` sont créées au jalon 2, `captures` au jalon 5, les autres au jalon 1.
+
 Verdicts possibles : **retenue**, **à vérifier** (une information obligatoire manque), **écartée** avec son motif. Les annonces écartées restent consultables, pour repérer un critère trop strict.
 
 Quand les critères changent, Scout recalcule les verdicts à partir des faits enregistrés. Il n'ouvre de page et ne rappelle Claude que pour les souhaits libres et pour les annonces écartées avant d'avoir été lues.
@@ -210,12 +212,12 @@ Scout/
 │   │   ├── mail/         un lecteur d'alerte par portail (jalon 5)
 │   │   ├── local/        agences locales (jalon 6)
 │   │   └── enrich/       données publiques (jalon 7)
-│   └── dashboard/        moitié « présentation »
-│       ├── api/          routes locales (jalon 3)
-│       └── static/       HTML, CSS, JavaScript
+│   ├── dashboard/        moitié « présentation »
+│   │   ├── api/          routes locales (jalon 3)
+│   │   └── static/       HTML, CSS, JavaScript
+│   └── prompts/          consignes envoyées à Claude
 ├── extension/            extension de navigateur (jalon 5)
 ├── packaging/            installeurs (jalon 8)
-├── prompts/              consignes envoyées à Claude
 ├── tests/
 │   └── fixtures/         annonces inventées
 ├── docs/                 cadrage, critères, sources, architecture, jalons
