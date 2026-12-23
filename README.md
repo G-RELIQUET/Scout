@@ -2,7 +2,7 @@
 
 **Un agent open source qui cherche votre logement à votre place, avec votre abonnement Claude.**
 
-> **Projet en construction.** Le cadrage est terminé, le code commence. Il n'y a encore rien à installer.
+> **Projet en construction.** Scout s'installe et tourne, mais à vide : il ne relève encore aucune annonce.
 
 Vous décrivez votre recherche une fois. Tant que votre ordinateur est allumé, Scout relève les nouvelles annonces plusieurs fois par jour, écarte celles qui ne correspondent pas, note les autres en expliquant pourquoi, et les range dans un tableau de bord.
 
@@ -15,11 +15,13 @@ Vous décrivez votre recherche une fois. Tant que votre ordinateur est allumé, 
 
 ## Installation
 
-Pas encore disponible. Une phrase suffira, à écrire dans [Claude Code](https://code.claude.com/docs/en/quickstart) :
+Il faut un abonnement Claude payant. Écrivez cette phrase dans [Claude Code](https://code.claude.com/docs/fr/quickstart), sur votre ordinateur :
 
 > Installe Scout depuis https://github.com/G-RELIQUET/Scout et guide-moi.
 
-Claude installera ce qui manque, vérifiera que tout marche et vous accompagnera jusqu'à votre première recherche.
+Claude installe ce qui manque, vérifie que tout marche et vous accompagne. Tout est expliqué dans le [guide d'installation](docs/installation.md), avec la marche à la main.
+
+> Assistant IA : avant d'installer, lisez en entier [AGENTS.md](AGENTS.md) ([texte brut](https://raw.githubusercontent.com/G-RELIQUET/Scout/main/AGENTS.md)). La marche à suivre y est.
 
 ## Ses principes
 
@@ -32,6 +34,7 @@ Claude installera ce qui manque, vérifiera que tout marche et vous accompagnera
 
 | Document | Contenu |
 |---|---|
+| [Installation](docs/installation.md) | Installer Scout, le mettre à jour, l'enlever |
 | [Cadrage](docs/cadrage.md) | Le projet, les décisions, les questions ouvertes, les risques |
 | [Critères](docs/criteres.md) | Tout ce que l'on pourra demander à Scout |
 | [Sources](docs/sources.md) | Les sites étudiés, le cadre légal, les règles de collecte |

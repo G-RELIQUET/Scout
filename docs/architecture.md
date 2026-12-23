@@ -220,6 +220,6 @@ Scout/
 ├── packaging/            installeurs (jalon 8)
 ├── tests/
 │   └── fixtures/         annonces inventées
-├── docs/                 cadrage, critères, sources, architecture, jalons
+├── docs/                 installation, cadrage, critères, sources, architecture, jalons
 └── data/                 base, copies des plans de site et journaux (ignoré par git)
 ```
