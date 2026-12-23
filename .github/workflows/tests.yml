@@ -1,0 +1,83 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main, "jalon-*"]
+
+# Code from strangers runs here: it may read the repository, nothing more.
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  code:
+    name: ${{ matrix.system }}, Python ${{ matrix.python }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false # show every system that fails, not only the first
+      matrix:
+        system: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.11", "3.15"] # the oldest Scout accepts, the latest stable
+    # One command per step: on Windows, only the last one of a step can fail it.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Installer Scout et ses outils
+        run: python -m pip install --editable ".[dev]"
+      - name: Lancer les tests
+        run: python -m pytest
+      - name: Contrôler le code
+        if: ${{ !cancelled() }}
+        run: ruff check .
+      - name: Contrôler la mise en forme
+        if: ${{ !cancelled() }}
+        run: ruff format --check .
+
+  package:
+    name: Paquet
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Construire le paquet
+        run: python -m pip wheel --no-deps --wheel-dir "$RUNNER_TEMP/wheel" .
+      - name: Vérifier que rien n'y manque, migrations comprises
+        run: |
+          git ls-files scout | grep --invert-match '/\.gitkeep$' | sort > "$RUNNER_TEMP/expected"
+          unzip -Z1 "$RUNNER_TEMP"/wheel/*.whl 'scout/*' | sort > "$RUNNER_TEMP/packed"
+          diff "$RUNNER_TEMP/expected" "$RUNNER_TEMP/packed"
+      - name: L'installer dans un environnement neuf
+        run: |
+          python -m venv "$RUNNER_TEMP/new"
+          "$RUNNER_TEMP/new/bin/pip" install "$RUNNER_TEMP"/wheel/*.whl
+      - name: Lancer scout --version
+        run: |
+          "$RUNNER_TEMP/new/bin/scout" --version
+
+  # The only check required to merge into main. Every other job goes in "needs".
+  # Without always(), a failure would skip this one, and GitHub lets a skipped check through.
+  tests:
+    name: tests
+    needs: [code, package]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Tous les autres travaux ont réussi
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: jq --exit-status 'all(.[]; .result == "success")' <<< "$NEEDS"

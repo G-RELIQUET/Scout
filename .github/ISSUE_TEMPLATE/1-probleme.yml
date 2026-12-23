@@ -1,0 +1,38 @@
+name: Signaler un problème
+description: "Scout ne fait pas ce qu'il devrait."
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ce ticket est public. N'y collez **ni vraie annonce, ni adresse, ni coordonnées**, ni votre recherche, ni votre budget.
+  - type: textarea
+    id: observed
+    attributes:
+      label: "Ce qui s'est passé"
+      description: "Dites aussi ce que vous faisiez juste avant. Si un message s'est affiché, recopiez-le."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Ce que vous attendiez
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: Résultat de la commande « scout status »
+      description: "Lancez-la dans un terminal et collez la réponse. Effacez votre nom s'il y figure, par exemple dans un nom de dossier. Si elle ne marche pas, dites-le."
+      render: Text
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Système
+      options:
+        - macOS
+        - Windows
+        - Linux
+    validations:
+      required: true

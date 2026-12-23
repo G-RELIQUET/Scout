@@ -1,0 +1,50 @@
+name: Proposer une source
+description: "Un site d'annonces que Scout pourrait relever."
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Scout relève un site seulement si :
+
+        - son fichier `robots.txt` autorise les pages utiles ;
+        - ses conditions d'utilisation n'interdisent ni les robots ni l'extraction ;
+        - ses annonces sont publiques, lisibles sans compte, et il ne bloque pas les robots.
+
+        Voir la [liste de contrôle complète](https://github.com/G-RELIQUET/Scout/blob/main/docs/sources.md#ajouter-une-source) et les [sites déjà étudiés](https://github.com/G-RELIQUET/Scout/blob/main/docs/sources.md#état-des-sources).
+
+        Ce ticket est public : n'y collez aucune vraie annonce.
+  - type: input
+    id: site
+    attributes:
+      label: Adresse du site
+      placeholder: https://www.agence.example
+    validations:
+      required: true
+  - type: input
+    id: terms
+    attributes:
+      label: "Lien vers ses conditions d'utilisation"
+      description: Souvent en bas de page, parfois dans les mentions légales.
+    validations:
+      required: true
+  - type: textarea
+    id: clause
+    attributes:
+      label: "Ce qu'elles disent des robots et de l'extraction"
+      description: "Copiez le passage et donnez la date de votre lecture. Si elles n'en parlent pas, dites-le."
+    validations:
+      required: true
+  - type: textarea
+    id: robots
+    attributes:
+      label: Ce que dit robots.txt
+      description: "Ajoutez /robots.txt à l'adresse du site. Collez les lignes qui concernent les annonces."
+    validations:
+      required: true
+  - type: input
+    id: listings
+    attributes:
+      label: "Type d'annonces"
+      description: Maisons, appartements, terrains, immeubles ? Toute la France ou une région ? Combien, à peu près ?
+    validations:
+      required: true

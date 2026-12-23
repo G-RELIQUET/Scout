@@ -1,0 +1,22 @@
+name: Proposer une idée
+description: Un critère, une information ou une fonction qui vous manque.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Elle est peut-être déjà prévue ([critères](https://github.com/G-RELIQUET/Scout/blob/main/docs/criteres.md), [jalons](https://github.com/G-RELIQUET/Scout/blob/main/docs/roadmap.md)) ou écartée ([ce que Scout ne fait pas](https://github.com/G-RELIQUET/Scout/blob/main/docs/cadrage.md#ce-que-scout-ne-fait-pas)).
+
+        Ce ticket est public : décrivez votre besoin, pas votre propre recherche.
+  - type: textarea
+    id: need
+    attributes:
+      label: Ce qui vous manque
+      description: Dans quelle situation ?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Ce que Scout pourrait faire
+    validations:
+      required: true
