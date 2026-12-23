@@ -8,7 +8,7 @@ from pathlib import Path
 
 from scout.store.brain_calls import BrainCalls
 from scout.store.controls import Controls
-from scout.store.database import Database, upgrade
+from scout.store.database import Database, is_empty, upgrade
 from scout.store.listings import Listings
 from scout.store.loop_state import LoopState
 from scout.store.runs import Runs
@@ -31,3 +31,8 @@ class Store:
         """Create or upgrade the database, then give access to it."""
         upgrade(path)
         return cls(Database(path))
+
+    @classmethod
+    def existing(cls, path: Path) -> "Store | None":
+        """For whoever only looks: creates and upgrades nothing. None when there is no data yet."""
+        return None if is_empty(path) else cls(Database(path))

@@ -1,6 +1,6 @@
-"""Milestone 1 as a whole: real database, real guard, real loop, real command.
+"""Milestone 1 as a whole: real database, real guard, real loop, real program.
 
-Only the clock and ``claude`` are stand-ins.
+Only ``claude`` is a stand-in and, in the first half, the clock.
 """
 
 import asyncio
@@ -11,14 +11,14 @@ import subprocess
 import sys
 import time
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import pytest
 
 from scout.brain.guard import Guard
 from scout.brain.runtime import Account
+from scout.core.clock import from_text, to_text
 from scout.core.settings import ClaudeSettings
 from scout.core.state import (
     ControlKind,
@@ -31,9 +31,9 @@ from scout.core.state import (
 from scout.search.loop import GAUGE_WHILE_WAITING, Loop, Task
 from scout.store import Store
 from scout.store.database import Database
+from tests.brain.fake_claude import OFFLINE, PRIVATE, FakeClaude, usage_output, usage_report
 from tests.fakes import START, FakeClock
 
-PARIS = ZoneInfo("Europe/Paris")
 MINUTE, HOUR = timedelta(minutes=1), timedelta(hours=1)
 RESET = START + 3 * HOUR
 
@@ -41,25 +41,15 @@ RESET = START + 3 * HOUR
 class StandInClaude:
     """Says what the real command says, with the percentages of the test."""
 
-    session, week = 10, 6
+    session, week, offline = 10, 6, False
 
     async def account(self) -> Account:
         return Account(signed_in=True, plan="max")
 
-    async def usage(self) -> str:
-        return (
-            "You are currently using your subscription to power your Claude Code usage\n\n"
-            f"Current session: {self.session}% used · resets {in_paris(RESET)}\n"
-            f"Current week (all models): {self.week}% used · resets Dec 25 at 11pm (Europe/Paris)\n"
-            "  61% of your usage came from /Users/quelquun/projet-prive\n"
-        )
-
-
-def in_paris(moment: datetime) -> str:
-    local = moment.astimezone(PARIS)
-    minutes = f":{local.minute:02d}" if local.minute else ""
-    half = "am" if local.hour < 12 else "pm"
-    return f"{local:%b} {local.day} at {local.hour % 12 or 12}{minutes}{half} (Europe/Paris)"
+    async def usage(self) -> dict:
+        if self.offline:
+            return OFFLINE
+        return usage_report(session=self.session, week=self.week, session_reset=RESET)
 
 
 @pytest.fixture
@@ -111,11 +101,12 @@ def test_an_idle_morning(store):
     assert state(store).status is LoopStatus.STOPPED
 
 
+@pytest.mark.parametrize("offline", [False, True])
 @pytest.mark.parametrize(
     ("session", "week", "reason"),
     [(80, 6, PauseReason.FIVE_HOUR_LIMIT), (10, 80, PauseReason.WEEKLY_LIMIT)],
 )
-def test_at_80_percent_everything_stops_then_resumes(store, session, week, reason):
+def test_at_80_percent_everything_stops_then_resumes(store, session, week, reason, offline):
     async def script(clock: FakeClock, claude: StandInClaude) -> None:
         await clock.advance(HOUR)
         claude.session, claude.week = session, week
@@ -124,16 +115,18 @@ def test_at_80_percent_everything_stops_then_resumes(store, session, week, reaso
         assert (paused.status, paused.pause_reason) == (LoopStatus.PAUSED, reason)
         assert paused.is_alive(clock.now())
 
-        # Neither the user nor the hour of the next pass lifts the stop.
+        # Neither the user, the hour of the next pass nor a dead network lifts the stop.
+        claude.offline = offline
         request = store.controls.ask(ControlKind.RUN_NOW, clock.now())
         store.controls.ask(ControlKind.RESUME, clock.now())
         await clock.advance(90 * MINUTE)
         assert state(store).status is LoopStatus.PAUSED
+        assert bool(state(store).brain_problem) is offline
         assert starts(store) == [timedelta()]
         assert store.controls.waiting() == []
         assert store.controls.get(request).answer
 
-        claude.session, claude.week = 3, 6
+        claude.session, claude.week, claude.offline = 3, 6, False
         await clock.advance(RESET - clock.now())
         if reason is PauseReason.FIVE_HOUR_LIMIT:
             assert paused.resume_at == RESET
@@ -156,16 +149,6 @@ def test_79_percent_stops_nothing(store):
     assert len(starts(store)) == 2
 
 
-def test_no_private_folder_is_ever_stored(store, tmp_path):
-    async def script(clock: FakeClock, claude: StandInClaude) -> None:
-        await clock.advance(HOUR)
-
-    live(store, script)
-    files = [file for file in tmp_path.rglob("*") if file.is_file()]
-    assert files
-    assert not [file for file in files if b"projet-prive" in file.read_bytes()]
-
-
 def test_what_another_version_wrote_prevents_neither_the_start_nor_the_pause(store, tmp_path):
     with Database(tmp_path / "scout.db").write() as connection:
         connection.execute(
@@ -182,23 +165,72 @@ def test_what_another_version_wrote_prevents_neither_the_start_nor_the_pause(sto
 
 # The program itself
 
+PROGRAM = """
+import os, signal, sys
+from functools import partialmethod
 
-def python(*arguments: str) -> subprocess.Popen:
-    windows = sys.platform == "win32"
+from scout import cli
+from scout.brain.runtime import Claude
+from tests.brain.fake_claude import COMMAND
+
+# Ignored by whatever is started in the background, and so by tests that are.
+signal.signal(signal.SIGINT, signal.default_int_handler)
+if "FAKE_CLAUDE" in os.environ:
+    Claude.__init__ = partialmethod(Claude.__init__, command=COMMAND)
+sys.exit(cli.main(sys.argv[1:]))
+"""
+
+QUICK = """
+from datetime import timedelta
+from scout.search import loop
+
+loop.TICK = timedelta(seconds=0.1)
+"""
+
+DEAF = """
+import asyncio
+from contextlib import suppress
+from datetime import timedelta
+from scout.search import loop, service
+
+async def deaf():
+    while True:
+        with suppress(asyncio.CancelledError):
+            await asyncio.sleep(3600)
+
+hour = timedelta(hours=1)
+task = loop.Task(name="sourde", label="Sourde", every=hour, at_most=hour, run=deaf)
+service.tasks = lambda settings: [task]
+loop.STOP_WITHIN = timedelta(seconds=0.2)
+"""
+
+WINDOWS = sys.platform == "win32"
+
+
+@pytest.fixture
+def fake(tmp_path, monkeypatch) -> FakeClaude:
+    """The program finds this ``claude``. Without it, it finds none."""
+    fake = FakeClaude(tmp_path / "fake")
+    monkeypatch.setenv("FAKE_CLAUDE", str(fake.folder))
+    return fake
+
+
+def scout(*arguments: str, first: str = "") -> subprocess.Popen:
+    """The program, in a process of its own. ``first`` is what to change in it."""
     return subprocess.Popen(
-        [sys.executable, *arguments],
+        [sys.executable, "-c", first + PROGRAM, *arguments],
         cwd=Path(__file__).parents[1],
         env={**os.environ, "PYTHONUTF8": "1"},
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         encoding="utf-8",
         # There, only a group of its own can be told to stop.
-        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if windows else 0,
+        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if WINDOWS else 0,
     )
 
 
 def status() -> dict:
-    process = python("-m", "scout", "status", "--json")
+    process = scout("status", "--json")
     output, errors = process.communicate(timeout=30)
     assert process.returncode == 0, errors
     return json.loads(output)
@@ -213,65 +245,123 @@ def wait_until(process: subprocess.Popen, ready: Callable[[dict], object]) -> di
     return now
 
 
-def stop(process: subprocess.Popen) -> None:
-    """Ctrl-C. A clean end has nothing to complain about."""
-    process.send_signal(signal.CTRL_BREAK_EVENT if sys.platform == "win32" else signal.SIGINT)
+def news(now: dict) -> dict:
+    """What the running loop says of itself. Empty as long as it has said nothing."""
+    return (now["loop"]["alive"] and now["loop"]["snapshot"]) or {}
+
+
+def stop(process: subprocess.Popen, how: str = "SIGINT") -> str:
+    """Ctrl-C, or worse. A clean end has nothing to complain about."""
+    process.send_signal(signal.CTRL_BREAK_EVENT if WINDOWS else signal.Signals[how])
     output, errors = process.communicate(timeout=30)
     assert (process.returncode, errors) == (0, "")
-    assert output.endswith("Scout est arrêté.\n")
+    first, last = output.splitlines()
+    assert last == "Scout est arrêté."
+    return first
 
 
-def test_the_real_program_from_start_to_stop(private_home):
+@pytest.mark.parametrize("how", ["SIGINT"] if WINDOWS else ["SIGINT", "SIGTERM", "SIGHUP"])
+def test_the_real_program_from_start_to_stop(private_home, how):
     before = status()
     assert before["loop"] == {"alive": False, "snapshot": None}
     assert before["claude"]["found"] is False
     assert not private_home.exists(), "looking at the status must create nothing"
 
-    running = python("-m", "scout", "run")
+    running = scout("run")
+    second = None
     try:
-        now = wait_until(running, lambda now: now["loop"]["alive"])
+        now = wait_until(running, news)
         assert now["loop"]["snapshot"]["status"] == "running"
         assert now["permission"] == "no_claude"
         assert now["problems"]
 
-        second = python("-m", "scout", "run")
+        second = scout("run")
         output, message = second.communicate(timeout=30)
         assert (second.returncode, output) == (1, "")
         assert message.startswith("Scout est déjà en marche")
 
-        stop(running)
+        assert stop(running, how).startswith("Scout est en marche tant que cette fenêtre")
     finally:
         running.kill()
+        if second:
+            second.kill()
 
     after = status()["loop"]
     assert (after["alive"], after["snapshot"]["status"]) == (False, "stopped")
 
 
-DEAF = """
-import asyncio, sys
-from contextlib import suppress
-from datetime import timedelta
+def test_the_real_program_obeys_its_settings_and_the_gauge(private_home, fake):
+    private_home.mkdir()
+    settings = "search:\n  interval_minutes: 45\nclaude:\n  five_hour_max_percent: 30\n"
+    (private_home / "scout.yaml").write_text(settings, encoding="utf-8")
+    reset = datetime.now(UTC) + 2 * HOUR
 
-from scout import cli
-from scout.search import loop, service
+    running = scout("run")
+    try:
+        now = wait_until(running, lambda now: any(run["outcome"] for run in now["last_runs"]))
+        ((outcome, began),) = [(run["outcome"], run["started_at"]) for run in now["last_runs"]]
+        assert outcome == "done"
+        assert from_text(now["loop"]["snapshot"]["next_pass_at"]) == from_text(began) + 45 * MINUTE
+        assert now["limits"]["five_hour_max_percent"] == 30
+        assert (now["permission"], now["gauge"]["five_hour"]["percent"]) == ("go", 10)
+        assert now["problems"] == []
+        stop(running)
+    finally:
+        running.kill()
 
-async def deaf():
-    while True:
-        with suppress(asyncio.CancelledError):
-            await asyncio.sleep(3600)
+    fake.prints("usage", usage_output(usage_report(session=30, session_reset=reset)))
+    running = scout("run")
+    try:
+        now = wait_until(running, lambda now: news(now).get("status") == "paused")
+        assert now["loop"]["snapshot"]["pause_reason"] == "five_hour_limit"
+        assert now["loop"]["snapshot"]["resume_at"] == to_text(reset)
+        assert now["permission"] == "stop"
+        stop(running)
+    finally:
+        running.kill()
 
-hour = timedelta(hours=1)
-task = loop.Task(name="sourde", label="Sourde", every=hour, at_most=hour, run=deaf)
-service.tasks = lambda settings: [task]
-loop.STOP_WITHIN = timedelta(seconds=0.2)
-sys.exit(cli.main(["run"]))
-"""
+    assert len(status()["last_runs"]) == 1
+    empty = (private_home / "data" / "empty").resolve()
+    assert {(run["folder"], *run["files"]) for run in fake.received("usage")} == {(str(empty),)}
+    written = [file for file in private_home.rglob("*") if file.is_file()]
+    assert private_home / "data" / "logs" / "scout.log" in written
+    assert not [file for file in written if PRIVATE.encode() in file.read_bytes()]
+
+
+@pytest.mark.skipif(WINDOWS, reason="refused there while Scout runs")
+def test_the_real_program_stops_when_its_folder_moves(private_home):
+    running = scout("run", first=QUICK)
+    try:
+        wait_until(running, news)
+        moved = (private_home / "data").rename(private_home / "ailleurs")
+        _, message = running.communicate(timeout=30)
+    finally:
+        running.kill()
+    assert running.returncode == 1
+    assert message.startswith(f"Le dossier de Scout « {private_home / 'data'} » a été déplacé")
+    assert not (private_home / "data").exists(), "nothing is written in its place"
+    moved.rename(private_home / "data")
+    assert status()["loop"]["alive"] is False
+
+
+@pytest.mark.skipif(WINDOWS, reason="only Ctrl-C stops it there, in a window that is open")
+def test_the_real_program_ends_well_when_nobody_reads_it_any_more():
+    with scout("run") as running:
+        try:
+            wait_until(running, news)
+            running.stdout.close()
+            running.send_signal(signal.SIGHUP)
+            assert running.stderr.read() == ""
+            assert running.wait(timeout=30) == 0
+        finally:
+            running.kill()
+    assert status()["loop"]["snapshot"]["status"] == "stopped"
 
 
 def test_a_task_deaf_to_its_cancellation_does_not_hold_the_program():
-    running = python("-c", DEAF)
+    running = scout("run", first=DEAF)
     try:
-        wait_until(running, lambda now: (now["loop"]["snapshot"] or {}).get("working_on"))
+        wait_until(running, lambda now: news(now).get("working_on"))
         stop(running)
     finally:
         running.kill()

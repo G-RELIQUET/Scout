@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from scout.core.errors import StoreError
-from scout.store.database import MIGRATIONS, Database, upgrade
+from scout.store.database import MIGRATIONS, Database, is_empty, upgrade
 
 ROOT = Path(__file__).parents[2]
 
@@ -71,6 +71,37 @@ def test_a_new_database_gets_every_migration(path, tmp_path):
     assert look(path, "PRAGMA user_version") == [(len(list(MIGRATIONS.glob("*.sql"))),)]
     assert look(path, "SELECT count(*) FROM listings") == [(0,)]
     assert [file.name for file in tmp_path.iterdir()] == ["scout.db"], "nothing to copy yet"
+
+
+def test_a_database_is_empty_until_it_is_complete(path, tmp_path):
+    assert is_empty(path)
+    assert not path.exists(), "looking creates nothing"
+    path.touch()
+    assert is_empty(path)
+    with closing(sqlite3.connect(path, isolation_level=None)) as creating:
+        creating.execute("PRAGMA journal_mode = WAL")
+        creating.execute("BEGIN IMMEDIATE")
+        creating.execute("PRAGMA user_version = 1")
+        assert is_empty(path), "not saved yet"
+        creating.execute("COMMIT")
+        assert not is_empty(path)
+
+
+def test_a_damaged_database_is_not_an_empty_one(path):
+    path.write_bytes(b"anything but a database" * 100)
+    with pytest.raises(StoreError, match="abîmées"):
+        is_empty(path)
+
+
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="nothing is closed")
+def test_a_database_out_of_reach_is_not_an_empty_one(path, tmp_path):
+    upgrade(path)
+    tmp_path.chmod(0)
+    try:
+        with pytest.raises(StoreError, match="n'a pas accès"):
+            is_empty(path)
+    finally:
+        tmp_path.chmod(0o700)
 
 
 def test_new_migrations_follow_a_copy_of_the_data(database, path, steps):

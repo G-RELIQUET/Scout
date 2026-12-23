@@ -21,16 +21,17 @@ class Controls:
     ) -> int:
         """Leave a request and return its id.
 
-        The same kind and payload still waiting is not left twice: its id comes back.
+        The last one still waiting, asked again, is not left twice: its id comes
+        back. Only the last one: a pause asked again after a resume is a new wish.
         """
         wanted = (kind, json.dumps(to_plain(payload or {}), sort_keys=True))
         with self._database.write() as connection:
-            same = connection.execute(
-                "SELECT id FROM controls WHERE answered_at IS NULL AND kind = ? AND payload = ?",
-                wanted,
+            last = connection.execute(
+                "SELECT id, kind, payload FROM controls WHERE answered_at IS NULL"
+                " ORDER BY id DESC LIMIT 1"
             ).fetchone()
-            if same is not None:
-                return same["id"]
+            if last is not None and (last["kind"], last["payload"]) == wanted:
+                return last["id"]
             return connection.execute(
                 "INSERT INTO controls (kind, payload, asked_at) VALUES (?, ?, ?)",
                 (*wanted, to_text(now)),

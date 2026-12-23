@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from datetime import datetime
+from functools import partial
 
 import pytest
 
@@ -14,18 +15,20 @@ from scout.core.errors import (
     BrainReplyError,
     BudgetReachedError,
     ClaudeSignedOutError,
+    StoreError,
 )
 from scout.core.settings import ClaudeSettings
 from scout.core.state import BrainCall
 from tests.brain.fake_claude import (
     COMMAND,
-    COST_TEXT,
+    OFFLINE,
     PRIVATE,
     SIGNED_OUT,
     TOKENS,
     FakeClaude,
     result,
-    usage_text,
+    usage_output,
+    usage_report,
 )
 from tests.fakes import START, FakeClock
 
@@ -37,8 +40,11 @@ class FakeCalls:
 
     def __init__(self) -> None:
         self.kept: list[tuple[BrainCall, datetime]] = []
+        self.error: StoreError | None = None
 
     def record(self, call: BrainCall, now: datetime) -> None:
+        if self.error:
+            raise self.error
         self.kept.append((call, now))
 
 
@@ -55,18 +61,19 @@ def calls():
 
 
 @pytest.fixture
-def ask(fake, calls, tmp_path):
+def question(fake, calls, tmp_path):
+    """Asks when it is awaited."""
     clock = FakeClock()
     claude = Claude(tmp_path / "empty", COMMAND)
     brain = Brain(claude, Guard(claude, ClaudeSettings(), clock), calls, clock)
+    return partial(
+        brain.ask, "read", "Maison avec jardin.", system="", schema=SCHEMA, model="haiku"
+    )
 
-    def ask(**options):
-        question = brain.ask(
-            "read", "Maison avec jardin.", system="", schema=SCHEMA, model="haiku", **options
-        )
-        return asyncio.run(question)
 
-    return ask
+@pytest.fixture
+def ask(question):
+    return lambda **options: asyncio.run(question(**options))
 
 
 def test_an_answer_is_given_back_and_recorded(ask, fake, calls):
@@ -83,14 +90,19 @@ def test_an_answer_is_given_back_and_recorded(ask, fake, calls):
     assert len(fake.received("usage")) == len(fake.received("ask")) == 1
 
 
+def used(**percents: int) -> dict[str, tuple[str, int]]:
+    return {"usage": (usage_output(usage_report(**percents)), 0)}
+
+
 @pytest.mark.parametrize(
     ("answers", "expected", "message"),
     [
-        ({"usage": (result(usage_text(session=80)), 0)}, BudgetReachedError, "remise à zéro"),
-        ({"usage": (result(usage_text(week=80)), 0)}, BudgetReachedError, "remise à zéro"),
-        ({"usage": (result(usage_text(sonnet=80)), 0)}, BudgetReachedError, "remise à zéro"),
+        (used(session=80), BudgetReachedError, "remise à zéro"),
+        (used(week=80), BudgetReachedError, "remise à zéro"),
+        (used(sonnet=80), BudgetReachedError, "remise à zéro"),
         (SIGNED_OUT, BrainError, "scout login"),
-        ({"usage": (result(COST_TEXT), 0)}, BrainError, "mettez Scout à jour"),
+        ({"usage": (usage_output(OFFLINE), 0)}, BrainError, "connexion Internet"),
+        ({"usage": (usage_output(None), 0)}, BrainError, "claude update"),
         ({"usage": (PRIVATE, 0)}, BrainError, "claude update"),
     ],
 )
@@ -110,7 +122,7 @@ def test_nothing_is_sent_when_the_guard_refuses(
 
 def test_the_gauge_is_read_again_before_every_question(ask, fake):
     ask()
-    fake.prints("usage", result(usage_text(session=80)))
+    fake.prints("usage", *used(session=80)["usage"])
     with pytest.raises(BudgetReachedError):
         ask()
     assert len(fake.received("ask")) == 1
@@ -132,6 +144,31 @@ def test_an_answer_that_never_came_is_recorded_too(ask, fake, calls):
     ((call, _),) = calls.kept
     assert (call.model, call.duration_ms, call.succeeded) == ("haiku", 100, False)
     assert call.input_tokens is call.output_tokens is None  # unknown isn't 0
+
+
+def test_a_question_cut_short_is_recorded_too(question, fake, calls):
+    """A pause does not give back what Claude has already spent."""
+    fake.hangs("ask")
+
+    async def scenario() -> None:
+        asking = asyncio.create_task(question())
+        while not fake.received("ask"):  # noqa: ASYNC110 (another process writes it)
+            await asyncio.sleep(0.01)
+        asking.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asking
+
+    asyncio.run(asyncio.wait_for(scenario(), 25))
+    ((call, _),) = calls.kept
+    assert (call.model, call.succeeded) == ("haiku", False)
+    assert call.input_tokens is call.output_tokens is None
+    assert call.duration_ms > 0
+
+
+def test_an_answer_already_paid_for_survives_a_failing_store(ask, calls, caplog):
+    calls.error = StoreError("Le disque est plein.")
+    assert ask() == {"garden": True}
+    assert "could not be recorded" in caplog.text
 
 
 @pytest.mark.parametrize(

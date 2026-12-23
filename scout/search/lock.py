@@ -1,6 +1,9 @@
 """One loop per data folder."""
 
+import os
 import sys
+import time
+from contextlib import suppress
 from pathlib import Path
 from types import TracebackType
 from typing import IO, Self
@@ -31,6 +34,45 @@ else:
 _HELD = (BlockingIOError, PermissionError)  # the second one is how Windows says it
 
 
+def is_held(path: Path) -> bool:
+    """Whether a loop works on this data folder at the moment. Creates nothing.
+
+    More reliable than its last sign of life: a loop that can no longer save
+    anything still holds its lock. ``StoreError`` when nobody can tell.
+    """
+    try:
+        file = path.open("rb")
+    except FileNotFoundError:
+        return False
+    except OSError as error:
+        raise _unusable(path) from error
+    with file:
+        try:
+            _take(file)
+        except _HELD:
+            return True
+        except OSError as error:
+            raise _unusable(path) from error
+        _give_back(file)
+    return False
+
+
+def _take_soon(file: IO[bytes]) -> None:
+    """``is_held`` takes it for an instant: one refusal proves nothing."""
+    for _ in range(4):
+        with suppress(*_HELD):
+            return _take(file)
+        time.sleep(0.05)
+    return _take(file)
+
+
+def _unusable(path: Path) -> StoreError:
+    return StoreError(
+        f"Scout ne peut pas utiliser son dossier « {path.parent} ». Vérifiez qu'il se trouve"
+        " sur le disque de cet ordinateur et que vous avez le droit d'y écrire."
+    )
+
+
 class LoopLock:
     """Held for as long as the loop runs.
 
@@ -43,13 +85,13 @@ class LoopLock:
         self._file: IO[bytes] | None = None
 
     def __enter__(self) -> Self:
-        """``AlreadyRunningError`` at once when another loop holds it."""
+        """``AlreadyRunningError`` within a second when another loop holds it."""
         try:
             file = self._path.open("ab")
         except OSError as error:
-            raise self._unusable() from error
+            raise _unusable(self._path) from error
         try:
-            _take(file)
+            _take_soon(file)
         except OSError as error:
             file.close()
             if isinstance(error, _HELD):
@@ -57,9 +99,24 @@ class LoopLock:
                     "Scout est déjà en marche sur cet ordinateur : inutile de le lancer deux fois."
                     " Pour savoir où il en est, tapez « scout status »."
                 ) from error
-            raise self._unusable() from error
+            raise _unusable(self._path) from error
         self._file = file
         return self
+
+    def is_in_place(self) -> bool:
+        """False once the data folder has been moved, deleted or replaced.
+
+        A loop that went on would then write nowhere, or into the data of another
+        loop. In doubt, as when a disk takes time to wake up, the answer is True.
+        """
+        if self._file is None or sys.platform == "win32":  # it refuses to move an open file
+            return True
+        try:
+            return os.path.samestat(os.fstat(self._file.fileno()), self._path.stat())
+        except (FileNotFoundError, NotADirectoryError):
+            return False
+        except OSError:
+            return True
 
     def __exit__(
         self,
@@ -71,9 +128,3 @@ class LoopLock:
         if file is not None:
             with file:
                 _give_back(file)
-
-    def _unusable(self) -> StoreError:
-        return StoreError(
-            f"Scout ne peut pas utiliser son dossier « {self._path.parent} ». Vérifiez qu'il se"
-            " trouve sur le disque de cet ordinateur et que vous avez le droit d'y écrire."
-        )

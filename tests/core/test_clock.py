@@ -1,4 +1,5 @@
 import asyncio
+import time
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
@@ -21,8 +22,12 @@ def test_a_time_without_a_zone_is_refused():
         from_text("2026-12-23T09:15:42")
 
 
-def test_the_real_clock_is_aware():
-    assert SystemClock().now().tzinfo is UTC
+def test_the_real_clock_is_aware_and_really_waits():
+    clock = SystemClock()
+    assert clock.now().tzinfo is UTC
+    began = time.monotonic()
+    asyncio.run(clock.sleep(0.1))
+    assert time.monotonic() - began > 0.08
 
 
 def test_the_fake_clock_wakes_everyone_in_order():

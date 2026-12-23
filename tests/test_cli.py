@@ -37,6 +37,8 @@ from scout.core.state import (
     RunReport,
     Window,
 )
+from scout.search.lock import is_held
+from scout.store import Store
 from scout.store.loop_state import LoopState
 from scout.store.runs import Runs
 from tests.fakes import START
@@ -59,6 +61,7 @@ def world(monkeypatch, home):
     world = SimpleNamespace(
         account=Account(signed_in=True, plan="max"),
         ruling=Ruling(permission=Permission.GO, gauge=GAUGE),
+        held=None,  # the lock of the loop. None: what the snapshot would make one believe
         snapshot=None,
         runs=[],
         served=None,  # what ``serve`` raises
@@ -92,14 +95,21 @@ def world(monkeypatch, home):
         async def check(self) -> Ruling:
             return answer("ruling")
 
-    def serve(home: Home, settings: Settings, started: Callable[[], None]) -> None:
+    def serve(home: Home, settings: Settings, say: Callable[[str], object]) -> None:
         world.calls.append(("serve", home, settings))
         answer("served")
-        started()
+        say("Scout est en marche.")
+
+    def is_held(path: Path) -> bool:
+        assert path == home.lock
+        if world.held is None:
+            return isinstance(world.snapshot, LoopSnapshot) and world.snapshot.is_alive(START)
+        return answer("held")
 
     monkeypatch.setattr(cli, "Claude", FakeClaude)
     monkeypatch.setattr(cli, "Guard", FakeGuard)
     monkeypatch.setattr(cli, "serve", serve)
+    monkeypatch.setattr(cli, "is_held", is_held)
     monkeypatch.setattr(LoopState, "read", lambda self: answer("snapshot"))
     monkeypatch.setattr(Runs, "latest", lambda self, limit=20: answer("runs")[:limit])
     monkeypatch.setattr(SystemClock, "now", lambda self: START)
@@ -115,7 +125,7 @@ def world(monkeypatch, home):
 def ran_before(home):
     """The loop has already run here. The stand-ins never open this file."""
     prepare(home)
-    home.database.touch()
+    Store.open(home.database)
 
 
 def write_settings(home: Home, text: str) -> None:
@@ -165,11 +175,11 @@ def test_status_leaves_no_trace_and_runs_claude_from_an_empty_folder(world, home
 
 
 def test_status_uses_the_folder_kept_for_claude_once_it_is_there(world, home, ran_before, capsys):
-    before = sorted(home.root.rglob("*"))
+    before, content = sorted(home.root.rglob("*")), home.database.read_bytes()
     show(capsys)
     assert world.calls[0] == ("claude", home.empty, [])
     assert sorted(home.root.rglob("*")) == before
-    assert home.database.read_bytes() == b""
+    assert home.database.read_bytes() == content
 
 
 @pytest.mark.parametrize(
@@ -216,6 +226,58 @@ def test_status_uses_the_folder_kept_for_claude_once_it_is_there(world, home, ra
 def test_status_says_what_the_loop_is_doing(world, ran_before, capsys, snapshot, text):
     world.snapshot = snapshot
     assert line(show(capsys), "État : ") == text
+
+
+@pytest.mark.parametrize("status", [LoopStatus.RUNNING, LoopStatus.STOPPED])
+def test_status_of_a_loop_that_gives_no_news(world, ran_before, capsys, status):
+    """Its disk is full: it works all the same, and only its window says so."""
+    last = START - timedelta(hours=20)
+    settings = Settings(ClaudeSettings(five_hour_max_percent=50))
+    world.held = True
+    world.snapshot = replace(
+        RUNNING, status=status, heartbeat_at=last, brain_problem="Oublié.", settings=settings
+    )
+    lines = show(capsys)
+    assert line(lines, "État : ") == f"en marche, mais sans nouvelles depuis {when(last, START)}"
+    assert "relancez-le : scout run" in line(lines, "À corriger : ")
+    assert f"Scout s'arrête à {percent(80)}." in lines  # its settings may be older than it
+    assert show_json(capsys)["loop"]["alive"] is True
+
+
+def test_status_of_a_loop_that_has_just_started(world, ran_before, capsys):
+    world.held = True
+    lines = show(capsys)
+    assert line(lines, "État : ") == "en marche"
+    assert "attendez une minute" in line(lines, "À corriger : ")
+
+
+@pytest.mark.parametrize("file_is_there", [False, True])
+def test_status_while_the_first_run_creates_its_database(world, home, capsys, file_is_there):
+    prepare(home)
+    if file_is_there:
+        home.database.touch()
+    world.held = True
+    world.snapshot = world.runs = StoreError("no such table")
+    data = show_json(capsys)
+    assert data["loop"] == {"alive": True, "snapshot": None}
+    assert (data["last_runs"], data["problems"]) == ([], [])
+
+
+def test_status_believes_the_lock_more_than_the_last_sign_of_life(world, ran_before, capsys):
+    world.held = False  # killed a few seconds ago
+    world.snapshot = RUNNING
+    assert line(show(capsys), "État : ").startswith("arrêté sans prévenir")
+    assert show_json(capsys)["loop"]["alive"] is False
+
+
+def test_status_says_what_the_loop_complains_about(world, ran_before, capsys):
+    """Started from elsewhere, it may not find what is found from here."""
+    missing = "Claude Code est introuvable sur cet ordinateur."
+    world.snapshot = replace(RUNNING, brain_problem=missing)
+    (problem,) = show_json(capsys)["problems"]
+    assert problem.endswith(missing) and "minutes" in problem
+    world.ruling = Ruling(permission=Permission.NO_CLAUDE, problem=missing)
+    assert show_json(capsys)["problems"] == [missing]  # seen from here too: said once
 
 
 def test_status_lists_the_last_passes(world, ran_before, capsys):
@@ -291,29 +353,45 @@ def test_status_without_claude_still_shows_the_rest(world, capsys, account, text
     assert (data["gauge"], data["permission"], data["problems"]) == (None, "no_claude", [problem])
 
 
-def test_status_with_an_unreadable_database_still_shows_the_rest(world, ran_before, capsys):
+@pytest.mark.parametrize(
+    ("held", "text"), [(True, "en marche"), (False, "arrêté. Pour le lancer : scout run")]
+)
+def test_status_with_an_unreadable_database_still_shows_the_rest(
+    world, ran_before, capsys, held, text
+):
+    world.held = held
     world.snapshot = world.runs = StoreError("La base est abîmée. Restaurez une copie.")
     lines = show(capsys)
-    assert line(lines, "État : ") == "inconnu"
+    assert line(lines, "État : ") == text
     assert line(lines, "Derniers passages : ") == "inconnus"
     assert line(lines, "À corriger : ") == "La base est abîmée. Restaurez une copie."
     assert line(lines, "Claude : ") == "connecté, abonnement Max"
 
     data = show_json(capsys)
-    assert (data["loop"], data["last_runs"]) == ({"alive": None, "snapshot": None}, None)
+    assert (data["loop"], data["last_runs"]) == ({"alive": held, "snapshot": None}, None)
+
+
+def test_status_when_nobody_can_tell_if_the_loop_runs(world, ran_before, capsys):
+    world.held = StoreError("Scout ne peut pas utiliser son dossier.")
+    lines = show(capsys)
+    assert line(lines, "État : ") == "inconnu"
+    assert line(lines, "À corriger : ") == "Scout ne peut pas utiliser son dossier."
+    assert show_json(capsys)["loop"]["alive"] is None
 
 
 @pytest.mark.skipif(
     sys.platform == "win32" or os.geteuid() == 0, reason="nothing is closed to this user"
 )
-def test_status_when_the_data_belong_to_someone_else(world, home, ran_before, capsys):
+def test_status_when_the_data_belong_to_someone_else(monkeypatch, world, home, ran_before, capsys):
+    monkeypatch.setattr(cli, "is_held", is_held)  # the real one
     home.data.chmod(0)  # as after « sudo scout run »
     try:
         lines = show(capsys)
     finally:
         home.data.chmod(0o700)
     assert line(lines, "État : ") == "inconnu"
-    assert str(home.database) in line(lines, "À corriger : ")
+    assert line(lines, "Derniers passages : ") == "inconnus"
+    assert str(home.data) in line(lines, "À corriger : ")
 
 
 def test_status_with_wrong_settings_still_shows_the_rest(world, home, capsys):
@@ -322,6 +400,7 @@ def test_status_with_wrong_settings_still_shows_the_rest(world, home, capsys):
     assert "« five_hour_max_percent »" in line(lines, "À corriger : ")
     assert line(lines, "Limite de 5 heures : ").startswith(percent(12))
     assert not [text for text in lines if text.startswith("Scout s'arrête")]
+    assert ("guard", ClaudeSettings()) in world.calls
 
     data = show_json(capsys)
     assert (data["limits"], data["permission"]) == (None, None)
@@ -333,6 +412,26 @@ def test_status_reads_the_gauge_with_the_limits_of_the_user(world, home, capsys)
     expected = f"Scout s'arrête à {percent(60)} sur 5 heures et à {percent(80)} sur la semaine."
     assert expected in show(capsys)
     assert ("guard", ClaudeSettings(five_hour_max_percent=60)) in world.calls
+
+
+@pytest.mark.parametrize(
+    ("written", "warned"),
+    [
+        ("claude:\n  five_hour_max_percent: 60\n", True),
+        ("search:\n  interval_minutes: 240\n", True),
+        ("[[[", False),  # another problem says so already
+        ("dashboard:\n  port: 6000\n", False),  # the loop has nothing to do with it
+        ("", False),
+    ],
+)
+def test_status_shows_the_limits_the_loop_obeys(world, home, ran_before, capsys, written, warned):
+    """It has read ``scout.yaml`` once, when it started."""
+    write_settings(home, written)
+    world.snapshot = replace(RUNNING, settings=Settings())
+    lines = show(capsys)
+    assert f"Scout s'arrête à {percent(80)}." in lines
+    assert ("guard", ClaudeSettings()) in world.calls
+    assert ("à son lancement" in "".join(lines)) is warned
 
 
 def test_status_shows_which_limit_is_reached(world, capsys):
@@ -395,11 +494,21 @@ def test_run_prepares_then_hands_over_to_the_loop(world, home, capsys):
     assert used == home
     assert settings.search.interval_minutes == 240
     assert home.empty.is_dir()
-    out, err = capsys.readouterr()
-    assert "Pour l'arrêter : Ctrl-C" in out
-    assert out.endswith("Scout est arrêté.\n")
-    assert err == ""
+    assert capsys.readouterr() == ("Scout est en marche.\nScout est arrêté.\n", "")
     assert __version__ in (home.logs / "scout.log").read_text(encoding="utf-8")
+
+
+def test_a_window_closed_too_soon_does_not_spoil_the_end(world, home, monkeypatch):
+    class Gone(io.StringIO):
+        def write(self, text: str) -> int:
+            raise OSError(5, "Input/output error")
+
+    monkeypatch.setattr(sys, "stdout", Gone())
+    assert cli.main(["run"]) == 0
+    print("Ce que Python écrirait encore.")  # goes nowhere, and does not fail
+    log = (home.logs / "scout.log").read_text(encoding="utf-8")
+    assert "Scout est arrêté." in log
+    assert "Traceback" not in log
 
 
 @pytest.mark.parametrize(("options", "level"), [([], logging.INFO), (["--verbose"], logging.DEBUG)])
@@ -460,7 +569,9 @@ def test_run_goes_on_without_a_log(world, home, capsys):
 def test_login(world, home, capsys):
     assert cli.main(["login"]) == 0
     assert world.calls == [("sign in", home.empty, [])]
-    assert capsys.readouterr().out.endswith("Claude : connecté, abonnement Max\n")
+    out = capsys.readouterr().out
+    assert "aussi celui de Claude Code" in out  # chosen for Scout, it changes elsewhere too
+    assert out.endswith("Claude : connecté, abonnement Max\n")
     assert (home.logs / "scout.log").exists()
 
 

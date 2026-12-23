@@ -17,7 +17,9 @@ from scout.brain.guard import Permission, Ruling
 from scout.core import french
 from scout.core.clock import Clock
 from scout.core.errors import ScoutError
+from scout.core.settings import Settings
 from scout.core.state import (
+    HEARTBEAT_LOST_AFTER,
     Control,
     ControlKind,
     LoopSnapshot,
@@ -41,6 +43,10 @@ _READING_AT_MOST = timedelta(minutes=2)
 _ANSWER_AT_MOST = timedelta(minutes=5)
 
 _GUARD = "the reading of the gauge"
+_UNCHECKED = (
+    "Scout n'arrive pas à vérifier votre limite Claude, et ne commence aucun passage en"
+    " attendant. Il réessaie sans arrêt. Si cela dure, relancez-le."
+)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -114,6 +120,10 @@ def _shown(error: BaseException, otherwise: str) -> str:
     return (str(error) if isinstance(error, ScoutError) else "") or otherwise
 
 
+def _name(step: Callable[..., object]) -> str:
+    return getattr(step, "__qualname__", repr(step))
+
+
 class Loop:
     def __init__(
         self,
@@ -122,13 +132,26 @@ class Loop:
         tasks: Sequence[Task],
         clock: Clock,
         handlers: Mapping[ControlKind, Handler] | None = None,
+        *,
+        settings: Settings | None = None,
+        say: Callable[[str], object] = log.info,
+        still_ours: Callable[[], bool] = lambda: True,
     ) -> None:
-        """``handlers`` answers the requests the loop doesn't know by itself."""
+        """``handlers`` answers the requests the loop doesn't know by itself.
+
+        ``settings`` is only copied into the saved state, for whoever reads it.
+        ``say`` gives a French sentence to the user when nothing else can: not one
+        thing is saved any more. ``still_ours`` is False once the data folder has
+        been moved or replaced.
+        """
         self._store = store
         self._guard = guard
         self._tasks = tuple(tasks)
         self._clock = clock
         self._handlers = dict(handlers or {})
+        self._settings = settings
+        self._say = say
+        self._still_ours = still_ours
 
         self._wake: asyncio.Future[None] | None = None
         self._stopping = False
@@ -149,7 +172,9 @@ class Loop:
         self._turns: dict[str, datetime] = {}  # last start of each task. Without one, it is due
         self._obeyed: set[int] = set()  # requests whose answer isn't saved yet
         self._unsaved: list[tuple[Any, ...]] = []  # writes, repeated until they succeed
-        self._failing: dict[str, str] = {}  # what fails at the moment, and how
+        self._failing: dict[str, BaseException] = {}  # what fails at the moment, and how
+        self._silent_beats = 0  # in a row, without a saved state
+        self._told = False  # that nothing is saved any more
 
     async def run(self) -> None:
         """Work until ``request_stop``. The caller holds the ``LoopLock``.
@@ -172,7 +197,9 @@ class Loop:
         - Read before every pass, every ``GAUGE_WHILE_WORKING`` while a task runs,
           every ``GAUGE_WHILE_WAITING`` otherwise, and at ``resume_at``.
         - ``STOP`` cancels the running tasks and starts nothing until a new
-          reading says otherwise. ``NO_CLAUDE`` stops nothing: the problem is shown.
+          reading says otherwise. ``NO_CLAUDE`` stops nothing: the problem is
+          shown, and the gauge read again every ``GAUGE_WHILE_WORKING``. Nor does
+          it lift a ``STOP`` before ``resume_at``: unreadable isn't below 80 %.
 
         Requests
         - ``PAUSE`` cancels the running tasks and lasts until ``RESUME``, even
@@ -187,16 +214,19 @@ class Loop:
         requests and passes older than ``KEEP_JOURNAL`` are deleted once a day.
 
         A database that stays locked, or a failed reading, is logged and tried
-        again at the next tick. Only ``request_stop`` ends the loop.
+        again at the next tick; when it lasts, the user is told. Only
+        ``request_stop`` ends the loop, or a folder that is no longer the one it
+        started with: nothing more is written then, not even the goodbye.
         """
         self._wake = asyncio.get_running_loop().create_future()
         self._started_at = self._clock.now()
         tick: asyncio.Future[None] | None = None
         try:
-            while not self._stopping:
+            while not self._stopping and self._still_ours():
                 ticking = tick is None or tick.done()
                 self._attempt(self._beat, self._clock.now(), ticking)
                 if ticking:
+                    self._attempt(self._speak_up)
                     tick = asyncio.ensure_future(self._clock.sleep(TICK.total_seconds()))
                 await self._first_of(tick, self._wake)
         finally:
@@ -239,7 +269,7 @@ class Loop:
             log.warning("pass %r ignores its cancellation: left behind", name)
             self._unsaved.append((self._store.runs.finish, job.row, job.cut, RunReport(), now))
         self._passes.clear()
-        if self._opened or self._attempt(self._open, now):
+        if self._still_ours() and (self._opened or self._attempt(self._open, now)):
             self._save(
                 replace(
                     self._snapshot(now),
@@ -273,7 +303,7 @@ class Loop:
 
     def _attempt(self, step: Callable[..., object], *arguments: Any) -> bool:
         """A step that fails is logged, and doesn't prevent the others."""
-        name = getattr(step, "__qualname__", repr(step))
+        name = _name(step)
         try:
             step(*arguments)
         except Exception as error:
@@ -285,13 +315,28 @@ class Loop:
 
     def _is_news(self, name: str, error: BaseException) -> bool:
         """The same failure at every beat, for hours, would push all the rest out of the log."""
-        known = self._failing.get(name) == repr(error)
-        self._failing[name] = repr(error)
+        known = repr(self._failing.get(name)) == repr(error)
+        self._failing[name] = error
         return not known
 
     def _works(self, name: str) -> None:
         if self._failing.pop(name, None) is not None:
             log.info("%s works again", name)
+
+    def _speak_up(self) -> None:
+        """Every screen shows what is saved: only the terminal can say that nothing is."""
+        steps = (self._beat, self._open, self._store.loop.save)
+        failures = [self._failing[name] for name in map(_name, steps) if name in self._failing]
+        if not failures:
+            if self._told:
+                self._say("Scout enregistre de nouveau ses données.")
+            self._silent_beats, self._told = 0, False
+            return
+        self._silent_beats += 1
+        if self._silent_beats * TICK >= HEARTBEAT_LOST_AFTER and not self._told:
+            cause = _shown(failures[0], "Le détail est dans son journal.")
+            self._say(f"Scout tourne, mais n'arrive plus à enregistrer ses données. {cause}")
+            self._told = True
 
     def _open(self, now: datetime) -> None:
         """Pick up where the last run ended, before anything is written over it.
@@ -334,7 +379,7 @@ class Loop:
         if job is None or not job.work.done():
             return False
         self._reading = None
-        return self._note_reading(job)
+        return self._note_reading(job, now)
 
     def _note_pass(self, task: Task, job: _Job, now: datetime) -> None:
         report, outcome = RunReport(), RunOutcome.DONE
@@ -365,7 +410,7 @@ class Loop:
             answer = _shown(error, sentence)
         self._unsaved.append((self._store.controls.answer, job.row, answer, now))
 
-    def _note_reading(self, job: _Job) -> bool:
+    def _note_reading(self, job: _Job, now: datetime) -> bool:
         try:
             ruling = job.work.result()
         except (Exception, asyncio.CancelledError) as error:
@@ -373,8 +418,12 @@ class Loop:
                 log.error("%s failed, tried again every %s", _GUARD, TICK, exc_info=error)
             return False
         self._works(_GUARD)
-        if self._ruling is None or ruling.permission is not self._ruling.permission:
-            log.info("the guard says %s", ruling.permission)
+        last = self._ruling
+        if last is None or (ruling.permission, ruling.problem) != (last.permission, last.problem):
+            log.info("the guard says %s. %s", ruling.permission, ruling.problem or "No problem.")
+        limit_goes_on = self._limited and (last.resume_at is None or now < last.resume_at)
+        if limit_goes_on and ruling.permission is Permission.NO_CLAUDE:
+            ruling = replace(last, problem=ruling.problem)
         self._ruling, self._read_at = ruling, job.started_at
         return True
 
@@ -425,7 +474,8 @@ class Loop:
                 return True
         elif not self._user_pause and self._due(now):
             return True
-        pace = GAUGE_WHILE_WORKING if self._passes else GAUGE_WHILE_WAITING
+        to_fix = self._ruling is not None and self._ruling.problem is not None
+        pace = GAUGE_WHILE_WORKING if self._passes or to_fix else GAUGE_WHILE_WAITING
         return _elapsed(self._read_at, pace, now)
 
     # Requests.
@@ -451,6 +501,8 @@ class Loop:
                 answer = "Scout est en marche."
                 if self._limited:
                     answer = f"Votre pause est levée, mais Scout attend encore. {self._limit(now)}."
+                elif _GUARD in self._failing:
+                    answer = f"Votre pause est levée. {_UNCHECKED}"
             case ControlKind.RUN_NOW:
                 answer = self._run_now(now)
             case kind if kind in self._handlers:
@@ -474,6 +526,8 @@ class Loop:
         self._turns.clear()
         if self._limited:
             return f"Scout est en pause. {self._limit(now)} et fera alors le passage demandé."
+        if _GUARD in self._failing:
+            return f"C'est noté. {_UNCHECKED}"
         if self._tasks and not self._due(now):
             return "Un passage est déjà en cours. Scout en fera un autre juste après."
         return "C'est noté. Scout vérifie votre limite Claude, puis commence un passage."
@@ -496,9 +550,10 @@ class Loop:
         return resume_at if resume_at is not None and resume_at > now else None
 
     def _next_pass_at(self, now: datetime) -> datetime | None:
-        """None when nobody knows: nothing to do, or a pause without a known end."""
+        """None when nobody knows: nothing to do, or something in the way without a known end."""
         resume_at = self._resume_at(now)
-        if self._user_pause or not self._tasks or (self._limited and resume_at is None):
+        endless = self._user_pause or _GUARD in self._failing or (self._limited and not resume_at)
+        if endless or not self._tasks:
             return None
         turns = [(self._turns.get(task.name), task.every) for task in self._tasks]
         first = min(now if _elapsed(turn, every, now) else turn + every for turn, every in turns)
@@ -511,10 +566,7 @@ class Loop:
             reason = ruling.pause_reason
         problem = ruling.problem if ruling is not None else None
         if _GUARD in self._failing:
-            problem = (
-                "Scout n'arrive pas à vérifier votre limite Claude, et ne commence aucun passage"
-                " en attendant. Il réessaie sans arrêt. Si cela dure, relancez-le."
-            )
+            problem = _UNCHECKED
         return LoopSnapshot(
             status=LoopStatus.PAUSED if self._paused else LoopStatus.RUNNING,
             started_at=self._started_at,
@@ -525,6 +577,7 @@ class Loop:
             next_pass_at=self._next_pass_at(now),
             gauge=ruling.gauge if ruling is not None else None,
             brain_problem=problem,
+            settings=self._settings,
         )
 
     def _save(self, snapshot: LoopSnapshot) -> None:

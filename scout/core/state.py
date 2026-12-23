@@ -6,6 +6,8 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
+from scout.core.settings import Settings
+
 
 @dataclass(frozen=True, slots=True)
 class Window:
@@ -53,12 +55,12 @@ class LoopSnapshot:
     next_pass_at: datetime | None = None
     gauge: Gauge | None = None
     brain_problem: str | None = None  # French: why Claude isn't used at the moment
+    settings: Settings | None = None  # it runs with these, ``scout.yaml`` may have changed since
 
     def is_alive(self, now: datetime) -> bool:
         """False once stopped, or when the beats ended without a goodbye."""
-        return (
-            self.status is not LoopStatus.STOPPED and now - self.heartbeat_at < HEARTBEAT_LOST_AFTER
-        )
+        silence = abs(now - self.heartbeat_at)  # the computer may have had a wrong time
+        return self.status is not LoopStatus.STOPPED and silence < HEARTBEAT_LOST_AFTER
 
 
 class ControlKind(StrEnum):

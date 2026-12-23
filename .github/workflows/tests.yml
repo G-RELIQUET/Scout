@@ -67,6 +67,12 @@ jobs:
       - name: Lancer scout --version
         run: |
           "$RUNNER_TEMP/new/bin/scout" --version
+      # From elsewhere: the folder of the sources must not lend it anything.
+      - name: Lancer scout status, comme juste après une installation
+        working-directory: ${{ runner.temp }}
+        run: |
+          new/bin/scout status
+          test ! -e "$HOME/.local/share/scout"
 
   # The only check required to merge into main. Every other job goes in "needs".
   # Without always(), a failure would skip this one, and GitHub lets a skipped check through.

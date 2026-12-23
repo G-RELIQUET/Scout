@@ -35,7 +35,7 @@ def test_an_unknown_request(controls):
     assert controls.get(42) is None
 
 
-def test_the_same_request_is_not_left_twice_while_it_waits(controls):
+def test_the_same_request_is_not_left_twice_in_a_row_while_it_waits(controls):
     first = controls.ask(CHANGED, START, {"search_id": 3, "why": "prix"})
     assert controls.ask(CHANGED, LATER, {"why": "prix", "search_id": 3}) == first
     assert controls.get(first).asked_at == START
@@ -46,8 +46,16 @@ def test_the_same_request_is_not_left_twice_while_it_waits(controls):
     }
     assert len(others | {first}) == 4
 
-    controls.answer(first, "Fait.", LATER)
-    assert controls.ask(CHANGED, LATER, {"search_id": 3, "why": "prix"}) not in {first, *others}
+    last = max(others)
+    controls.answer(last, "Fait.", LATER)
+    assert controls.ask(RESUME, LATER) not in {first, *others}
+
+
+def test_the_last_word_of_the_user_counts(controls):
+    """Paused, resumed, then paused again, while Scout was off."""
+    for kind in (PAUSE, RESUME, PAUSE):
+        controls.ask(kind, START)
+    assert [control.kind for control in controls.waiting()] == [PAUSE, RESUME, PAUSE]
 
 
 def test_two_clicks_at_once_leave_one_request(controls):

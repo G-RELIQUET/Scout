@@ -19,7 +19,9 @@ from scout.brain.guard import Permission, Ruling
 from scout.core import french
 from scout.core.clock import SystemClock
 from scout.core.errors import ScoutError, StoreError
+from scout.core.settings import ClaudeSettings, Settings
 from scout.core.state import (
+    HEARTBEAT_LOST_AFTER,
     Control,
     ControlKind,
     Gauge,
@@ -46,6 +48,7 @@ from tests.fakes import START, FakeClock
 
 SECOND, MINUTE, HOUR = timedelta(seconds=1), timedelta(minutes=1), timedelta(hours=1)
 GO = Ruling(permission=Permission.GO, gauge=Gauge(Window(12), Window(5), START))
+NO_GAUGE = Ruling(permission=Permission.NO_CLAUDE, problem="Vérifiez votre connexion Internet.")
 
 
 class FakeStore:
@@ -232,17 +235,17 @@ class World:
         return Work(self.clock, name, every, lasts, at_most)
 
     @asynccontextmanager
-    async def running(self, *works, handlers=None):
+    async def running(self, *works, **options):
         tasks = [work.task if isinstance(work, Work) else work for work in works]
-        loop = Loop(self.store, self.guard, tasks, self.clock, handlers)
-        run = asyncio.create_task(loop.run())
+        loop = Loop(self.store, self.guard, tasks, self.clock, **options)
+        self.process = asyncio.create_task(loop.run())
         await self.clock.advance()
         try:
             yield loop
         finally:
             loop.request_stop()
             await self.clock.advance()
-            await run
+            await self.process
 
     def ask(self, kind, payload=None):
         return self.store.controls.ask(kind, self.clock.now(), payload)
@@ -350,6 +353,13 @@ async def test_the_state_says_what_goes_on(world):
         assert world.state.next_pass_at == START + 10 * MINUTE
         await world.clock.advance(19 * MINUTE)
         assert world.state.working_on == ("mailbox",)
+
+
+@simulated
+async def test_the_state_says_which_settings_it_obeys(world):
+    settings = Settings(claude=ClaudeSettings(five_hour_max_percent=60))
+    async with world.running(settings=settings):
+        assert world.state.settings == settings
 
 
 @simulated
@@ -567,6 +577,42 @@ async def test_a_limit_that_ended_while_the_computer_slept(world):
         assert sites.starts == [START + 9 * HOUR]
 
 
+@pytest.mark.parametrize("known", [True, False])
+@simulated
+async def test_a_failed_reading_does_not_lift_the_limit(world, known):
+    """Internet goes down while Scout waits: nothing says that the limit is over."""
+    sites = world.work()
+    reset = START + 2 * HOUR if known else None
+    world.guard.limit(reset)
+    async with world.running(sites):
+        world.guard.ruling = NO_GAUGE
+        await world.clock.advance(2 * HOUR - SECOND)
+        assert sites.starts == []
+        assert (world.state.status, world.state.resume_at) == (LoopStatus.PAUSED, reset)
+        assert world.state.pause_reason is PauseReason.FIVE_HOUR_LIMIT
+        assert world.state.gauge.five_hour.percent == 80
+        assert world.state.brain_problem == NO_GAUGE.problem
+        await world.clock.advance(HOUR)
+        if known:  # the time has come, whatever the gauge
+            assert sites.starts == [reset]
+            assert world.state.brain_problem == NO_GAUGE.problem
+        else:
+            assert sites.starts == []
+            world.guard.ruling = GO
+            await world.clock.advance(GAUGE_WHILE_WORKING)
+            assert len(sites.starts) == 1
+        assert world.state.status is LoopStatus.RUNNING
+
+
+@simulated
+async def test_a_problem_to_fix_is_looked_at_more_often(world):
+    """Whoever has just signed in again does not wait for a quarter of an hour."""
+    world.guard.ruling = NO_GAUGE
+    async with world.running():
+        await world.clock.advance(20 * MINUTE)
+        assert world.guard.reads == [START + turn * GAUGE_WHILE_WORKING for turn in range(5)]
+
+
 @simulated
 async def test_without_claude_collecting_goes_on(world):
     sites = world.work()
@@ -617,8 +663,10 @@ async def test_a_guard_that_breaks_is_tried_again_at_the_next_beat(world, errors
         assert sites.starts == []
         assert world.state.is_alive(world.now)
         assert "limite Claude" in world.state.brain_problem
+        assert world.state.next_pass_at is None
         assert await world.answer(ControlKind.PAUSE)
-        assert await world.answer(ControlKind.RESUME)
+        for kind in (ControlKind.RESUME, ControlKind.RUN_NOW):
+            assert "ne commence aucun passage" in await world.answer(kind)
         assert len(errors()) == 1  # not one per beat
 
         world.guard.failure = None
@@ -916,6 +964,59 @@ async def test_the_end_of_a_pass_is_written_until_it_succeeds(world, errors, mon
         await world.clock.advance(TICK)
         (run,) = world.store.runs.rows.values()
         assert (run.outcome, run.finished_at) == (RunOutcome.DONE, START + MINUTE)
+
+
+@pytest.mark.parametrize("from_the_start", [True, False])
+@simulated
+async def test_the_window_says_when_nothing_is_saved_any_more(world, errors, from_the_start):
+    """``scout status`` and the dashboard only know what is saved."""
+    said = []
+    full = StoreError("Le disque est plein.")
+    world.store.failure = full if from_the_start else None
+    async with world.running(world.work(), say=said.append):
+        for _ in range(2):
+            world.store.failure = full
+            await world.clock.advance(HEARTBEAT_LOST_AFTER - 2 * TICK)
+            assert said == []
+            await world.clock.advance(HOUR)
+            assert said == [
+                "Scout tourne, mais n'arrive plus à enregistrer ses données. Le disque est plein."
+            ]
+            world.store.failure = None
+            await world.clock.advance(MINUTE)
+            assert said[1:] == ["Scout enregistre de nouveau ses données."]
+            said.clear()
+        assert errors()
+
+
+@simulated
+async def test_a_window_that_is_gone_does_not_end_the_loop(world, errors):
+    def say(sentence):
+        raise OSError("no window any more")
+
+    async with world.running(world.work(), say=say):
+        world.store.failure = StoreError("Le disque est plein.")
+        await world.clock.advance(HOUR)
+        world.store.failure = None
+        await world.clock.advance(TICK)
+        assert world.state.is_alive(world.now)
+        assert 1 <= len(errors()) <= 4  # not one per beat
+
+
+@pytest.mark.parametrize("asked_to_stop", [False, True])
+@simulated
+async def test_a_loop_whose_folder_is_gone_ends_and_writes_nothing(world, asked_to_stop):
+    """Moved, or replaced by the folder of another loop."""
+    ours = True
+    async with world.running(world.work(), still_ours=lambda: ours) as loop:
+        await world.clock.advance(MINUTE)
+        saved, rows = list(world.store.loop.saved), dict(world.store.runs.rows)
+        ours = False
+        if asked_to_stop:
+            loop.request_stop()
+        await world.clock.advance(timedelta() if asked_to_stop else TICK)
+        assert world.process.done()
+        assert (world.store.loop.saved, world.store.runs.rows) == (saved, rows)
 
 
 @simulated

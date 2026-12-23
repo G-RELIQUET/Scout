@@ -9,6 +9,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -19,6 +20,7 @@ from typing import Any
 
 from scout.core.codec import to_plain
 from scout.core.errors import (
+    BrainError,
     BrainReplyError,
     ClaudeMissingError,
     ClaudeSignedOutError,
@@ -39,13 +41,22 @@ ISOLATION = (
 """No tool, no MCP server, no setting or CLAUDE.md of the user, no session kept."""
 
 SIGNED_OUT = (
-    "Claude Code n'est relié à aucun compte."
+    "Claude Code n'est relié à aucun compte, ou sa connexion a expiré."
     " Pour vous connecter, lancez la commande « scout login »."
 )
+_TOO_SLOW = "Claude Code n'a pas répondu à temps. Scout réessaiera tout seul."
+
+_SIGN_IN_AGAIN = re.compile(
+    r"Not logged in|Failed to authenticate|Please run /login|.* · Please run /login$"
+)
+"""How a refused question starts, or ends, when the account must be connected again.
+From https://code.claude.com/docs/en/errors; a « /login » elsewhere means nothing."""
 
 _QUICK = 30.0  # seconds, for what doesn't ask Claude anything
 
 _KEPT_VARIABLES = ("CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_GIT_BASH_PATH")
+
+_AT_SIGN = re.compile("[@\ufe6b\uff20]")  # the usual one and its two look-alikes
 
 _APART: dict[str, Any] = (
     {"creationflags": subprocess.CREATE_NO_WINDOW}
@@ -159,7 +170,9 @@ class Claude:
 
         It also holds an e-mail address and names: they are dropped on the spot.
         """
-        code, answer = await self._run("auth", "status", seconds=_QUICK)
+        late = BrainReplyError(_TOO_SLOW)
+        code, output = await self._run("auth", "status", seconds=_QUICK, late=late)
+        answer = _read_object(output)
         signed_in, plan = answer.get("loggedIn"), answer.get("subscriptionType")
         if not isinstance(signed_in, bool):
             log.warning("claude auth status: exit code %s, no usable answer", code)
@@ -169,26 +182,38 @@ class Claude:
             )
         return Account(signed_in, plan if signed_in and plan and isinstance(plan, str) else None)
 
-    async def usage(self) -> str:
-        """The text of ``claude -p "/usage"``. Costs no token.
+    async def usage(self) -> Mapping[str, Any]:
+        """The report behind ``claude -p "/usage"``, for ``parse_usage``. No token.
 
-        It holds names of the user's folders: ``scout.brain.gauge`` keeps the
-        figures, nothing else may store or show it. ``--disable-slash-commands``
-        would make the command unavailable. ``GaugeUnreadableError`` when the
-        command fails or takes more than 30 seconds.
+        Never the text of the answer: when the server can't be asked, it goes on
+        giving the last figures without a word, while the report says ``null``. It
+        also holds names of the user's folders, dropped here. Only ``stream-json``
+        carries the report, since version 2.1.273. ``--disable-slash-commands``
+        would make the command unavailable.
+
+        ``GaugeUnreadableError`` without a report: nobody is signed in, the account
+        has no subscription, Claude Code is too old, or 30 seconds have passed.
         """
-        code, answer = await self._run(
-            "-p", "/usage", "--output-format", "json", *ISOLATION, seconds=_QUICK
+        code, output = await self._run(
+            "-p",
+            "/usage",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            *ISOLATION,
+            seconds=_QUICK,
+            late=GaugeUnreadableError(_TOO_SLOW),
         )
-        text = answer.get("result")
-        if code != 0 or answer.get("is_error") or not isinstance(text, str):
-            log.warning("claude -p /usage: exit code %s, no usable answer", code)
-            raise GaugeUnreadableError(
-                "Claude Code n'a pas donné votre consommation à Scout, qui réessaiera tout seul."
-                " Si ce message reste, mettez Claude Code à jour avec la commande"
-                " « claude update »."
-            )
-        return text
+        for line in output.splitlines():
+            report = _read_object(line).get("usage_report")
+            if code == 0 and isinstance(report, dict):
+                return report
+        log.warning("claude -p /usage: exit code %s, no usable answer", code)
+        raise GaugeUnreadableError(
+            "Claude Code ne donne pas votre consommation à Scout."
+            " Mettez-le à jour avec la commande « claude update »."
+            " Si ce message reste, mettez aussi Scout à jour."
+        )
 
     async def ask(
         self,
@@ -203,12 +228,14 @@ class Claude:
 
         ``prompt`` goes through standard input: it is long and untrusted, and a
         command line is short and visible to other programs. ``_as_plain_text``
-        makes it harmless: where the text says « @ », a quote of it holds U+FF20.
+        makes it harmless: where the text says « @ », a quote of it says « (at) ».
 
-        ``ClaudeSignedOutError`` for « Not logged in », ``BrainReplyError`` for any
-        other failure, a timeout or an answer without the imposed format.
+        ``ClaudeSignedOutError`` when the account must be connected again,
+        ``BrainReplyError`` for any other failure, a timeout or an answer without
+        the imposed format.
         """
-        code, answer = await self._run(
+        nothing = Reply(None, model, None, None, round(seconds * 1000))
+        code, output = await self._run(
             "-p",
             "--output-format",
             "json",
@@ -221,16 +248,18 @@ class Claude:
             "--disable-slash-commands",
             *ISOLATION,
             seconds=seconds,
+            late=WastedCallError(_TOO_SLOW, nothing),
             text=_as_plain_text(prompt),
         )
+        answer = _read_object(output)
         reply = _read_reply(answer, model)
         failed = code != 0 or answer.get("is_error")
         if reply.data is not None and not failed:
             return reply
-        # « Not logged in · Please run /login », « Login expired · Please run /login »
-        if failed and "/login" in str(answer.get("result")):
+        if failed and _SIGN_IN_AGAIN.match(str(answer.get("result"))):
             raise ClaudeSignedOutError(SIGNED_OUT)
-        log.warning("claude -p: exit code %s, no usable answer", code)
+        status = _count(answer, "api_error_status")
+        log.warning("claude -p: exit code %s, server status %s, no usable answer", code, status)
         problem = "Claude n'a pas donné de réponse utilisable. Scout réessaiera tout seul."
         if answer:
             raise WastedCallError(problem, reply)
@@ -242,12 +271,9 @@ class Claude:
         return await self.account()
 
     async def _run(
-        self, *arguments: str, seconds: float, text: str | None = None
-    ) -> tuple[int | None, dict[str, Any]]:
-        """The exit code and the JSON answer, empty when it is anything else.
-
-        Out of time, it reads like an error reported by the command.
-        """
+        self, *arguments: str, seconds: float, late: BrainError, text: str | None = None
+    ) -> tuple[int | None, bytes]:
+        """The exit code and the raw output. ``late`` is raised when the time is up."""
         process = await self._start(
             *arguments,
             stdin=subprocess.DEVNULL if text is None else subprocess.PIPE,
@@ -261,8 +287,8 @@ class Claude:
             output = await _finish(process, given, seconds)
         except TimeoutError:
             log.warning("claude %s: stopped after %s seconds", arguments[0], seconds)
-            return None, {"is_error": True, "duration_ms": round(seconds * 1000)}
-        return process.returncode, _read_object(output)
+            raise late from None
+        return process.returncode, output
 
     async def _start(self, *arguments: str, **options: Any) -> asyncio.subprocess.Process:
         command = (locate(),) if self._command is None else self._command
@@ -309,19 +335,21 @@ def _as_plain_text(prompt: str) -> str:
     """Whatever the options, Claude Code acts on two things in a question.
 
     A « / » at the very start is taken for a command, and « @path » attaches that
-    file of the computer, even without any tool. Seen with version 2.1.332.
+    file of the computer, even without any tool. Seen with version 2.1.332. The
+    environment turns the second one off too: each is there in case the other fails.
     """
-    return "Texte :\n" + prompt.replace("@", "\uff20")
+    return "Texte :\n" + _AT_SIGN.sub("(at)", prompt)
 
 
 def _clean_environment() -> dict[str, str]:
     """What the command needs, without what would replace the subscription."""
-    return {
+    kept = {
         name: value
         for name, value in os.environ.items()
         if name in _KEPT_VARIABLES
         or not (name == "CLAUDECODE" or name.startswith(("ANTHROPIC_", "CLAUDE_CODE_")))
     }
+    return {**kept, "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1"}
 
 
 def _read_object(output: bytes) -> dict[str, Any]:

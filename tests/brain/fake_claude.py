@@ -10,6 +10,8 @@ import json
 import os
 import sys
 import time
+from collections.abc import Mapping
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -23,32 +25,57 @@ def result(text: str, *, is_error: bool = False, **more: Any) -> str:
     return json.dumps({**answer, "result": text, **more}, ensure_ascii=False)
 
 
-def usage_text(session: int = 10, week: int = 6, **models: int) -> str:
-    return "\n".join(
-        [
-            "You are currently using your subscription to power your Claude Code usage",
-            "",
-            f"Current session: {session}% used · resets Dec 23 at 2:20pm (Europe/Paris)",
-            f"Current week (all models): {week}% used · resets Dec 25 at 11pm (Europe/Paris)",
-            *(
-                f"Current week ({name.title()}): {percent}% used"
-                " · resets Dec 25 at 11pm (Europe/Paris)"
-                for name, percent in models.items()
-            ),
-            "",
-            "What's contributing to your limits usage?",
-            f"62% ~/Projets/{PRIVATE}/CLAUDE.md · 49k tokens per request",
-        ]
-    )
+SESSION_RESET = datetime(2026, 12, 23, 13, 20, tzinfo=UTC)
+WEEK_RESET = datetime(2026, 12, 25, 22, 0, tzinfo=UTC)
 
 
-COST_TEXT = (
-    "Estimated cost:        $0.0000\n"
-    "Total duration (API):  0s\n"
-    "Total duration (wall): 0s\n"
-    "Total code changes:    0 lines added, 0 lines removed"
-)
-"""The same command when nobody is signed in: no gauge, and no error either."""
+def usage_report(
+    session: float = 10,
+    week: float = 6,
+    *,
+    session_reset: datetime | None = SESSION_RESET,
+    week_reset: datetime | None = WEEK_RESET,
+    **models: float,
+) -> dict[str, Any]:
+    """The structured part of the answer to ``/usage``."""
+
+    def row(kind: str, percent: float, resets_at: datetime | None, model: str = "") -> dict:
+        return {
+            "kind": kind,
+            "group": kind.partition("_")[0],
+            "percent": percent,
+            "resets_at": resets_at and resets_at.isoformat(),
+            "scope": {"model": {"display_name": model.title()}, "surface": None} if model else None,
+            "severity": "normal",
+            "is_active": kind == "session",
+        }
+
+    weeks = [row("weekly_scoped", percent, week_reset, name) for name, percent in models.items()]
+    limits = [row("session", session, session_reset), row("weekly_all", week, week_reset), *weeks]
+    return {
+        "session": {"total_cost_usd": 0, "model_usage": {}},
+        "rate_limits": {"limits": limits, "extra_usage": {"is_enabled": False}},
+    }
+
+
+OFFLINE = {"rate_limits": {"limits": None, "extra_usage": {"is_enabled": False}}}
+"""The same, a minute after the last reading, when the server can't be asked."""
+
+
+def usage_output(report: Mapping[str, Any] | None) -> str:
+    """What ``claude -p "/usage" --output-format stream-json --verbose`` prints.
+
+    No ``report``, and no error either, when nobody is signed in or without a
+    subscription. Offline, the text still gives old figures, as if they were new.
+    """
+    text = f"Current session: 1% used\n62% ~/Projets/{PRIVATE}/CLAUDE.md · 49k tokens per request"
+    message = {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
+    if report is not None:
+        message["usage_report"] = report
+    events = [{"type": "system", "subtype": "init", "cwd": f"/tmp/{PRIVATE}"}, message]
+    lines = [json.dumps(event, ensure_ascii=False) for event in events]
+    return "\n".join([*lines, result(text), ""])
+
 
 TOKENS = {
     "input_tokens": 2,
@@ -68,7 +95,7 @@ ACCOUNT = {
 
 SIGNED_IN = {
     "status": (json.dumps(ACCOUNT), 0),
-    "usage": (result(usage_text()), 0),
+    "usage": (usage_output(usage_report()), 0),
     "ask": (
         result(
             '{"garden": true}',
@@ -83,7 +110,7 @@ SIGNED_IN = {
 }
 SIGNED_OUT = {
     "status": ('{"loggedIn": false, "authMethod": "none", "apiProvider": "firstParty"}', 1),
-    "usage": (result(COST_TEXT), 0),
+    "usage": (usage_output(None), 0),
     "ask": (result("Not logged in · Please run /login", is_error=True), 1),
 }
 
@@ -139,6 +166,7 @@ def main(arguments: list[str]) -> int:
             "folder": str(Path.cwd()),
             "files": [file.name for file in Path.cwd().iterdir()],
             "variables": [n for n in sorted(os.environ) if n.startswith(("ANTHROPIC", "CLAUDE"))],
+            "attaches_files": os.environ.get("CLAUDE_CODE_DISABLE_ATTACHMENTS") != "1",
             "processes": [os.getpid(), *(_start_helper() if answer.get("hangs") else [])],
         }
         with (folder / "journal").open("a", encoding="utf-8") as journal:

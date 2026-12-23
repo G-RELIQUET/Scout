@@ -59,6 +59,7 @@ def test_the_usual_folder_of_each_system(installed, tmp_path):
     assert folder_of(installed, "linux") == LEA / ".local" / "share" / "scout"
     assert folder_of(installed, "linux", XDG_DATA_HOME=str(tmp_path)) == tmp_path / "scout"
     assert folder_of(installed, "linux", XDG_DATA_HOME="data") == LEA / ".local/share/scout"
+    assert find_home({}, "linux", installed).root == Path.home() / ".local" / "share" / "scout"
 
 
 def test_looking_for_the_folder_creates_nothing(private_home):

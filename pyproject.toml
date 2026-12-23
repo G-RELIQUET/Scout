@@ -12,13 +12,14 @@ dynamic = ["version"] # scout.__version__
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
 # Each library is added by the milestone that first uses it.
-dependencies = [
-    "pyyaml>=6.0",
-    "tzdata", # Windows and some small Linux systems have no time zones of their own
-]
+dependencies = ["pyyaml>=6.0"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.4", "ruff>=0.17,<0.18"] # a new ruff may bring new rules
+dev = [
+    "pytest>=8.4",
+    "ruff>=0.17,<0.18", # a new one may bring new rules
+    "tzdata", # Windows has no time zones of its own, and some tests need one
+]
 
 [project.scripts]
 scout = "scout.cli:main"

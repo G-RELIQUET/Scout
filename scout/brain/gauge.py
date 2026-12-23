@@ -1,90 +1,76 @@
-"""The usage gauge: figures out of the text of ``/usage``."""
+"""The usage gauge: figures out of the report of ``/usage``."""
 
-import re
-from collections.abc import Iterable, Iterator
-from contextlib import suppress
-from datetime import UTC, date, datetime, time, timedelta
-from zoneinfo import ZoneInfo
+from collections.abc import Iterable, Mapping
+from datetime import datetime
+from typing import Any
 
+from scout.core.codec import from_plain
 from scout.core.errors import GaugeUnreadableError
 from scout.core.state import Gauge, Window
 
-_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
-_DATE = rf"(?P<month>{'|'.join(_MONTHS)})[a-z]* (?P<day>\d{{1,2}})(?:,? (?P<year>20\d{{2}}))?"
-_TIME = r"(?P<hour>1[0-2]|0?[1-9])(?::(?P<minute>[0-5]\d))? ?(?P<half>am|pm)"
 
-_WINDOW = re.compile(
-    r"Current (?:session|week \((?P<scope>\w[^)]*)\)): (?P<percent>\d+) ?% used(?P<rest>.*)",
-    re.IGNORECASE,
-)
-_RESET = re.compile(
-    rf"resets (?:{_DATE}(?:,| at) )?(?:at )?{_TIME} \((?P<zone>[^)]+)\)", re.IGNORECASE
-)
-
-
-def parse_usage(text: str, now: datetime) -> Gauge:
+def parse_usage(report: Mapping[str, Any], now: datetime) -> Gauge:
     """Keep the percentages and the reset times, and drop everything else.
 
-    Lines seen on 23 December 2026::
+    One row per limit, in ``rate_limits.limits``. Seen on 23 December 2026::
 
-        Current session: 10% used · resets Dec 23 at 2:20pm (Europe/Paris)
-        Current week (all models): 6% used · resets Dec 25 at 11pm (Europe/Paris)
-        Current week (Fable): 6% used · resets Dec 25 at 11pm (Europe/Paris)
+        {"kind": "session", "percent": 10, "resets_at": "2026-12-23T13:20:00+00:00"}
+        {"kind": "weekly_all", "percent": 6, "resets_at": "2026-12-25T22:00:00+00:00"}
+        {"kind": "weekly_scoped", …, "scope": {"model": {"display_name": "Fable"}}}
 
-    « Current session » is the 5-hour window. The year is missing: the reset is
-    the first such date from ``now`` on, give or take a day, so that 2 January
-    read on 31 December is next year. A window without a reset time, or with one
-    that can't be read, keeps its percentage.
+    « session » is the 5-hour window. The server decides which rows there are:
+    those Scout doesn't know, or that are not about a model, are ignored. A limit
+    without a reset time, or with one that can't be read, keeps its percentage.
+    Of two rows for the same limit, the highest counts.
 
-    ``GaugeUnreadableError`` when the session or the week of all models has no
-    percentage, or when the text says « last-known usage »: the server could not be
-    asked, and the figures may be an hour old. Never guess: a wrong gauge would eat
-    the user's own usage.
+    ``GaugeUnreadableError`` when there are no rows, because the server could not
+    be asked, and when the session or the week of all models has no percentage.
+    Never guess: a wrong gauge would eat the user's own usage.
     """
-    windows: dict[str, Window] = {}
-    for line in text.splitlines():
-        found = _WINDOW.match(" ".join(line.split()))  # no-break spaces become plain ones
-        if found:
-            name = (found["scope"] or "session").lower().removesuffix(" only")
-            window = Window(int(found["percent"]), _reset_time(found["rest"], now))
-            windows.setdefault(name, window)  # lines further down hold the user's own words
-    five_hour = windows.pop("session", None)
-    weekly = windows.pop("all models", None)
-    stale = "last-known usage" in text.lower()
-    if five_hour is None or weekly is None or stale:
-        raise GaugeUnreadableError(
-            "Scout n'arrive pas à lire votre consommation Claude, et n'appelle pas Claude"
-            " sans la connaître. Si ce message reste, mettez Scout à jour."
-        )
-    return Gauge(five_hour=five_hour, weekly=weekly, read_at=now, weekly_by_model=windows)
-
-
-def _reset_time(text: str, now: datetime) -> datetime | None:
-    """« resets Dec 23 at 2:20pm (Europe/Paris) », in UTC. None when in doubt."""
-    found = _RESET.search(text)
-    if found is None:
-        return None
     try:
-        zone = ZoneInfo(found["zone"])
-    except (KeyError, ValueError, OSError):  # unknown, malformed, or the name of a folder
+        rows = report["rate_limits"] and report["rate_limits"]["limits"]
+        if rows is not None:
+            windows = _windows(rows)
+            return Gauge(
+                five_hour=windows.pop("session"),
+                weekly=windows.pop("weekly_all"),
+                read_at=now,
+                weekly_by_model=windows,
+            )
+    except (AttributeError, KeyError, TypeError, ValueError):  # another shape, one day
+        raise GaugeUnreadableError(
+            "Scout ne comprend plus la consommation que donne Claude Code, et n'appelle pas Claude"
+            " sans la connaître. Mettez Scout à jour."
+        ) from None
+    raise GaugeUnreadableError(
+        "Claude Code n'arrive pas à lire votre consommation, et Scout n'appelle pas Claude sans la"
+        " connaître. Il réessaiera tout seul. Vérifiez votre connexion Internet. Si ce message"
+        " reste, lancez la commande « scout login »."
+    )
+
+
+def _windows(rows: Iterable[Mapping[str, Any]]) -> dict[str, Window]:
+    windows: dict[str, Window] = {}
+    for row in rows:
+        if name := _name(row):
+            percent = round(from_plain(float, row["percent"]))
+            if name not in windows or percent > windows[name].percent:
+                windows[name] = Window(percent, _reset_time(row.get("resets_at")))
+    return windows
+
+
+def _name(row: Mapping[str, Any]) -> str | None:
+    """What it limits: its kind, or a model. None for the rows to ignore."""
+    kind = row["kind"]
+    if kind in ("session", "weekly_all"):
+        return kind
+    model = (row.get("scope") or {}).get("model") if kind == "weekly_scoped" else None
+    return from_plain(str, model["display_name"]).strip().lower() if model else None
+
+
+def _reset_time(value: Any) -> datetime | None:
+    """In UTC. None when in doubt."""
+    try:
+        return from_plain(datetime, value)
+    except (ValueError, OverflowError):
         return None
-    today = now.astimezone(zone).date()
-    if found["month"]:
-        month = _MONTHS.index(found["month"].lower()) + 1
-        years = [int(found["year"])] if found["year"] else range(today.year - 1, today.year + 2)
-        days = _same_day(month, int(found["day"]), years)
-        earliest = now - timedelta(days=1)
-    else:
-        days = (today, today + timedelta(days=1))
-        earliest = now.replace(second=0, microsecond=0)  # 2:20pm is still now at 2:20:30
-    hour = int(found["hour"]) % 12 + (12 if found["half"].lower() == "pm" else 0)
-    at = time(hour, int(found["minute"] or 0))
-    moments = (datetime.combine(day, at, zone).astimezone(UTC) for day in days)
-    return next((moment for moment in moments if moment >= earliest), None)
-
-
-def _same_day(month: int, day: int, years: Iterable[int]) -> Iterator[date]:
-    """Years without that day are skipped: 29 February."""
-    for year in years:
-        with suppress(ValueError):
-            yield date(year, month, day)

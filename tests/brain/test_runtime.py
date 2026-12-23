@@ -11,16 +11,35 @@ from pathlib import Path
 import pytest
 
 from scout.brain import runtime
-from scout.brain.runtime import ISOLATION, Account, Claude, Reply, locate
+from scout.brain.runtime import Account, Claude, Reply, locate
 from scout.core.errors import (
     BrainReplyError,
     ClaudeMissingError,
     ClaudeSignedOutError,
     GaugeUnreadableError,
 )
-from tests.brain.fake_claude import ACCOUNT, COMMAND, PRIVATE, TOKENS, FakeClaude, result
+from tests.brain.fake_claude import (
+    ACCOUNT,
+    COMMAND,
+    PRIVATE,
+    TOKENS,
+    FakeClaude,
+    result,
+    usage_output,
+    usage_report,
+)
 
 SCHEMA = {"type": "object", "properties": {"garden": {"type": "boolean"}}}
+ISOLATED = [
+    "--safe-mode",
+    "--setting-sources",
+    "",
+    "--tools",
+    "",
+    "--strict-mcp-config",
+    "--no-session-persistence",
+]
+"""Written out again: none of these may disappear unnoticed."""
 
 
 @pytest.fixture
@@ -35,8 +54,10 @@ def claude(fake, tmp_path):
     return Claude(tmp_path / "empty", COMMAND)
 
 
-def ask(claude: Claude, prompt: str = "Maison avec jardin.", **options) -> Reply:
-    question = claude.ask(prompt, system="Réponds.", schema=SCHEMA, model="haiku", **options)
+def ask(
+    claude: Claude, prompt: str = "Maison avec jardin.", model: str = "haiku", **options
+) -> Reply:
+    question = claude.ask(prompt, system="Réponds.", schema=SCHEMA, model=model, **options)
     return asyncio.run(question)
 
 
@@ -68,9 +89,10 @@ def test_no_plan_without_a_subscription(claude, fake, status, code, account):
 
 
 def test_the_gauge_is_read_in_isolation(claude, fake):
-    assert "Current session: 10% used" in asyncio.run(claude.usage())
+    assert asyncio.run(claude.usage()) == usage_report()
     (run,) = fake.received("usage")
-    assert run["arguments"] == ["-p", "/usage", "--output-format", "json", *ISOLATION]
+    options = ["--output-format", "stream-json", "--verbose", *ISOLATED]
+    assert run["arguments"] == ["-p", "/usage", *options]
 
 
 def test_a_question_and_its_answer(claude, fake):
@@ -91,7 +113,7 @@ def test_a_question_and_its_answer(claude, fake):
     assert options[options.index("--system-prompt") + 1] == "Réponds."
     assert json.loads(options[options.index("--json-schema") + 1]) == SCHEMA
     assert "--disable-slash-commands" in options
-    assert tuple(options[-len(ISOLATION) :]) == ISOLATION
+    assert options[-len(ISOLATED) :] == ISOLATED
     assert not any("Maison" in option for option in options)
 
 
@@ -100,9 +122,12 @@ def test_a_listing_is_never_taken_for_a_command(claude, listing):
     assert ask(claude, listing).data == {"garden": True}
 
 
-def test_a_listing_cannot_bring_a_file_of_the_computer(claude, fake):
-    ask(claude, 'Maison @/etc/hosts @~/notes.txt @"../scout.db"')
-    assert "@" not in fake.received("ask")[0]["text"]
+@pytest.mark.parametrize("sign", ["@", "\uff20", "\ufe6b"])
+def test_a_listing_cannot_bring_a_file_of_the_computer(claude, fake, sign):
+    ask(claude, f'Maison {sign}/etc/hosts {sign}"../scout.db" agence{sign}mail.example')
+    (run,) = fake.received("ask")
+    assert run["text"] == 'Texte :\nMaison (at)/etc/hosts (at)"../scout.db" agence(at)mail.example'
+    assert run["attaches_files"] is False
 
 
 def test_half_a_character_does_not_stop_the_reading(claude, fake):
@@ -110,10 +135,11 @@ def test_half_a_character_does_not_stop_the_reading(claude, fake):
     assert fake.received("ask")[0]["text"].endswith("Jardin ?, calme")
 
 
-def test_the_model_that_answered_is_told_from_the_helpers(claude, fake):
-    used = {"claude-sonnet-5-6": {}, "claude-haiku-5-5": {}}
+@pytest.mark.parametrize("asked", ["haiku", "sonnet"])
+def test_the_model_that_answered_is_told_from_the_helpers(claude, fake, asked):
+    used = {"claude-opus-5-6": {}, "claude-sonnet-5-6": {}, "claude-haiku-5-5": {}}
     fake.prints("ask", result("", structured_output={}, usage=TOKENS, modelUsage=used))
-    assert ask(claude).model == "claude-haiku-5-5"
+    assert asked in ask(claude, model=asked).model
 
 
 def test_the_command_runs_in_an_empty_folder_without_other_ways_to_pay(
@@ -121,12 +147,13 @@ def test_the_command_runs_in_an_empty_folder_without_other_ways_to_pay(
 ):
     kept = ["CLAUDE_CODE_GIT_BASH_PATH", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR"]
     removed = ["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "CLAUDECODE", "CLAUDE_CODE_USE_BEDROCK"]
-    for name in kept + removed:
+    for name in [*kept, *removed, "CLAUDE_CODE_DISABLE_ATTACHMENTS"]:
         monkeypatch.setenv(name, "x")
     asyncio.run(claude.account())
     (run,) = fake.received("status")
     assert set(kept) <= set(run["variables"])
     assert set(removed).isdisjoint(run["variables"])
+    assert run["attaches_files"] is False  # what the user chose for themselves doesn't count
     assert Path(run["folder"]) == (tmp_path / "empty").resolve()
     assert run["files"] == []
 
@@ -140,15 +167,31 @@ def test_signing_in_happens_in_the_terminal_of_the_user(claude, fake, capfd):
 # --- What goes wrong --------------------------------------------------------------
 
 
-@pytest.mark.parametrize("answer", ["Not logged in · Please run /login", "Login expired · /login"])
+REFUSAL = "Not logged in · Please run /login"
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        REFUSAL,
+        "Login expired · Please run /login",
+        "Please run /login · API Error: 401 OAuth access token has expired",
+        "Failed to authenticate: OAuth session expired and could not be refreshed",
+        "Failed to authenticate. API Error: 401 OAuth access token has expired",
+    ],
+)
 def test_a_question_while_signed_out(claude, fake, answer):
     fake.prints("ask", result(answer, is_error=True), code=1)
     with pytest.raises(ClaudeSignedOutError, match="scout login"):
         ask(claude)
 
 
-def test_words_of_the_answer_are_not_taken_for_a_refusal(claude, fake):
-    fake.prints("ask", result("Not logged in · Please run /login"))
+@pytest.mark.parametrize(
+    ("answer", "is_error"),
+    [(REFUSAL, False), (f"Maison. {REFUSAL} vite", True), (f"Maison.\n{REFUSAL}", True)],
+)
+def test_words_of_a_listing_are_not_taken_for_a_refusal(claude, fake, answer, is_error):
+    fake.prints("ask", result(answer, is_error=is_error))
     with pytest.raises(BrainReplyError):
         ask(claude)
 
@@ -159,8 +202,9 @@ def test_words_of_the_answer_are_not_taken_for_a_refusal(claude, fake):
         ("status", f"{PRIVATE}: unknown command", 1, BrainReplyError),
         ("status", json.dumps([PRIVATE]), 0, BrainReplyError),
         ("usage", f"{PRIVATE}: unknown option", 1, GaugeUnreadableError),
-        ("usage", result(PRIVATE, is_error=True), 0, GaugeUnreadableError),
-        ("usage", result(PRIVATE), 1, GaugeUnreadableError),
+        ("usage", usage_output(None), 0, GaugeUnreadableError),
+        ("usage", usage_output(PRIVATE), 0, GaugeUnreadableError),
+        ("usage", usage_output(usage_report()), 1, GaugeUnreadableError),
         ("ask", f"{PRIVATE}: unknown option", 1, BrainReplyError),
         ("ask", result(PRIVATE, is_error=True), 1, BrainReplyError),
         ("ask", result(PRIVATE), 0, BrainReplyError),
@@ -249,11 +293,16 @@ def test_cancelled_the_command_is_killed(claude, fake):
     assert all(is_gone(process) for process in run["processes"])
 
 
-def test_the_gauge_does_not_wait_forever(claude, fake, monkeypatch):
+@pytest.mark.parametrize(
+    ("request_", "expected"),
+    [("status", BrainReplyError), ("usage", GaugeUnreadableError), ("ask", BrainReplyError)],
+)
+def test_nothing_waits_forever(claude, fake, monkeypatch, request_, expected):
     monkeypatch.setattr(runtime, "_QUICK", 0.1)
-    fake.hangs("usage")
-    with pytest.raises(GaugeUnreadableError):
-        asyncio.run(claude.usage())
+    fake.hangs(request_)
+    calls = {**CALLS, "ask": lambda claude: ask(claude, seconds=0.1)}
+    with pytest.raises(expected, match="pas répondu à temps"):
+        calls[request_](claude)
 
 
 # --- Where the command is ---------------------------------------------------------

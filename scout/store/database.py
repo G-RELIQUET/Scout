@@ -92,6 +92,22 @@ def upgrade(path: Path, migrations: Path = MIGRATIONS) -> None:
         raise StoreError(_no_access(path)) from error
 
 
+def is_empty(path: Path) -> bool:
+    """Whether nothing was ever saved: no file, or one that ``upgrade`` is still creating.
+
+    Creates and changes nothing. ``StoreError`` when the file can't be read.
+    """
+    try:
+        path.stat()
+    except FileNotFoundError:
+        return True
+    except OSError as error:
+        raise StoreError(_no_access(path)) from error
+    with _session(path) as connection:
+        (version,) = connection.execute("PRAGMA user_version").fetchone()
+    return version == 0
+
+
 def _migrate(connection: sqlite3.Connection, path: Path, files: Mapping[int, Path]) -> None:
     """One transaction for all: if one fails, the previous Scout can still open the file."""
     latest = max(files)

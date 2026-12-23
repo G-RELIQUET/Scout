@@ -43,11 +43,9 @@ class Guard:
         - A window at its threshold or above: ``STOP``. That goes for the 5-hour
           window, the week, and the week of a model Scout uses. ``resume_at`` is
           the latest reset among the windows that stop it, None if one is unknown.
-        - Command missing, nobody signed in, no Claude subscription, gauge
-          unreadable: ``NO_CLAUDE``, each with its own ``problem``.
-        - Signed in, yet ``/usage`` answers as if signed out: the announced change
-          of ``claude -p`` towards ``--bare`` has happened. ``NO_CLAUDE``, and the
-          problem says to update Scout.
+        - Command missing or too old, nobody signed in, no Claude subscription,
+          server out of reach, report not understood: ``NO_CLAUDE``, each with its
+          own ``problem``.
         - Otherwise ``GO``.
         """
         try:
@@ -57,10 +55,8 @@ class Guard:
 
     async def _read_gauge(self) -> Gauge:
         """The gauge, or the ``BrainError`` that says what to fix."""
-        text = ""
         try:
-            text = await self._claude.usage()
-            return parse_usage(text, self._clock.now())
+            return parse_usage(await self._claude.usage(), self._clock.now())
         except GaugeUnreadableError:
             # Only a subscription has a gauge: the account is worth a look only without one.
             account = await self._claude.account()
@@ -70,11 +66,6 @@ class Guard:
                 raise BrainError(
                     "Claude Code n'est pas relié à un abonnement Claude, et Scout n'utilise rien"
                     " d'autre. Reliez un compte abonné avec la commande « scout login »."
-                ) from None
-            if "Estimated cost" in text:  # what someone without a subscription is shown
-                raise GaugeUnreadableError(
-                    "Claude Code répond à Scout comme si aucun compte n'était relié."
-                    " Si ce message reste, mettez Scout à jour."
                 ) from None
             raise
 
@@ -100,7 +91,7 @@ class Guard:
         )
 
     def _uses(self, name: str) -> bool:
-        """« sonnet » is in « sonnet » and in « claude-sonnet-5-6 »."""
-        family = name.split()[0]  # « sonnet 5 » would limit « sonnet » too
+        """« sonnet », « sonnet 5.6 » and « claude sonnet 5.6 » limit « claude-sonnet-5-6 »."""
+        family = name.removeprefix("claude ").split()[0]
         used = (self._settings.reading_model, self._settings.scoring_model)
         return any(family in model.lower() for model in used)

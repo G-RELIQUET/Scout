@@ -28,9 +28,9 @@ from scout.core.logs import start_logging
 from scout.core.paths import Home, find_home, prepare
 from scout.core.settings import ClaudeSettings, load_settings
 from scout.core.state import LoopSnapshot, LoopStatus, PauseReason, Run, RunOutcome, Window
+from scout.search.lock import is_held
 from scout.search.service import serve
 from scout.store import Store
-from scout.store.database import Database
 
 logger = logging.getLogger(__name__)
 
@@ -57,9 +57,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         ends. ``--verbose`` logs more.
     ``scout status``
         Whether the loop is alive, paused or stopped, and until when; the real
-        gauge, read on the spot, with its reset times; the last passes; what the
-        user has to fix. Works while the loop runs, and before its first run.
-        ``--json`` prints the same for programs::
+        gauge, read on the spot, with its reset times; the limits the loop obeys;
+        the last passes; what the user has to fix. Works while the loop runs, and
+        before its first run. ``--json`` prints the same for programs::
 
             {"version", "home", "loop": {"alive", "snapshot"}, "claude": {"found",
              "signed_in", "plan"}, "gauge", "permission", "limits", "last_runs",
@@ -143,22 +143,28 @@ def _run(home: Home, asked: argparse.Namespace) -> int:
     start_logging(home, verbose=asked.verbose)
     logger.info("Scout %s, Python %s, %s", __version__, sys.version.split()[0], sys.platform)
     with suppress(KeyboardInterrupt):
-        serve(home, settings, _say_it_runs)
-    print("Scout est arrêté.")
+        serve(home, settings, _say)
+    _say("Scout est arrêté.")
     return 0
 
 
-def _say_it_runs() -> None:
-    print(
-        "Scout est en marche tant que cette fenêtre reste ouverte. Pour l'arrêter : Ctrl-C.",
-        flush=True,
-    )
+def _say(sentence: str) -> None:
+    """At once, even into a file. A closed window is no reason to end badly."""
+    logger.info("Said: %s", sentence)
+    try:
+        print(sentence, flush=True)
+    except OSError:
+        sys.stdout = None  # ``print`` keeps quiet from now on, and so does Python when it ends
 
 
 def _login(home: Home, asked: argparse.Namespace) -> int:
     prepare(home)
     start_logging(home)
-    print("Scout ouvre la connexion officielle à Claude. Suivez ses indications.", flush=True)
+    print(
+        "Scout ouvre la connexion officielle à Claude. Suivez ses indications.\n"
+        "Le compte choisi sera aussi celui de Claude Code sur cet ordinateur.",
+        flush=True,
+    )
     account = asyncio.run(Claude(home.empty).sign_in())
     if not account.signed_in:
         raise ClaudeSignedOutError(
@@ -192,14 +198,20 @@ class _Findings:
 
     home: Home
     now: datetime
-    limits: ClaudeSettings | None = None
     alive: bool | None = None
     snapshot: LoopSnapshot | None = None
     last_runs: list[Run] | None = None
+    limits: ClaudeSettings | None = None
     claude_found: bool = True
     account: Account | None = None
     ruling: Ruling | None = None
     problems: list[str] = field(default_factory=list)  # French: what the user has to fix
+
+    @property
+    def news(self) -> LoopSnapshot | None:
+        """What the running loop says of itself, unless it has gone silent."""
+        snapshot = self.snapshot
+        return snapshot if self.alive and snapshot and snapshot.is_alive(self.now) else None
 
     def note(self, problem: str | None) -> None:
         if problem and problem not in self.problems:
@@ -218,32 +230,50 @@ def _look(home: Home) -> _Findings:
     """Creates nothing and changes nothing, even before the first run."""
     clock = SystemClock()
     findings = _Findings(home=home, now=clock.now())
-    with findings.noting_problems():
-        findings.limits = load_settings(home.settings_file).claude
     _look_at_the_loop(findings)
+    _look_at_the_settings(findings)
     asyncio.run(_look_at_claude(findings, clock))
+    complaint = findings.news and findings.news.brain_problem
+    if complaint and complaint not in findings.problems:  # started from elsewhere, or solved since
+        findings.note(f"Scout signalait ce problème il y a moins de cinq minutes. {complaint}")
     return findings
 
 
 def _look_at_the_loop(findings: _Findings) -> None:
-    file = findings.home.database
-    try:
-        file.stat()
-    except FileNotFoundError:  # never run
-        findings.alive, findings.last_runs = False, []
+    store = None
+    with findings.noting_problems():
+        findings.alive = is_held(findings.home.lock)
+        store = Store.existing(findings.home.database)
+        if store is None:  # never run, or starting for the first time at this very moment
+            findings.last_runs = []
+    if store is None:
         return
-    except OSError:
-        findings.note(
-            f"Scout ne peut pas ouvrir « {file} ». Vérifiez que vous avez le droit de lire ce "
-            "dossier."
-        )
-        return
-    store = Store(Database(file))
     with findings.noting_problems():
         findings.snapshot = store.loop.read()
-        findings.alive = bool(findings.snapshot and findings.snapshot.is_alive(findings.now))
+        if findings.alive and findings.news is None:
+            findings.note(
+                "Scout est en marche, mais ne donne plus de nouvelles. S'il vient de démarrer, "
+                "attendez une minute. Sinon, lisez ce que dit sa fenêtre, fermez-la, puis "
+                "relancez-le : scout run"
+            )
     with findings.noting_problems():
         findings.last_runs = store.runs.latest(5)
+
+
+def _look_at_the_settings(findings: _Findings) -> None:
+    """The loop reads ``scout.yaml`` when it starts: what it obeys may not be what is written."""
+    written = None
+    with findings.noting_problems():
+        written = load_settings(findings.home.settings_file)
+    obeyed = (findings.news and findings.news.settings) or written
+    if obeyed is None:
+        return
+    findings.limits = obeyed.claude
+    if written and (written.claude, written.search) != (obeyed.claude, obeyed.search):
+        findings.note(
+            "Le fichier « scout.yaml » a changé, et Scout suit les réglages lus à son lancement. "
+            "Pour qu'il suive les nouveaux, arrêtez-le avec Ctrl-C, puis relancez-le : scout run"
+        )
 
 
 async def _look_at_claude(findings: _Findings, clock: Clock) -> None:
@@ -321,25 +351,25 @@ _PAUSES = {
 
 
 def _describe_loop(findings: _Findings) -> str:
-    snapshot, now = findings.snapshot, findings.now
+    snapshot, news, now = findings.snapshot, findings.news, findings.now
     if findings.alive is None:
         return "inconnu"
     if snapshot is None:
-        return "arrêté. Pour le lancer : scout run"
-    if snapshot.status is LoopStatus.STOPPED:
-        return f"arrêté {when(snapshot.heartbeat_at, now)}. Pour le relancer : scout run"
+        return "en marche" if findings.alive else "arrêté. Pour le lancer : scout run"
+    last = when(snapshot.heartbeat_at, now)
     if not findings.alive:
-        return (
-            f"arrêté sans prévenir, dernier signe de vie {when(snapshot.heartbeat_at, now)}. "
-            "Pour le relancer : scout run"
-        )
-    if snapshot.status is LoopStatus.PAUSED:
-        resume = f". Reprise {when(snapshot.resume_at, now)}" if snapshot.resume_at else ""
-        return f"en pause{_PAUSES[snapshot.pause_reason]}{resume}"
-    if snapshot.working_on:
-        return f"en marche, passage en cours : {', '.join(snapshot.working_on)}"
-    if snapshot.next_pass_at:
-        return f"en marche, prochain passage {when(snapshot.next_pass_at, now)}"
+        if snapshot.status is LoopStatus.STOPPED:
+            return f"arrêté {last}. Pour le relancer : scout run"
+        return f"arrêté sans prévenir, dernier signe de vie {last}. Pour le relancer : scout run"
+    if news is None:
+        return f"en marche, mais sans nouvelles depuis {last}"
+    if news.status is LoopStatus.PAUSED:
+        resume = f". Reprise {when(news.resume_at, now)}" if news.resume_at else ""
+        return f"en pause{_PAUSES[news.pause_reason]}{resume}"
+    if news.working_on:
+        return f"en marche, passage en cours : {', '.join(news.working_on)}"
+    if news.next_pass_at:
+        return f"en marche, prochain passage {when(news.next_pass_at, now)}"
     return "en marche"
 
 

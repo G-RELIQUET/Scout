@@ -3,6 +3,7 @@ from dataclasses import replace
 from datetime import timedelta
 
 from scout.core.codec import from_plain, to_plain
+from scout.core.settings import ClaudeSettings, Settings
 from scout.core.state import (
     HEARTBEAT_LOST_AFTER,
     Gauge,
@@ -26,6 +27,7 @@ SNAPSHOT = LoopSnapshot(
         read_at=START,
         weekly_by_model={"sonnet": Window(12)},
     ),
+    settings=Settings(claude=ClaudeSettings(five_hour_max_percent=60)),
 )
 
 
@@ -37,3 +39,9 @@ def test_silence_means_the_loop_is_gone():
     assert SNAPSHOT.is_alive(START + HEARTBEAT_LOST_AFTER - timedelta(seconds=1))
     assert not SNAPSHOT.is_alive(START + HEARTBEAT_LOST_AFTER)
     assert not replace(SNAPSHOT, status=LoopStatus.STOPPED).is_alive(START)
+
+
+def test_a_sign_of_life_from_the_future_proves_nothing():
+    """The clock of the computer was ahead, then put right."""
+    assert SNAPSHOT.is_alive(START - timedelta(seconds=5))
+    assert not SNAPSHOT.is_alive(START - HEARTBEAT_LOST_AFTER)

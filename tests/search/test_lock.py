@@ -2,13 +2,15 @@
 
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
 import pytest
 
 from scout.core.errors import AlreadyRunningError, StoreError
-from scout.search.lock import LoopLock
+from scout.search import lock
+from scout.search.lock import LoopLock, is_held
 
 ROOT = Path(__file__).parents[2]
 
@@ -83,3 +85,61 @@ def take_soon(path):
 def test_a_folder_scout_cannot_use_is_explained(tmp_path):
     with pytest.raises(StoreError, match="dossier"), LoopLock(tmp_path / "missing" / "scout.lock"):
         pass
+
+
+def test_anyone_can_ask_whether_a_loop_runs(path):
+    assert not is_held(path)
+    assert not path.exists(), "asking must create nothing"
+    with LoopLock(path):
+        assert is_held(path)
+        assert is_held(path)  # asking gave nothing back
+    assert not is_held(path)
+    with LoopLock(path):  # nor kept anything
+        pass
+
+
+def test_a_lock_nobody_can_read_is_no_answer(path):
+    path.mkdir()
+    with pytest.raises(StoreError, match="dossier"):
+        is_held(path)
+
+
+def test_a_question_does_not_prevent_a_start(path):
+    """Someone asks at the very moment Scout starts: one refusal proves nothing."""
+    path.touch()
+    with path.open("rb") as file:
+        lock._take(file)
+        letting_go = threading.Timer(0.05, lock._give_back, [file])
+        letting_go.start()
+        with LoopLock(path):
+            letting_go.join()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="refused there while a file is open")
+def test_a_folder_that_moves_is_noticed(tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    loop_lock = LoopLock(data / "scout.lock")
+    with loop_lock:
+        assert loop_lock.is_in_place()
+        moved = data.rename(tmp_path / "elsewhere")
+        assert not loop_lock.is_in_place()
+        data.mkdir()
+        (data / "scout.lock").touch()  # another one took its place
+        assert not loop_lock.is_in_place()
+        (data / "scout.lock").unlink()
+        data.rmdir()
+        moved.rename(data)
+        assert loop_lock.is_in_place()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="refused there while a file is open")
+def test_a_disk_that_does_not_answer_is_not_a_folder_that_moved(path, monkeypatch):
+    loop_lock = LoopLock(path)
+    with loop_lock:
+
+        def fails(_):
+            raise OSError("the disk is waking up")
+
+        monkeypatch.setattr(Path, "stat", fails)
+        assert loop_lock.is_in_place()
