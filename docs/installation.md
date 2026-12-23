@@ -35,8 +35,8 @@ Deux réflexes à garder :
 | `uv` | Installer Scout et le mettre à jour | [Astral](https://docs.astral.sh/uv/), son éditeur |
 | Python 3.13 | Le langage dans lequel Scout est écrit. C'est une copie à part, qui ne change rien à celle de votre ordinateur | Version préparée par Astral, téléchargée par `uv` |
 | Scout | Le programme lui-même | [Sa page GitHub](https://github.com/G-RELIQUET/Scout) |
-| PyYAML et tzdata | De petites bibliothèques dont Scout a besoin | [PyPI](https://pypi.org/project/PyYAML/), le catalogue public de Python |
-| La commande `claude`, si elle manque | Parler à Claude. L'application Claude seule ne suffit pas à Scout | [Anthropic](https://code.claude.com/docs/fr/setup) |
+| PyYAML | Une petite bibliothèque dont Scout a besoin | [PyPI](https://pypi.org/project/PyYAML/), le catalogue public de Python |
+| La commande `claude`, si elle manque ou date d'avant la version 2.1.273 | Parler à Claude. L'application Claude seule ne suffit pas à Scout | [Anthropic](https://code.claude.com/docs/fr/setup) |
 
 Sans la commande `claude`, l'ensemble occupe environ 100 Mo. Tout reste dans votre dossier personnel, désigné ici par `~`. `uv` ajoute aussi une ligne aux réglages de votre terminal, pour qu'il trouve la commande `scout`.
 
@@ -52,8 +52,12 @@ Elles se tapent dans un terminal, la fenêtre où l'on écrit des commandes ([co
 | Commande | Effet |
 |---|---|
 | `scout status` | Dit si Scout marche, où en est votre consommation Claude et ce qu'il reste à régler |
-| `scout login` | Ouvre la connexion officielle à Claude |
+| `scout login` | Ouvre la connexion officielle à Claude. Le compte choisi devient aussi celui de Claude Code sur cet ordinateur |
 | `scout run` | Fait tourner Scout tant que la fenêtre reste ouverte. `Ctrl` + `C` l'arrête |
+
+Pour l'instant, `scout status` montre des passages « à vide » : Scout n'a encore rien à relever.
+
+Le seuil d'arrêt et le rythme des passages se règlent, si besoin, dans un fichier `scout.yaml` à placer dans le dossier de vos données ([réglages possibles](architecture.md#réglages-techniques)). Scout le lit à son lancement.
 
 ## Mettre à jour
 
@@ -79,8 +83,12 @@ Il vous demandera séparément s'il faut effacer vos données, puis retirer `uv`
 | Scout ne trouve pas Claude | Il lui manque la commande `claude`. Installez-la avec le [guide officiel](https://code.claude.com/docs/fr/terminal-guide), puis tapez `scout login` |
 | Scout dit que personne n'est connecté | Tapez `scout login` et connectez-vous dans la page qui s'ouvre. Si elle affiche un code, collez-le dans le terminal et nulle part ailleurs |
 | Scout ne voit pas d'abonnement | Vous êtes peut-être connecté avec un autre compte : tapez `scout login` et choisissez celui qui a l'abonnement |
+| Scout n'arrive pas à lire votre consommation | Vérifiez votre connexion Internet. Si le message reste, tapez `claude update`, puis `scout login`. En attendant, Scout n'utilise pas Claude |
 | Scout est arrêté à 80 % | C'est voulu, pour vous laisser de quoi travailler. Il reprend seul après la remise à zéro, si sa fenêtre est restée ouverte |
 | Scout dit qu'il tourne déjà | Une autre fenêtre le fait tourner. Gardez-la, ou arrêtez-la avec `Ctrl` + `C` |
+| Scout ne donne plus de nouvelles | S'il vient de démarrer, attendez une minute. Sinon, lisez ce que dit sa fenêtre, fermez-la, puis tapez `scout run` |
+| Scout dit que son dossier a été déplacé | Remettez ce dossier à sa place, puis tapez `scout run`. Sans lui, Scout repart de zéro |
+| Un changement dans `scout.yaml` reste sans effet | Arrêtez Scout avec `Ctrl` + `C`, puis tapez `scout run` |
 | Un téléchargement échoue | Vérifiez votre connexion et réessayez. Le réseau d'une entreprise peut bloquer ces adresses : essayez ailleurs ou demandez au service informatique |
 
 Pour tout le reste, écrivez à Claude Code : « Scout ne marche pas. Répare-le en suivant https://github.com/G-RELIQUET/Scout. »

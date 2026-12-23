@@ -1,6 +1,6 @@
 # Cadrage
 
-État au 23 décembre 2026 : cadrage validé, aucune fonctionnalité développée. Le développement commence au [jalon 1](roadmap.md#jalon-1-socle).
+État au 23 décembre 2026 : cadrage validé. Le [jalon 1](roadmap.md#jalon-1-socle), le socle, est en cours. Scout ne relève encore aucune annonce.
 
 ## Ce que Scout fait
 

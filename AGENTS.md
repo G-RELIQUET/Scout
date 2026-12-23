@@ -62,7 +62,9 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
 ```
 
-Si votre session refuse cette commande, ne contournez pas le refus : proposez à la personne de la coller elle-même dans un terminal.
+Sans `curl`, la première devient `wget -qO- https://astral.sh/uv/install.sh | sh`.
+
+Si votre session refuse une commande de ce guide, ne contournez pas le refus. Expliquez à la personne ce que la commande fait et donnez-lui l'adresse de la page officielle : c'est à elle de décider, puis de la coller dans un terminal si elle le veut. Sur un ordinateur de travail, la décision revient au service informatique.
 
 Votre session ne connaît pas encore les commandes qui viennent d'être installées. Jusqu'à la fin, appelez-les par leur chemin complet : `~/.local/bin/uv` et `~/.local/bin/scout` (Windows : `$HOME\.local\bin\uv.exe` et `$HOME\.local\bin\scout.exe`).
 
@@ -88,15 +90,15 @@ Gardez `--reinstall`. Sans lui, comme avec `uv tool upgrade`, `uv` répond que t
 ~/.local/bin/scout status --json
 ```
 
-Traduisez le résultat en langage courant, sans montrer le texte brut.
+Traduisez le résultat en langage courant, sans montrer le texte brut. Un champ `null` veut dire que Scout n'a pas pu le savoir. Les heures sont en UTC : donnez-les à l'heure de la personne.
 
 | Champ | Sens |
 |---|---|
 | `claude` | `found` : la commande `claude` existe. `signed_in` : quelqu'un est connecté. `plan` : son abonnement, vide s'il n'en a pas |
 | `gauge` | Consommation Claude sur 5 heures et sur la semaine, avec l'heure de remise à zéro. Elle porte sur tout le compte, pas seulement sur Scout |
 | `permission` | `go` : Scout peut travailler. `no_claude` : Scout tourne, mais n'appelle pas Claude. `stop` : la limite est atteinte et Scout attend la remise à zéro, ce n'est pas une panne |
-| `problems` | Ce qui reste à régler |
-| `loop` | `alive` : Scout tourne en ce moment. Après une installation, « non » est normal |
+| `problems` | Ce qui reste à régler, avec le geste à faire |
+| `loop` | `alive` : Scout tourne en ce moment, même s'il ne donne plus de nouvelles. Après une installation, `false` est normal |
 | `home` | Le dossier des données |
 
 Vérifiez aussi qu'un nouveau terminal trouvera Scout. Sur macOS et Linux, cette commande doit afficher un chemin :
@@ -111,10 +113,10 @@ Sur Windows, `[Environment]::GetEnvironmentVariable('Path', 'User')` doit conten
 
 Un problème à la fois, puis retour à l'étape 4.
 
-- **Claude introuvable** (`found` faux). Scout parle à Claude par la commande `claude`. L'application Claude et l'extension de VS Code ne l'installent pas. Expliquez-le, demandez l'accord, puis lancez la commande [officielle](https://code.claude.com/docs/fr/setup) : `curl -fsSL https://claude.ai/install.sh | bash` sur macOS et Linux, `irm https://claude.ai/install.ps1 | iex` dans PowerShell. Elle s'[enlève](https://code.claude.com/docs/fr/setup#uninstall-claude-code) sans toucher à l'application.
-- **Personne n'est connecté** (`signed_in` faux). Lancez `scout login` avec un délai de dix minutes : la page officielle s'ouvre dans le navigateur, et c'est à la personne de se connecter. Si rien ne s'ouvre, si la commande s'arrête trop tôt ou si la page affiche un code, demandez-lui de taper `scout login` dans son propre terminal. Le code se colle là, jamais dans la conversation.
-- **Pas d'abonnement** (connecté, mais `plan` vide). Le compte est gratuit ou facturé à l'usage. Si elle a un abonnement sur un autre compte, `scout login` permet d'en changer. Sinon, montrez les [offres](https://claude.com/fr/pricing) sans pousser à l'achat : sans abonnement, Scout ne peut pas se servir de Claude.
-- **Consommation illisible** (connecté, mais `gauge` vide). Par prudence, Scout n'appelle alors pas Claude. Réessayez une fois, puis proposez de mettre à jour Claude Code (`claude update`) et Scout.
+- **Claude introuvable** (`found` faux). Scout parle à Claude par la commande `claude`. L'application Claude et l'extension de VS Code ne l'installent pas. Expliquez-le, demandez l'accord, puis lancez la commande [officielle](https://code.claude.com/docs/fr/setup) : `curl -fsSL https://claude.ai/install.sh | bash` sur macOS et Linux (sans `curl` : `wget -qO- https://claude.ai/install.sh | bash`), `irm https://claude.ai/install.ps1 | iex` dans PowerShell. Elle s'[enlève](https://code.claude.com/docs/fr/setup#uninstall-claude-code) sans toucher à l'application.
+- **Personne n'est connecté** (`signed_in` faux). Dites d'abord que le compte choisi sera aussi celui de Claude Code sur cet ordinateur, et demandez l'accord. Lancez ensuite `scout login` avec un délai de dix minutes : la page officielle s'ouvre dans le navigateur, et c'est à la personne de se connecter. Si rien ne s'ouvre, si la commande s'arrête trop tôt ou si la page affiche un code, demandez-lui de taper `scout login` dans son propre terminal. Le code se colle là, jamais dans la conversation.
+- **Pas d'abonnement** (connecté, mais `plan` vide). Le compte est gratuit ou facturé à l'usage. Si elle a un abonnement sur un autre compte, `scout login` permet d'en changer, mais **ce changement vaut pour tout Claude Code sur cet ordinateur**. Dites-le et attendez son accord, surtout si le compte actuel est celui de son travail. Sinon, montrez les [offres](https://claude.com/fr/pricing) sans pousser à l'achat : sans abonnement, Scout ne peut pas se servir de Claude.
+- **Consommation illisible** (connecté, mais `gauge` vide). Par prudence, Scout n'appelle alors pas Claude. Dans l'ordre : vérifiez la connexion Internet et réessayez une fois ; proposez `claude update`, car Scout a besoin de Claude Code 2.1.273 ou plus récent ; proposez `scout login`, avec les mêmes précautions que ci-dessus ; mettez Scout à jour.
 - **Résultat surprenant.** Demandez-lui de taper `scout status` dans son propre terminal : votre session n'a pas toujours les mêmes accès que le sien.
 
 ### Étape 6. Conclure
@@ -133,12 +135,12 @@ Si `loop.alive` est vrai, demandez-lui d'abord d'arrêter Scout (`Ctrl` + `C` da
 
 1. Notez le dossier `home` donné par `scout status --json`. Si Scout ne répond plus, prenez l'[emplacement habituel](docs/installation.md#ce-qui-est-installé-et-où). S'il tourne, demandez-lui de l'arrêter.
 2. Lancez `uv tool uninstall scout-immo`.
-3. Posez la question à part : « Voulez-vous aussi effacer vos données ? C'est définitif. » Si oui, supprimez dans `home` le dossier `data` et le fichier `scout.yaml`, rien d'autre, puis `home` lui-même s'il est vide.
+3. Posez la question à part : « Voulez-vous aussi effacer vos données ? C'est définitif. » Si oui, montrez-lui d'abord ce que contiennent `home` et son dossier `data`. N'effacez que ce qui est à Scout : `scout.yaml` dans `home` ; dans `data`, les fichiers `scout.db`, `scout.db-wal`, `scout.db-shm`, `scout.v*.db` et `scout.lock`, puis les dossiers `cache`, `empty` et `logs`. Retirez enfin `data` et `home`, seulement s'ils sont vides. Un autre fichier s'y trouve : il n'est pas à Scout, laissez-le et dites-le.
 4. Si `uv tool list` ne montre plus rien et que la personne ne se sert pas de `uv` par ailleurs, proposez de l'enlever aussi ([commandes](docs/installation.md#tout-enlever-à-la-main)).
 
 ### Ce que Scout fait aujourd'hui
 
-Il tourne à vide. Il lit la consommation Claude, s'arrête à 80 % de la limite de 5 heures ou de celle de la semaine, et reprend après la remise à zéro. Il ne relève aucune annonce et n'a pas encore de tableau de bord. La suite est dans [docs/roadmap.md](docs/roadmap.md), sans date : n'en donnez pas.
+Il tourne à vide, et `scout status` nomme ainsi ses passages. Il lit la consommation Claude, s'arrête à 80 % de la limite de 5 heures ou de celle de la semaine, et reprend après la remise à zéro. Il ne relève aucune annonce et n'a pas encore de tableau de bord. La suite est dans [docs/roadmap.md](docs/roadmap.md), sans date : n'en donnez pas.
 
 ## 2. Contribuer au code
 
@@ -162,6 +164,7 @@ uv venv --managed-python --python 3.13
 uv pip install -e ".[dev]"
 .venv/bin/python -m pytest
 .venv/bin/python -m ruff check .
+.venv/bin/python -m ruff format --check .
 ```
 
 Lancé depuis une copie du dépôt, Scout range ses données dans le dossier `data` de cette copie, ignoré par git.

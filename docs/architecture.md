@@ -1,6 +1,6 @@
 # Architecture
 
-Validée le 23 décembre 2026. Des détails peuvent encore bouger pendant le développement.
+Validée le 23 décembre 2026. Le socle (jalon 1) est écrit. Les détails de la suite peuvent encore bouger.
 
 ## Vue d'ensemble
 
@@ -58,6 +58,8 @@ Chaque étape reprend là où elle s'est arrêtée. Une pause ou une coupure ne 
 
 Les plans de site pèsent parfois plus de 10 Mo. Un fichier n'est retéléchargé que si le site annonce un changement ; sinon, Scout relit la copie gardée dans `data/cache/`. Une annonce n'est dite retirée qu'après un relevé complet et réussi de sa source : une panne ne vide pas la liste.
 
+Un seul Scout travaille par dossier de données. Il tient un verrou du système tant qu'il tourne, et ce verrou disparaît avec lui, même après une coupure de courant. C'est aussi ce verrou qui dit à `scout status` si Scout est en marche : une boucle qui n'arrive plus à écrire dans sa base passerait sinon pour arrêtée. Si le dossier est déplacé ou remplacé pendant qu'elle tourne, la boucle s'arrête et l'explique.
+
 ## Ce que l'utilisateur transmet
 
 Trois entrées complètent le relevé des sites, surtout pour les grands portails.
@@ -84,11 +86,15 @@ Règles de l'extension :
 Scout demande sa consommation à la commande officielle :
 
 ```
-claude -p "/usage" --output-format json --safe-mode --setting-sources "" \
-  --tools "" --strict-mcp-config --no-session-persistence
+claude -p "/usage" --output-format stream-json --verbose --safe-mode \
+  --setting-sources "" --tools "" --strict-mcp-config --no-session-persistence
 ```
 
-Essai du 23 décembre 2026 avec Claude Code 2.1.332 : réponse en moins d'une seconde, 0 token consommé. Le texte contient une ligne « Current session: N% used · resets … », qui correspond à la fenêtre de 5 heures, et une ligne équivalente pour la semaine.
+Essais du 23 décembre 2026 avec Claude Code 2.1.332 : réponse en une à deux secondes, 0 token consommé. Chaque ligne de la réponse est un objet JSON, et l'un d'eux porte un rapport, `usage_report`. Scout y lit une ligne par limite, avec son pourcentage et son heure de remise à zéro : `session` pour la fenêtre de 5 heures, `weekly_all` pour la semaine, `weekly_scoped` pour la semaine d'un modèle.
+
+La même réponse contient un texte, que Scout n'utilise pas. Réseau coupé, ce texte redonne d'anciens chiffres sans le signaler, et Scout dépasserait 80 % en croyant avoir de la marge. Le rapport, lui, répond `null` dès que la dernière lecture a plus d'une minute.
+
+Le rapport existe depuis Claude Code 2.1.273 (15 septembre 2026), dans un format annoncé comme expérimental. S'il manque ou s'il change, Scout n'appelle plus Claude et dit quoi mettre à jour.
 
 Lire le jeton de connexion dans le trousseau du système est exclu : les [règles d'Anthropic](https://code.claude.com/docs/en/legal-and-compliance) interdisent aux développeurs de collecter, stocker ou relayer les identifiants Claude.ai.
 
@@ -102,6 +108,7 @@ La réponse décrit aussi l'activité de l'utilisateur, noms de dossiers compris
 | 80 % ou plus | **Tout s'arrête**, relevé compris, jusqu'à la remise à zéro. Le tableau de bord affiche l'heure de reprise |
 | 80 % ou plus sur la semaine | Même arrêt (décision D16) |
 | Jauge illisible | Aucun appel à Claude tant qu'elle le reste, avec un avertissement visible. Le relevé continue |
+| Jauge illisible pendant un arrêt | L'arrêt tient au moins jusqu'à l'heure de reprise annoncée : ne plus savoir n'est pas être sous 80 % |
 | Claude absent ou déconnecté | Pas d'appel. Le relevé continue, les annonces attendent d'être lues |
 
 La jauge porte sur tout le compte, usage personnel compris. Si l'utilisateur travaille beaucoup avec Claude, Scout lui laisse la place.
@@ -111,13 +118,14 @@ Le relevé des annonces ne consomme rien sur l'abonnement : seules la lecture et
 ### Appeler Claude
 
 - **Sans outil et sans contexte personnel.** Mode sûr, aucun outil, aucun serveur MCP, aucun réglage ni `CLAUDE.md` de l'utilisateur, dossier vide, aucune trace de session.
-- **Avec un texte neutralisé.** Même sans outil, Claude Code prend un « / » en tête de question pour une commande et joint le fichier désigné par « @chemin ». Scout place donc une ligne fixe devant chaque texte et y remplace « @ » par « ＠ ».
+- **Avec un texte neutralisé.** Même sans outil, Claude Code prend un « / » en tête de question pour une commande et joint le fichier désigné par « @chemin ». Scout place donc une ligne fixe devant chaque texte et y remplace « @ » par « (at) ». Il coupe aussi les pièces jointes de Claude Code (`CLAUDE_CODE_DISABLE_ATTACHMENTS`) : chaque protection tient si l'autre lâche.
+- **Avec une réponse surveillée.** Claude Code ajoute de lui-même au contexte l'adresse e-mail du compte et le chemin du dossier de travail. Une annonce piégée peut donc demander à Claude de les recopier. Au jalon 4, une citation absente du texte de l'annonce sera refusée, et Scout ne tirera jamais d'une réponse une adresse, un lien ou un destinataire.
 - **Par lots.** Plusieurs annonces par appel, pour limiter le nombre d'appels. La taille du lot se règle au jalon 4, sur mesures.
 - **Avec un format imposé.** L'option `--json-schema` contraint la réponse, vérifiée de nouveau à la réception.
 - **Avec le modèle adapté.** Haiku pour lire, Sonnet pour noter, désignés par leur nom court pour suivre les mises à jour.
 - **Connexion vérifiée** par `claude auth status`, qui indique si l'utilisateur est connecté sans exposer de jeton.
 
-La documentation annonce que `--bare`, qui ignore la connexion Claude.ai, deviendra le comportement par défaut de `claude -p`. Un contrôle au démarrage devra détecter ce changement et l'expliquer.
+La documentation annonce que `--bare`, qui ignore la connexion Claude.ai, deviendra le comportement par défaut de `claude -p`. Ce jour-là, la jauge manquera : Scout n'appellera plus Claude et demandera une mise à jour (essayé le 23 décembre 2026 avec cette option).
 
 ## Données
 
@@ -133,7 +141,7 @@ La documentation annonce que `--bare`, qui ignore la connexion Claude.ai, devien
 | `matches` | Résultat d'un bien pour une recherche : verdict, note, raisons |
 | `decisions` | Choix de l'utilisateur : gardé, écarté et pourquoi, notes |
 | `controls` | Demandes du tableau de bord à la boucle : pause, reprise, passage immédiat, recherche modifiée, essai de la boîte mail. Aucune ne lève l'arrêt à 80 % |
-| `loop_state` | Dernier signe de vie de la boucle, pause en cours et son motif, heure de reprise, dernière jauge lue |
+| `loop_state` | Dernier signe de vie de la boucle, pause en cours et son motif, heure de reprise, dernière jauge lue, réglages suivis |
 | `runs` | Journal des passages : trouvées, nouvelles, ouvertes, erreurs |
 | `requests` | Une ligne par requête : heure, site, adresse, réponse. Sert au rythme, au plafond quotidien et à la preuve |
 | `brain_calls` | Appels à Claude : tâche, modèle, tokens |
@@ -160,7 +168,7 @@ Pages en HTML, CSS et JavaScript sans étape de compilation : on modifie un fich
 
 ## Réglages techniques
 
-`scout.yaml` est facultatif. Valeurs par défaut envisagées :
+`scout.yaml` est facultatif. Il se place dans le [dossier de Scout](installation.md#ce-qui-est-installé-et-où), à côté de `data`, et n'est lu qu'au lancement : après un changement, il faut relancer Scout. Valeurs par défaut :
 
 ```yaml
 claude:
