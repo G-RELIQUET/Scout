@@ -51,18 +51,21 @@ function change(difference, since = null) {
   );
 }
 
-/** The town, areas and rooms, in one line. What the listing doesn't say is left out. */
+/** The town and the energy label, then areas and rooms in one line. What the listing doesn't say
+ *  is left out. */
 export function figures(card) {
   const town = card.postcode ? `${card.city} (${card.postcode})` : card.city;
   const lines = [
-    card.city && [icon("place"), town],
     card.living_area && area(card.living_area),
     card.rooms && count(card.rooms, "pièce"),
     card.bedrooms !== null && count(card.bedrooms, "chambre"),
     card.land_area && `terrain de ${area(card.land_area)}`,
-    card.energy_class && ["DPE ", dpe(card.energy_class)],
   ].filter(Boolean);
-  return h("ul", { class: "figures" }, lines.map((one) => h("li", {}, one)));
+  return h("ul", { class: "figures" },
+    card.city && h("li", { class: "town" }, town),
+    card.energy_class && h("li", { class: "energy" }, "DPE ", dpe(card.energy_class)),
+    lines.map((one) => h("li", {}, one)),
+  );
 }
 
 /** The letter of the energy label, in its official colour. */
@@ -105,18 +108,20 @@ export const titleLink = (card) =>
     card.city && h("span", { class: "hidden-text" }, `, ${card.city}`),
   );
 
-/** One property in a list. `actions` stand on its right, or below when the window is narrow. */
+/** One property in a list: its photo, what is known of it, and the `actions` at the bottom. */
 export function estateRow(card, ...actions) {
   const href = estateAddress(card.id);
   const data = { id: card.id, gone: !card.online };
+  const many = card.photo_count > 1 && ` · ${count(card.photo_count, "photo")}`;
+  const photos = many && h("span", { class: "hidden-text" }, many); // those who see have a badge
   return h("article", { class: "estate", data, "aria-label": named(card) },
     photo(card.photo, card.kind, { href, total: card.photo_count }),
     h("div", { class: "facts" },
-      price(card),
       h("h2", {}, titleLink(card)),
+      price(card), // shown first, see base.css: from title to title, it would go with the next one
       figures(card),
       card.verdict && reasonList(mainReasons(card.verdict)),
-      h("p", { class: "small soft" }, origin(card)),
+      h("p", { class: "small soft" }, origin(card), photos),
     ),
     actions.some(Boolean) && h("div", { class: "actions" }, actions),
   );
@@ -137,11 +142,13 @@ export function origin(card) {
 
 /** Grey shapes of the rows to come, for a page that waits for them. */
 export const skeletonRows = () =>
-  Array.from({ length: 4 }, () =>
-    h("div", { class: "estate" },
-      h("div", { class: "photo skeleton" }),
-      h("div", { class: "facts" }, ["9rem", "60%", "80%", "45%"].map(shape)),
-    ));
+  h("div", { class: "rows" },
+    Array.from({ length: 6 }, () =>
+      h("div", { class: "estate" },
+        h("div", { class: "photo skeleton" }),
+        h("div", { class: "facts" }, ["9rem", "60%", "80%"].map(shape)),
+      )),
+  );
 
 // --- What the user decides of it ---------------------------------------------------------------
 
@@ -174,6 +181,15 @@ export const STEPS = {
   visited: "Visité",
   given_up: "Sans suite",
 };
+
+/** The list to choose it from, once a property is kept. `name` is for who only hears it. */
+export function stepField(name, value, onchange) {
+  const select = h("select", { onchange, "aria-label": name },
+    Object.entries(STEPS).map(([step, words]) => h("option", { value: step }, words)),
+  );
+  select.value = value;
+  return h("div", { class: "step" }, h("span", { "aria-hidden": "true" }, "Étape"), select);
+}
 
 /** Why a property was discarded. In the inbox, the keys 1 to 7 follow this order. */
 export const REFUSALS = {

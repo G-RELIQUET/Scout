@@ -11,11 +11,13 @@ import re
 import secrets
 import sys
 import threading
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import mkstemp
-from typing import Self
+from typing import Any, Self
 
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
@@ -76,7 +78,7 @@ class Keys:
             try:
                 with os.fdopen(handle, "w", encoding="utf-8") as opened:
                     json.dump(to_plain(_Kept(self._key, port)), opened)
-                draft.replace(file)
+                _in_turn(lambda: draft.replace(file))
             finally:
                 draft.unlink(missing_ok=True)
         except OSError as error:
@@ -133,7 +135,7 @@ class _Kept:
 def _read(file: Path) -> _Kept | None:
     """None when it is missing, damaged, or readable by others: they may know the key."""
     try:
-        with file.open("rb") as opened:
+        with _in_turn(lambda: file.open("rb")) as opened:
             if sys.platform != "win32" and os.fstat(opened.fileno()).st_mode & 0o077:
                 return None
             return from_plain(_Kept, json.load(opened))
@@ -141,6 +143,16 @@ def _read(file: Path) -> _Kept | None:
         return None
     except OSError as error:
         raise _unusable(file) from error
+
+
+def _in_turn(act: Callable[[], Any]) -> Any:
+    """Windows refuses a file that another command holds. It never holds it for long."""
+    for _ in range(20 if sys.platform == "win32" else 0):
+        try:
+            return act()
+        except PermissionError:
+            time.sleep(0.05)
+    return act()
 
 
 def _unusable(file: Path) -> StoreError:

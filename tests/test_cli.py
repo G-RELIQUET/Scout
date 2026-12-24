@@ -765,7 +765,7 @@ def test_the_module_does_the_same_as_the_command():
         [sys.executable, "-m", "scout", "--version"],
         cwd=Path(__file__).parents[1],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=True,
     )
     assert (done.stdout, done.stderr) == (f"Scout {__version__}\n", "")

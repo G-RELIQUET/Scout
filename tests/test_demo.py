@@ -13,6 +13,7 @@ from scout.core.geo import load_towns
 from scout.core.listing import Kind, Origin
 from scout.core.scope import Scope, Zone
 from scout.core.state import LoopStatus, SourceStatus
+from scout.demo_photos import drawn
 from scout.search.sources.base import Page, Target
 from scout.search.sources.text import facts
 from scout.store import Store
@@ -59,6 +60,7 @@ def test_every_invented_listing_is_believable(towns, kind, town):
         assert 10_000 < made.price(OPENING) < 3_000_000
         assert made.title
         assert made.description.endswith("Annonce inventée pour la démonstration de Scout.")
+        assert all(drawn(photo).startswith("data:image/svg+xml,") for photo in made.photos)
 
 
 @pytest.mark.parametrize("kind", SEARCHED)
@@ -156,7 +158,7 @@ def test_the_loop_lives_as_long_as_the_dashboard(monkeypatch, blank):
     assert seen["status"] is LoopStatus.RUNNING
     assert seen["searches"] == (0 if blank else 1)
     assert seen["port"] != 5757
-    assert seen["demo"] is True
+    assert seen["demo"] is drawn
     assert "inventés" in said[0]
     assert not seen["home"].root.exists()
     assert not [thread for thread in threading.enumerate() if thread.name == "loop"]

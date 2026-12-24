@@ -18,6 +18,7 @@ import {
   onStatus,
   path,
   problem,
+  refreshStatus,
   reload,
   say,
   start,
@@ -25,6 +26,7 @@ import {
 } from "/static/base.js";
 
 const rows = new Map(); // by the key of the site: `{ site, show }`
+let searchless = false; // the user has not said what to look for
 const overview = h("p", { class: "text" });
 
 async function render(main) {
@@ -63,7 +65,11 @@ function sumUp() {
   const some = `dont ${troubled} ${troubled < 2 ? "pose" : "posent"} problème`;
   const how = troubled ? some : "sans problème";
   const all = `Scout consulte ${count(read.length, "site")}, ${how} en ce moment.`;
-  redraw(overview, read.length ? all : ALL_OFF);
+  // Before the first pass, « sans problème » would say more than Scout knows.
+  const ready = `${count(read.length, "site prêt", "sites prêts")}. Scout les consultera`;
+  const first = `${ready} dès que votre recherche sera réglée.`;
+  const never = searchless && read.every((site) => !site.surveyed_at && !site.problem);
+  redraw(overview, !read.length ? ALL_OFF : never ? first : all);
   return read.length;
 }
 
@@ -108,6 +114,7 @@ async function turn(key, toggle) {
     const site = await api(`/sources/${key}`, { method: "PUT", body: { enabled } });
     changes += 1;
     rows.get(key).show(site);
+    refreshStatus(); // the top bar counts it, or no longer does
     if (sumUp() === 0) say(ALL_OFF);
     else if (enabled && !waits(site)) {
       say(`Scout consultera ${site.label} à son prochain passage.`);
@@ -236,7 +243,7 @@ const line = (request) =>
     h("td", {}, request.purpose_label),
     h("td", {},
       answerOf(request),
-      request.status && h("small", { class: "soft" }, ` ${request.status}`),
+      request.status >= 400 && h("small", { class: "soft" }, ` ${request.status}`),
       request.seconds !== null && ` ·\u00a0${lasted(request.seconds)}`,
     ),
   );
@@ -274,7 +281,11 @@ const portals = () =>
 let last = null;
 
 /** During a pass, and once it has ended, the rows tell what came out of it. */
-async function follow({ runs, silent, working_on }) {
+async function follow({ runs, silent, working_on, lacks }) {
+  if (searchless !== (lacks === "search")) {
+    searchless = !searchless;
+    if (rows.size) sumUp();
+  }
   const news = JSON.stringify(runs[0] ?? null);
   if (silent || (news === last && !working_on.length)) return;
   const isFirst = last === null;

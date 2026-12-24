@@ -214,6 +214,14 @@ def test_a_card_invents_nothing(card):
     }
 
 
+def test_the_photos_of_the_demonstration_are_drawn(client, add, search_id):
+    client.app.state.tools = replace(client.app.state.tools, demo=str.upper)
+    home = add(options={"photos": ("https://photos.example/1", "https://photos.example/2")})
+    page = client.get(f"/api/estates/{home}").json()
+    drawn = ["HTTPS://PHOTOS.EXAMPLE/1", "HTTPS://PHOTOS.EXAMPLE/2"]
+    assert (page["card"]["photo"], page["listings"][0]["photos"]) == (drawn[0], drawn)
+
+
 def test_photos_are_counted_when_the_listing_does_not_say_how_many(card):
     photos = {"photos": ("https://photos.example/1.jpg", "https://photos.example/2.jpg")}
     assert card(options=photos)["photo_count"] == 2

@@ -2,23 +2,31 @@
 
 Pour qui ajoute une page, un bouton ou une phrase. Le tableau de bord s'adresse à des personnes qui cherchent un logement, pas à des techniciens : tout doit se comprendre sans aide.
 
-## L'idée : un sentier balisé
+## L'idée : les photos d'abord
 
-Scout ouvre la marche et laisse des signes derrière lui, comme sur les sentiers français : le vert et le jaune, un trait de peinture sous la page où l'on est, les deux traits du logo.
+On choisit un logement avec les yeux. Scout laisse donc la couleur aux photos : tout le reste est blanc, noir et gris. L'inspiration vient de [Mobbin](https://mobbin.com), une galerie de captures d'écran : de grandes images, de grands titres, beaucoup d'air, et rien autour.
+
+| Élément | Règle |
+|---|---|
+| Photo | Grande, à coins ronds, sans bordure ni ombre. Le texte vient dessous |
+| Titre | Très grand, gras, serré. Un seul par page |
+| Bloc gris | Réunit ce qui va ensemble, sans bordure. Ce qui se pose dessus est blanc |
+| Bouton | Toujours rond. Noir pour ce que la personne est venue faire, gris pour le reste |
+| Pastille sombre | Flotte en bas de la fenêtre et attend une réponse : enregistrer, dire pourquoi on écarte. Absente quand elle n'a rien à demander |
+
+| Couleur | Rôle | Variable |
+|---|---|---|
+| Noir | Lire, agir, ce qui est choisi | `--ink` |
+| Gris | Réunir, ou passer au second plan | `--sunken`, `--strong`, `--soft` |
+| Rouge | Une panne, une erreur de saisie, une suppression. Pas un site qui refuse Scout : il n'y a rien à réparer, c'est dit en gris | `--alert` |
+
+En sombre, le noir et le blanc s'échangent. Aucune autre couleur, sauf les lettres du DPE, qui gardent les leurs : elles sont officielles.
 
 | Signe | Pour un bien | Pour l'utilisateur |
 |---|---|---|
 | Coche | Répond au critère | Garder |
 | Croix | N'y répond pas | Écarter |
 | Point d'interrogation | L'annonce n'en dit rien : à vérifier | Demander à l'agence |
-
-Les deux traits des sentiers ne servent qu'au logo : à côté d'un critère, on les prenait pour une pause.
-
-| Couleur | Rôle | Variable |
-|---|---|---|
-| Vert sapin | Agir, choisir, convenir | `--act` |
-| Jaune des balises | Ce qui est nouveau, en cours, ou cité mot pour mot | `--blaze` |
-| Rouge | Une panne, une suppression, un critère non rempli | `--alert` |
 
 Une couleur ne porte jamais seule une information : un mot ou un signe la double toujours. Pas de dégradé, pas d'emoji, pas de décor qui n'apprend rien.
 
@@ -30,10 +38,12 @@ Une couleur ne porte jamais seule une information : un mot ou un signe la double
 
 Une page n'ajoute dans son propre fichier que ce qui lui est particulier.
 
-- **Tailles** : `--tiny`, `--small`, texte normal, puis `--h3`, `--h2`, `--h1`. Aucune autre.
+- **Tailles** : `--tiny`, `--small`, texte normal, puis `--h3`, `--h2`, `--h1`. Seuls le prix, le logo, le nom d'un site, le titre d'une page vide et le menu d'un petit téléphone ont la leur.
 - **Espacements** : `--s1` à `--s8`.
-- **Couleurs** : celles de `base.css`, qui existent toutes en clair et en sombre. Les lettres du DPE gardent leurs couleurs officielles.
-- **Rien d'extérieur** : ni bibliothèque, ni police, ni image à télécharger. Pas d'étape de compilation : on modifie un fichier, on recharge.
+- **Arrondis** : `--round` pour un champ, `--card` pour une photo ou un bloc, `--full` pour un bouton.
+- **Couleurs** : celles de `base.css`, qui existent toutes en clair et en sombre.
+- **Police** : Hanken Grotesk, fournie avec Scout. Son fichier (`hanken-grotesk.woff2`) et sa licence libre (`hanken-grotesk.txt`) ne se séparent pas. Sans elle, les pages prennent celle de l'ordinateur, parfois plus large : laissez au texte la place de passer à la ligne.
+- **Rien d'extérieur** : ni bibliothèque, ni police, ni image à télécharger ailleurs. Pas d'étape de compilation : on modifie un fichier, on recharge.
 - **Navigateurs** : Chrome ou Edge 123, Firefox 121, Safari 17.5, et les versions suivantes. Une nouveauté plus récente ne doit rien casser quand elle manque.
 
 ## Écrire
@@ -49,7 +59,7 @@ Une page n'ajoute dans son propre fichier que ce qui lui est particulier.
 
 Chaque liste et chaque bloc existe en cinq versions : en chargement, vide, en panne, avec très peu de contenu, avec beaucoup trop. Une page qui attend montre des formes grises (`start(render, shapes)`). Une page vide dit pourquoi elle l'est et quoi faire (`empty`). Une panne propose de réessayer (`problem`).
 
-Un geste ne fait rien disparaître : à la place de l'annonce triée, une bande de même hauteur dit ce qui s'est passé et propose « Annuler ». Rien ne bouge sous la souris.
+Un geste ne fait rien disparaître : l'annonce triée laisse la place à une carte de même hauteur, qui garde sa photo, dit ce qui s'est passé et propose « Annuler ». Rien ne bouge sous la souris.
 
 L'état se met à jour toutes les dix secondes. Cela ne doit ni déplacer la page, ni prendre la main sur ce que l'utilisateur écrit, ni faire relire par un lecteur d'écran ce qui n'a pas changé (`write`).
 
@@ -66,19 +76,20 @@ On trie vite, dans plusieurs onglets, et on ferme la page sans attendre.
 
 ## Accessible à tous
 
-- Tout se fait au clavier, dans l'ordre de lecture, avec un contour visible.
+- Tout se fait au clavier, dans l'ordre de lecture, avec un contour visible. Dans la grille, les flèches vont où elles pointent, quel que soit le nombre de biens par rangée.
 - Quand un élément disparaît, le clavier reprend à un endroit logique, jamais en haut de la page sans raison, ni sur un bouton qu'un second appui déclencherait.
 - La liste ne défile seule que pour montrer en entier le bien atteint au clavier. Jamais quand la fenêtre revient au premier plan : le clic tomberait sur un autre bien.
 - Dans une fenêtre de moins de 30rem de haut, rien ne reste collé à l'écran. C'est ce que voit une personne qui agrandit la page quatre fois.
-- Une bande collée à l'écran ne cache jamais ce que le clavier vient d'atteindre : la page garde sa hauteur en réserve (`scroll-padding`).
+- Une pastille collée à l'écran ne cache pas ce que le clavier vient d'atteindre : la page garde sa hauteur en réserve (`scroll-padding`).
 - Rien ne déborde à 320 pixels de large, ni quand le texte est agrandi deux fois.
 - Contraste d'au moins 4,5 pour un texte, 3 pour le bord d'un champ ou un signe.
+- Windows peut imposer ses propres couleurs. Les fonds gris disparaissent alors : ce qui est choisi se voit par son bord (`forced-colors`, à la fin de `base.css`).
 - Une zone à cliquer mesure au moins 24 pixels de côté.
 - Les vrais éléments d'abord : `button`, `a`, `label`, `table`, `dialog`.
 
 ## Fermé aux textes des annonces
 
-N'importe qui peut écrire une annonce. Aucun texte ne devient donc du code : les éléments se créent un par un avec `h`. `innerHTML`, scripts et styles dans la page sont interdits, et le navigateur les refuse. Les photos viennent de leur propre site, qui ne sait pas d'où vient la visite.
+N'importe qui peut écrire une annonce. Aucun texte ne devient donc du code : les éléments se créent un par un avec `h`. `innerHTML`, scripts et styles dans la page sont interdits, et le navigateur les refuse. Les photos viennent de leur propre site, qui ne sait pas d'où vient la visite. Celles de la démonstration sont dessinées par Scout (`scout/demo_photos.py`).
 
 ## Voir et vérifier
 

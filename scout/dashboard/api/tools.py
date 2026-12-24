@@ -24,8 +24,12 @@ class Tools:
     settings: Settings  # of ``scout.yaml``. The loop may follow others: see its snapshot
     loop_is_running: Callable[[], bool]
     web: httpx2.Client  # for one public service, the addresses of the IGN, and nothing else
-    demo: bool = False  # the listings are invented, and every page says so
+    demo: Callable[[str], str] | None = None  # see ``serve``
     turn: Lock = field(default_factory=Lock)  # of the decisions, one at a time
+
+    def photo(self, address: str) -> str:
+        """Where the page finds a photo: at its site, or in the drawings of the demonstration."""
+        return self.demo(address) if self.demo else address
 
 
 class Unable(HTTPException):

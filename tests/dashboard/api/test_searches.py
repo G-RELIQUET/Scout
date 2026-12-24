@@ -261,11 +261,11 @@ def within(label: str) -> Within:
                 Criterion("radius", REQUIRED, within("Nantes")),
                 Criterion("rooms", REQUIRED, Between(4)),
             ],
-            f"Maison, à 15 km de Nantes, 350{NBSP}000{NBSP}€ maximum · pièces : 4 minimum",
+            f"Maison, à 15{NBSP}km de Nantes, 350{NBSP}000{NBSP}€ maximum · pièces : 4 minimum",
         ),
         (
             [Criterion("radius", REQUIRED, within("Angers"))],
-            f"Maison, Nantes ou à 15 km d'Angers, 350{NBSP}000{NBSP}€ maximum",
+            f"Maison, Nantes ou à 15{NBSP}km d'Angers, 350{NBSP}000{NBSP}€ maximum",
         ),
         (
             [

@@ -48,7 +48,7 @@ def static(tmp_path, monkeypatch) -> Path:
     """One file per page, which holds nothing but its own name."""
     folder = tmp_path / "static"
     folder.mkdir()
-    for name in (*PAGES.values(), "base.css", "base.js", "icon.svg"):
+    for name in (*PAGES.values(), "base.css", "base.js", "icon.svg", "font.woff2"):
         (folder / name).write_text(name, encoding="utf-8")
     (tmp_path / "secret.txt").write_text("secret", encoding="utf-8")
     monkeypatch.setattr(dashboard, "STATIC", folder)
@@ -108,6 +108,7 @@ def test_files_say_what_they_are_whatever_this_computer_believes(app, keys):
         "base.css": "text/css; charset=utf-8",
         "base.js": "text/javascript; charset=utf-8",
         "icon.svg": "image/svg+xml",
+        "font.woff2": "font/woff2",
     }
     for name in kinds:
         dashboard.mimetypes.add_type("text/plain", Path(name).suffix)
@@ -454,9 +455,10 @@ def test_the_tools_of_the_api(home, port, monkeypatch):
     monkeypatch.setattr(dashboard, "create_app", watched)
     monkeypatch.setenv("HTTP_PROXY", "http://proxy.example:3128")
     live(home, port)
-    live(home, port, demo=True)
+    live(home, port, demo=str.upper)
     tools, invented = given
-    assert (tools.demo, invented.demo) == (False, True)
+    address = "https://photos.example/1"
+    assert (tools.photo(address), invented.photo(address)) == (address, address.upper())
     assert tools.settings.dashboard.port == port
     assert tools.towns.named("Nantes")
     assert not tools.loop_is_running()

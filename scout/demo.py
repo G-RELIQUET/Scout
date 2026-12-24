@@ -56,6 +56,7 @@ from scout.core.logs import start_logging, stop_logging
 from scout.core.paths import Home, prepare
 from scout.core.settings import DashboardSettings, SearchSettings, Settings
 from scout.core.state import Gauge, RequestPurpose, SourceInfo, Window
+from scout.demo_photos import addresses, drawn
 from scout.search import service
 from scout.search.loop import Loop
 from scout.search.rules import judge
@@ -110,7 +111,7 @@ def run(
             thread.start()
             try:
                 say("Démonstration : les annonces, les sites et la jauge sont inventés.")
-                serve(home, settings, say, open_browser=open_browser, demo=True)
+                serve(home, settings, say, open_browser=open_browser, demo=drawn)
             finally:
                 loop.request_stop()
                 thread.join(timeout=30)
@@ -338,6 +339,7 @@ class _Site:
             title=made.title,
             description=made.description,
             published_at=made.published_at,
+            photos=made.photos,
             facts=facts(Origin.FIELD, **made.fields(self._clock.now())),
         )
 
@@ -477,6 +479,12 @@ class Invented:
             "postcode": self.town.postcodes[0],
             "price": self.price(now),
         }
+
+    @property
+    def photos(self) -> tuple[str, ...]:
+        truth = self._all
+        year, garden, pool = (truth.get(name, 0) for name in ("year_built", "garden", "pool"))
+        return addresses(self.kind, year, garden=garden, pool=pool, name=self.external_id)
 
     @property
     def title(self) -> str:

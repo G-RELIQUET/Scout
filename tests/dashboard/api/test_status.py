@@ -119,6 +119,7 @@ def test_the_page_says_all_that_is_known_of_a_running_loop(status, loop):
         "problems": [],
         "sites": [],
         "unread": [],
+        "resting": [],
         "runs": [],
     }
 
@@ -181,6 +182,17 @@ def test_a_loop_with_nothing_to_look_for_says_why(status, loop, store, site, sea
     )
     loop(status=LoopStatus.PAUSED, pause_reason=PauseReason.USER)
     assert status()["sentence"].startswith("Scout est en pause, à votre demande.")
+
+
+def test_what_the_first_sentence_says_is_not_a_problem_too(status, loop, ran, store, search_id):
+    """The last pass had nothing to look for, and says it in the same words."""
+    said = "Aucune recherche n'est active. Réglez la vôtre dans « Ma recherche »."
+    store.searches.save(replace(a_search(), id=search_id, active=False), START)
+    loop()
+    ran(said, "Votre boîte ne répond pas.", at=START + HOUR)
+    answer = status()
+    assert said in answer["sentence"]
+    assert answer["problems"] == ["Votre boîte ne répond pas."]
 
 
 def test_scout_says_that_it_never_ran(status):
@@ -290,6 +302,19 @@ def test_the_sites_that_could_not_be_read_are_named(status, loop, site, store):
     )
     store.sources.enable("atlas", False)
     assert (status()["sites"], status()["unread"]) == (["Boréal", "Comète"], ["Comète"])
+
+
+def test_a_site_that_refuses_is_not_a_breakdown(status, loop, site, store):
+    """Scout leaves it alone, and there is nothing to mend: the page says it calmly."""
+    site("comète", "Ce site ne répond pas.")
+    for refused in ("atlas", "boréal"):
+        store.sources.refused(refused, START, START + 24 * HOUR, "Ce site a refusé une page.")
+    loop()
+    answer = status()
+    assert answer["unread"] == ["Atlas", "Boréal", "Comète"]
+    assert answer["resting"] == ["Atlas", "Boréal"]
+    store.sources.enable("boréal", False)
+    assert status()["resting"] == ["Atlas"]
 
 
 def test_an_empty_list_is_not_the_answer_before_the_first_pass(status, loop, ran, store, client):

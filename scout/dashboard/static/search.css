@@ -1,67 +1,89 @@
-/* « Ma recherche »: questions on the left, answers on the right, what is to save at the bottom. */
+/* « Ma recherche »: questions on the left, answers on the right, what to save at the bottom. */
 
 :root {
-  --save: 4rem; /* height of the bar at the bottom, as search.js measures it */
+  --save: 0px; /* height of the pill at the bottom, as search.js measures it */
   /* The field in use, its name above it, its ring around it: neither bar hides them. */
-  scroll-padding-block: calc(var(--bar) + 2.5rem) calc(var(--save) + var(--s6));
+  scroll-padding-block: calc(var(--bar) + 2.5rem) calc(var(--save) + var(--s7));
 }
 .page {
-  padding-bottom: calc(var(--save) + var(--s6));
+  padding-bottom: calc(var(--save) + var(--s8));
 }
 .say {
-  bottom: calc(var(--save) + var(--s4));
+  bottom: calc(var(--save) + var(--s6));
 }
 .save {
   position: fixed;
-  inset: auto 0 0;
+  inset: auto auto var(--s5) 50%;
+  translate: -50%;
   z-index: 4; /* under the towns that a field proposes */
-  flex-wrap: nowrap;
-  padding: var(--s3) max(var(--s4), calc((100% - 72rem) / 2 + var(--s4)));
-  background: var(--surface);
-  border-top: 1px solid var(--line);
+  width: max-content;
+  max-width: min(46rem, calc(100vw - 2 * var(--s4)));
+
+  &:not(:has(.button:not([hidden]))) {
+    padding: 0.875rem 1.5rem;
+  }
+  & .row {
+    flex: none;
+    flex-wrap: nowrap;
+  }
+  & .row:not(:has(.button:not([hidden]))) {
+    display: none;
+  }
+  & .button {
+    background: color-mix(in srgb, currentColor 14%, transparent);
+    color: inherit;
+  }
+  & .button:hover {
+    background: color-mix(in srgb, currentColor 24%, transparent);
+  }
+  & .button.main {
+    background: var(--on-night);
+    color: var(--night);
+  }
+  & .button.main:hover {
+    background: color-mix(in srgb, var(--on-night) 86%, var(--night));
+  }
+  & code {
+    background: color-mix(in srgb, currentColor 18%, transparent);
+  }
 }
 
 /* --- Before the questions --------------------------------------------------------------- */
 
 .head,
 .notice.alert {
-  margin-bottom: var(--s5);
+  margin-bottom: var(--s6);
 }
 .head .title {
   align-items: center;
   margin: 0;
-
-  & .row {
-    gap: 0;
-    margin: -0.25rem calc(-1 * var(--s4)); /* their words, not their edges, are in line */
-  }
 }
-.tabs:last-child {
-  margin-bottom: calc(-1 * var(--s5)); /* the line of the first question is theirs too */
-  border: 0;
+.head .prose {
+  color: var(--soft);
+  font-size: var(--h3);
 }
 
 /* --- A question ----------------------------------------------------------------------- */
 
 .part {
-  --gap: var(--s2);
+  --gap: var(--s3);
   display: grid;
-  grid-template-columns: 13rem minmax(0, 1fr);
-  gap: var(--s4) var(--s6);
-  padding-block: var(--s5);
+  grid-template-columns: 17rem minmax(0, 1fr);
+  gap: var(--s5) var(--s7);
+  padding-block: var(--s7);
   border-top: 1px solid var(--line);
 }
 .answers > .field {
-  max-width: 28rem;
+  max-width: 30rem;
   margin-bottom: var(--s5);
 }
 
 /* A criterion: its name, its level, then its fields. */
 .criterion {
   display: grid;
-  grid-template: "name side" auto "fields side" 1fr / minmax(0, 1fr) 17.75rem;
-  gap: var(--s2) var(--s5);
-  padding-block: var(--s4);
+  grid-template: "name side" auto "fields side" 1fr / minmax(0, 1fr) 18.5rem;
+  gap: var(--s3) var(--s5);
+  padding-block: var(--s5);
 
   & + & {
     border-top: 1px solid var(--line);
@@ -90,16 +112,27 @@
     min-width: 4.75rem; /* one above the other, the fields are in line */
   }
   & .unit > input {
-    width: 7rem;
+    width: 7.5rem;
   }
 }
 /* « Indifférent », but its value is still there. */
 .criterion[data-kept] .fields {
   color: var(--soft);
 
-  & :is(.unit > input, .field > input, .choices label, .chips li) {
+  & :is(.unit > input, .field > input) {
     background: var(--sunken);
-    border-color: var(--line);
+  }
+  & :is(.choices label:has(:checked), .chips li) {
+    background: var(--strong);
+    color: var(--soft);
+  }
+  & .chips button:focus-visible {
+    outline-color: var(--ink);
+  }
+  & .choices input:checked {
+    border-color: var(--edge);
+    background: var(--edge);
+    color: var(--paper);
   }
 }
 /* Scout can't judge it yet. */
@@ -127,11 +160,10 @@
 }
 /* The worst class one accepts, and all the better ones. */
 .grades label {
-  padding-inline: var(--s2);
+  padding-inline: 0.625rem;
 
   &:has(~ label :checked) {
-    border-color: var(--act);
-    background: var(--act-tint);
+    background: var(--strong);
   }
 }
 
@@ -142,19 +174,21 @@ details {
 
   .answers > &:first-child {
     border: 0;
-    margin-top: calc(-1 * var(--s3));
+    margin-top: calc(-1 * var(--s4));
   }
   & .criterion {
     margin-left: 1.75rem;
   }
 }
+/* One under the other, what is set in each of them starts at the same place. */
 summary {
   display: grid;
-  grid-template-columns: auto auto auto 1fr;
+  grid-template-columns: auto 14.5rem 1.75rem minmax(0, 1fr);
   align-items: baseline;
-  column-gap: var(--s2);
+  column-gap: var(--s3);
   width: auto; /* the whole line opens the group */
-  padding-block: var(--s3);
+  padding-block: var(--s4);
+  font-weight: 400;
 
   & .told {
     grid-column: 4;
@@ -163,9 +197,10 @@ summary {
 
 /* --- Narrow and low windows ---------------------------------------------------------------- */
 
-@media (width < 60rem) {
+@media (width < 64rem) {
   .part {
     grid-template-columns: minmax(0, 1fr);
+    padding-block: var(--s6);
   }
 }
 @media (width < 44rem) {
@@ -175,18 +210,32 @@ summary {
   details .criterion {
     margin-left: 0;
   }
-  summary .told {
-    grid-column: 2 / -1;
+  summary {
+    grid-template-columns: auto auto minmax(2rem, 1fr); /* the count always has its room */
+
+    & .told {
+      grid-column: 2 / -1;
+    }
   }
   .save {
+    inset-block-end: var(--s3);
     flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--s2) var(--s4);
+    width: calc(100vw - 2 * var(--s3));
+    max-width: none;
 
-    & p {
+    & > p {
+      flex: 1 1 6rem;
       font-size: var(--small);
+    }
+    & .row {
+      flex: 0 1 auto;
+      flex-wrap: wrap;
     }
   }
 }
-/* A phone on its side, or a page enlarged four times: this bar goes by with the page too. */
+/* A phone on its side, or a page enlarged four times: the pill goes by with the page too. */
 @media (height < 30rem) {
   :root {
     scroll-padding-block: 2.5rem var(--s4);
@@ -199,5 +248,7 @@ summary {
   }
   .save {
     position: static;
+    translate: none;
+    max-width: 100%;
   }
 }

@@ -1,5 +1,8 @@
 """French words for the facts of a listing, its title and its town."""
 
+from dataclasses import replace
+from time import perf_counter
+
 import pytest
 
 from scout.core.listing import FACT_NAMES, Fact, Origin
@@ -125,6 +128,55 @@ def test_of_two_origins_only_the_most_trusted_shows():
 )
 def test_a_title_is_never_empty(site, kind, title):
     assert wording.title(a_listing(kind=kind, options={"title": site})) == title
+
+
+@pytest.mark.parametrize(
+    ("site", "title"),
+    [
+        ("Maison à vendre 5 pièces 120 m² Nantes (44000)", "Maison"),
+        ("Maison Nantes (44000) 120 m² T5", "Maison"),
+        ("À vendre Maison 5 pièces 120 m² - Nantes 44000", "Maison"),
+        ("MAISON 5 PIECES 120m2 NANTES", "Maison"),
+        ("Maison de ville à Nantes (44000)", "Maison de ville"),
+        ("maison d'architecte 4 chambres - Nantes", "Maison d'architecte 4 chambres"),
+        ("Maison 5 pièces 120 m² terrain 1 250 m²", "Maison 5 pièces 120 m² terrain 1 250 m²"),
+        ("Maison 5 pièces 120 m² 1 250 m²", "Maison"),
+        ("À vendre : maison à Nantes", "Maison"),
+        ("A VENDRE - MAISON 5 PIECES", "Maison"),
+        ("- Villa 120 m²", "Villa"),
+        ("Maison, 5 pièces, 120 m², Nantes", "Maison"),
+        ("Maison, à vendre", "Maison"),
+        ("Maison de ville, Nantes (44000)", "Maison de ville"),
+        ("Maison de ville : Nantes", "Maison de ville"),
+        # What the page does not write below stays, and so does a sentence.
+        ("Maison 6 pièces 120 m² Nantes", "Maison 6 pièces 120 m² Nantes"),
+        ("Maison 5 pièces 120 m² Rezé", "Maison 5 pièces 120 m² Rezé"),
+        ("Maison proche de Nantes", "Maison proche de Nantes"),
+        ("Maison 5 pièces, secteur recherché", "Maison 5 pièces, secteur recherché"),
+        ("Belle affaire Nantes", "Belle affaire Nantes"),
+        ("Nantes", "Nantes"),
+        ("À vendre", "À vendre"),
+        ("À vendre - Nantes", "À vendre - Nantes"),
+        ("- Maison semi plain-pied - secteur prisé -", "Maison semi plain-pied - secteur prisé"),
+        ("- , -", "Maison"),
+    ],
+)
+def test_a_title_does_not_repeat_what_the_page_writes_below(site, title):
+    known = {"city": "Nantes", "postcode": "44000", "living_area": 120, "land_area": 1250}
+    home = a_listing(kind="house", rooms=5, bedrooms=4, options={"title": site}, **known)
+    assert wording.title(home) == title
+
+
+@pytest.mark.parametrize("again", ["120 m² ", "120m2 ", "a ", "à vendre ", "bord a ", "- "])
+@pytest.mark.parametrize("start", ["Maison ", "Près du port "])
+def test_a_title_made_to_be_slow_is_read_at_once(start, again):
+    """Anybody writes a title. Tried in every way, this one would hold the page for ever."""
+    site = f"{start}{again * 5_000}vue sur mer"
+    home = a_listing(kind="house", city="Bord a", living_area=120, options={"title": site})
+    started = perf_counter()
+    assert wording.title(home) == site
+    assert wording.title(replace(home, title=f"{start}{again * 5_000}"))
+    assert perf_counter() - started < 5
 
 
 @pytest.mark.parametrize(

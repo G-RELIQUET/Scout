@@ -1,8 +1,8 @@
 /** « Nouveautés »: the properties to sort, one drawer at a time.
  *
- * One click sorts. The row gives way to a band of the same height, so that nothing moves under
- * the pointer, and the request follows: if it fails, the row comes back. On the server, what is
- * sorted leaves its drawer. On the screen it stays, hence two states for each property:
+ * One click sorts. The card gives way to another of the same height, so that nothing moves under
+ * the pointer, and the request follows: if it fails, the first one comes back. On the server, what
+ * is sorted leaves its drawer. On the screen it stays, hence two states for each property:
  * `wanted`, what the user sees, and `saved`, what the server knows. */
 
 import {
@@ -10,8 +10,8 @@ import {
   onStatus, path, refill, start, tellOthers, when, write,
 } from "/static/base.js";
 import {
-  draft, drawerAddress, DRAWERS, estateAddress, estateRow, named, photo, queue, reach, readOn,
-  REFUSALS, skeletonRows, titleLink, wayBack,
+  draft, drawerAddress, DRAWERS, estateAddress, estateRow, figures, named, price, queue, reach,
+  readOn, REFUSALS, skeletonRows, titleLink, wayBack,
 } from "/static/estate.js";
 
 /** What each drawer holds, and what to say when it is empty. */
@@ -42,7 +42,8 @@ let lastEnd = null; // of a pass, as far as this list knows
 let judgedAt = null; // when the criteria last changed, as far as it knows
 let stale = false; // they have changed since: any row may be wrong
 let sorted = []; // those that the user has just sorted, the last one at the end
-const items = new Map(); // by id, in the order of the list: { card, line, row, saved, wanted }
+// By id, in the order of the list: { card, line, row, frame, saved, wanted }. `frame` is its photo.
+const items = new Map();
 const list = h("ol", { class: "rows", data: { tab } });
 const foot = h("div", { class: "foot" });
 const { leaving, recall, comeBack } = wayBack(list);
@@ -59,7 +60,8 @@ async function render(main) {
   const { refusals } = await extend(place?.rows);
   const heard = { onkeydown: pressed, onkeyup: showWhole, onclick: leaving };
   const rows = h("div", heard, list, foot, late);
-  fill(main, head(title, active), tabs, notices, keys, tooStrict(refusals), rows, told);
+  const ways = h("div", { class: "ways" }, tabs, notices);
+  fill(main, head(title, active), ways, keys, tooStrict(refusals), rows, told);
   redraw();
   if (place) comeBack(place);
   onStatus(follow);
@@ -72,9 +74,18 @@ const head = (title, active) =>
     title,
     active.length > 1 && h("nav", { class: "row", "aria-label": "Vos recherches" },
       active.map((one) => link(here({ search: one.id }), one.name, "small", one === search))),
-    h("p", { class: "soft" }, search.summary, " · ",
-      h("a", { href: searchPage(), "aria-label": "Modifier cette recherche" }, "Modifier")),
+    wanted(),
   );
+
+/** What the user looks for: the kind, the place and the price in large, the rest below. */
+function wanted() {
+  const [first, ...others] = search.summary.split(" · ");
+  const change = { href: searchPage(), "aria-label": "Modifier cette recherche" };
+  return h("div", { class: "wanted" },
+    h("p", { class: "lead" }, first),
+    h("p", { class: "soft" }, others.map((one) => `${one}\u00a0· `), h("a", change, "Modifier")),
+  );
+}
 
 const searchPage = (key) => path("/recherche", { id: search.id }) + (key ? `#${key}` : "");
 
@@ -86,7 +97,8 @@ const tabs = h("nav", { class: "tabs", "aria-label": "Annonces à trier" },
 );
 
 const SHORTCUTS = [
-  [["J", "↓"], "bien suivant"], [["K", "↑"], "bien précédent"], [["G"], "garder"],
+  [["J", "→"], "bien suivant"], [["K", "←"], "bien précédent"], [["↑", "↓"], "autre rangée"],
+  [["G"], "garder"],
   ...(tab === "discarded" ? [] : [[["E"], "écarter"], [["1 à 7"], "dire pourquoi"]]),
   [["Z"], "annuler le dernier choix"], [["O", "Entrée"], "ouvrir la fiche"],
 ];
@@ -104,7 +116,7 @@ const told = h("p", { class: "hidden-text", role: "status" });
 const news = h("div", { class: "news", role: "status" });
 const notices = h("div", { class: "told" },
   h("div", { class: "slot" }, h("p", { class: "soft" }, TABS[tab][0]), news),
-  button("quiet small", [icon("keyboard"), "Raccourcis clavier"], toggleKeys,
+  button("small", [icon("keyboard"), h("span", {}, "Raccourcis clavier")], toggleKeys,
     { "aria-expanded": false, "aria-controls": "keys" }),
 );
 
@@ -172,9 +184,9 @@ function add(card) {
     tab !== "discarded" && action(null, "discarded", "not_met", "Écarter"),
   );
   item.row.tabIndex = -1; // for the keys, see `pressed`
+  item.frame = item.row.firstElementChild;
   if (Date.parse(card.first_seen_at) > since) {
-    const tag = h("span", { class: "tag new" }, "Vient d'arriver");
-    item.row.querySelector(".facts").prepend(h("p", {}, tag));
+    item.row.querySelector(".facts").prepend(h("p", { class: "tag stamp" }, "Vient d'arriver"));
   }
   item.line = h("li", { data: { id: card.id } }, item.row);
   list.append(item.line);
@@ -190,36 +202,36 @@ const reasonsOf = (item, label) =>
         { data: { reason } })),
   );
 
-/** What takes the place of a row once it is sorted. */
-function band(item, height) {
-  const { card, wanted } = item;
+/** What takes the place of a card once it is sorted: its photo stays, for the page to be still
+ *  one of photos, and what may come next takes the place of what helped to decide. */
+function sortedCard(item, height) {
+  const { card, frame, wanted } = item;
   const kept = wanted.choice !== "discarded";
-  const contact = wanted.choice === "to_contact" && " À vous de contacter l'agence.";
+  const [done, picture] = kept ? ["Gardé", "met"] : ["Écarté", "not_met"];
   const about = {
-    class: ["estate", "band", kept && "kept"],
-    data: { gone: !kept }, tabindex: -1,
-    style: { "min-height": `${height}px` },
-    "aria-label": `${kept ? "Gardé" : "Écarté"} : ${named(card)}`,
+    class: "estate sorted", data: { gone: !kept }, tabindex: -1,
+    style: { height: `${height}px` },
+    "aria-label": `${done} : ${named(card)}`,
   };
+  const where = [card.city, card.price && euros(card.price)].filter(Boolean).join(", ");
   return h("article", about,
-    photo(card.photo, card.kind),
+    frame,
     h("div", { class: "facts" },
-      h("p", { class: "done" }, icon(kept ? "met" : "not_met"),
-        h("span", {}, kept ? "Gardé." : "Écarté. Pourquoi ?", contact)),
+      h("p", { class: "tag stamp" }, icon(picture), done),
+      h("h2", {}, titleLink(card)),
+      kept ? [price(card), figures(card)] : h("p", { class: "soft" }, where),
+      wanted.choice === "to_contact" && h("p", { class: "next" }, "À vous de contacter l'agence."),
       !kept && [
+        h("p", { class: "next" }, "Pourquoi ?"),
         reasonsOf(item, "Raison, si vous voulez"),
-        h("p", { data: { other: "" } },
+        h("p", { class: "small", data: { other: true } },
           h("a", { href: `${estateAddress(card.id)}#note` }, "L'écrire dans une note")),
       ],
-      h("h2", { class: "soft" }, titleLink(card)),
-      h("p", { class: "small soft" },
-        [card.city, card.price && euros(card.price)].filter(Boolean).join(", ")),
     ),
     h("div", { class: "actions" },
       button(null, [icon("undo"), "Annuler"], () => sort(item),
         { "aria-label": `Annuler : ${named(card)}` }),
-      link(kept ? "/suivi" : "/suivi?choice=discarded", kept ? "Voir le suivi" : "Biens écartés",
-        "quiet small"),
+      link(kept ? "/suivi" : "/suivi?choice=discarded", kept ? "Voir le suivi" : "Biens écartés"),
     ),
   );
 }
@@ -298,26 +310,30 @@ function show(item, wanted) {
   if (changed) {
     const inside = line.contains(document.activeElement);
     const { height } = line.firstElementChild.getBoundingClientRect();
-    fill(line, wanted ? band(item, height) : row);
+    if (!wanted) row.prepend(item.frame);
+    fill(line, wanted ? sortedCard(item, height) : row);
     if (inside) line.firstElementChild.focus({ preventScroll: true });
   }
   for (const one of line.querySelectorAll("[data-reason]")) {
     one.setAttribute("aria-pressed", one.dataset.reason === wanted.reason);
   }
-  for (const one of line.querySelectorAll("[data-other]")) one.hidden = wanted.reason !== "other";
+  // Its place is kept, or the reasons would move under the pointer.
+  const other = line.querySelector("[data-other]");
+  if (other) other.style.visibility = wanted.reason === "other" ? null : "hidden";
   if (asked) (back.isConnected ? back : line.firstElementChild).focus({ preventScroll: true });
   redraw();
 }
 
 // Sorted by a key, the property is behind the keyboard, which is on the next one. When it is out
 // of sight, its reasons are asked for at the bottom of the window.
-const late = h("div", { class: "late", hidden: true });
+const late = h("div", { class: "late pill", hidden: true });
 let back = null; // where the keyboard was then
 
 function remind(item) {
   const { top, bottom } = item.line.querySelector(".why").getBoundingClientRect();
-  const { scrollPaddingTop } = getComputedStyle(document.documentElement);
-  if (top >= parseFloat(scrollPaddingTop) && bottom <= innerHeight) return;
+  const { scrollPaddingTop, scrollPaddingBottom } = getComputedStyle(document.documentElement);
+  const last = innerHeight - parseFloat(scrollPaddingBottom);
+  if (top >= parseFloat(scrollPaddingTop) && bottom <= last) return;
   const title = `Pourquoi avoir écarté ce bien : ${named(item.card)}`;
   fill(late, h("p", {}, "Écarté. Pourquoi ?"), reasonsOf(item, title));
   late.hidden = false;
@@ -338,17 +354,21 @@ function pressed(event) {
   const item = items.get(Number(lines[at]?.dataset.id));
   const target = item?.wanted ? item : sorted.at(-1); // of an undo, or of a reason
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-  const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[key];
+  const line = late.contains(event.target) ? null : aimedAt(key, lines, at);
   // On a French keyboard, the digits above the letters need Shift: read the place of the key.
   const digit = /^[1-7]$/.test(key) ? key : /^Digit([1-7])$/.exec(event.code)?.[1];
   const [reason, words] = REASONS[digit - 1] ?? [];
   const opens = key === "o" || (key === "Enter" && event.target.matches("article"));
 
-  if (step) reach(lines[(item ? at : lines.length) + step]);
+  if (line) reach(line);
   else if (event.repeat) return;
   else if (key === "g" && item) sortAndGoOn(item, "to_contact", "Gardé");
   else if (key === "e" && item && tab !== "discarded") sortAndGoOn(item, "discarded", "Écarté");
-  else if (key === "z" && target) sort(target), reach(target.line);
+  else if (key === "z" && target) {
+    sort(target);
+    reach(target.line);
+    fill(told, `Annulé : ${named(target.card)}.`);
+  }
   else if (opens && item) item.line.querySelector("h2 a").click();
   else if (reason && target?.wanted.choice === "discarded") {
     sort(target, "discarded", reason);
@@ -357,9 +377,28 @@ function pressed(event) {
   event.preventDefault();
 }
 
+/** The property that a key leads to, from the one at this place, or from below the list. The
+ *  arrows go where they point: how many stand side by side depends on the window. */
+function aimedAt(key, lines, at) {
+  const last = lines.at(-1);
+  const abreast = lines.filter((one) => one.offsetTop === lines[0].offsetTop).length;
+  const rows = { ArrowDown: abreast, ArrowUp: -abreast };
+  const steps = { j: 1, ArrowRight: 1, k: -1, ArrowLeft: -1, ...rows };
+  const step = steps[key];
+  if (!step) return null;
+  if (at < 0) return key === "ArrowUp" || key === "k" ? last : null;
+  // The last row may be too short to have one just below.
+  const below = key === "ArrowDown" && last.offsetTop > lines[at].offsetTop && last;
+  return lines[at + step] ?? (below || null);
+}
+
+let hinted = false; // that the digits give a reason: a screen reader says it once
+
 function sortAndGoOn(item, choice, words) {
   if (item.wanted?.choice !== choice) sort(item, choice);
-  fill(told, `${words} : ${named(item.card)}`);
+  const hint = choice === "discarded" && !hinted;
+  fill(told, `${words} : ${named(item.card)}.`, hint && " Pour dire pourquoi : touches 1 à 7.");
+  hinted ||= hint;
   const all = [...items.values()];
   const following = all.slice(all.indexOf(item)).find((one) => !one.wanted);
   const next = following ?? (beyond() > 0 ? null : all.find((one) => !one.wanted));
@@ -430,7 +469,7 @@ function tell(words, drawer, way = "Afficher") {
   notices.dataset.news = drawer;
   if (news.firstChild?.textContent === words) return;
   const address = here({ tab: drawer, since: drawnAt });
-  fill(news, h("span", {}, words), link(address, way, "small"));
+  fill(news, h("p", { class: "pill" }, h("span", {}, words), link(address, way, "small")));
 }
 
 /** What was told is on the screen now, or in the count of those that follow. */

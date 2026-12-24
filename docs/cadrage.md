@@ -77,6 +77,7 @@ En contrepartie, Scout ne travaille que si l'ordinateur est allumé et sa fenêt
 | D19 | Développement | Par lots indépendants menés en parallèle, y compris par des agents Claude ([jalons](roadmap.md#ordre-et-travail-en-parallèle)) | Validé |
 | D20 | Installation guidée | Une phrase écrite dans Claude Code suffit : il installe Scout, vérifie et guide. Première version au jalon 1, complétée à chaque jalon | Validé |
 | D21 | Critères | [Liste](criteres.md) de 40 critères pour la 1.0, trois niveaux d'exigence, règle « à vérifier » | Validé |
+| D22 | Apparence | Blanc, noir et gris, grandes photos, dans l'esprit de [Mobbin](https://mobbin.com). La couleur reste aux photos ([détails](design.md)) | Validé |
 
 Conséquence de D1 : aucun accord particulier n'est demandé aux contributeurs. Signer ses commits suffit.
 

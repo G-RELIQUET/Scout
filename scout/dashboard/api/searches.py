@@ -207,7 +207,7 @@ def _in_words(setting: Setting) -> str:
         case Communes(communes=(first, *others)):
             return f"{first.name} et {len(others)} autres communes"
         case Within(center=center, kilometers=distance):
-            return f"à {number(distance)} km {wording.of(center.label)}"
+            return f"à {measure(distance, 'km')} {wording.of(center.label)}"
         case TravelTime(to=place, minutes=minutes, by=by):
             return f"à {duration(timedelta(minutes=minutes))} {wording.of(place.label)} {_BY[by]}"
         case Between(minimum=None, maximum=high):

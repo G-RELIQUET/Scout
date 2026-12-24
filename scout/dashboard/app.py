@@ -56,6 +56,7 @@ _KINDS = {
     ".css": "text/css",
     ".js": "text/javascript",
     ".svg": "image/svg+xml",
+    ".woff2": "font/woff2",
 }
 
 _LOST = """\
@@ -132,13 +133,13 @@ def serve(
     say: Callable[[str], object],
     *,
     open_browser: Callable[[str], object] = webbrowser.open,
-    demo: bool = False,
+    demo: Callable[[str], str] | None = None,
 ) -> None:
     """``scout dashboard``: hold ``home.dashboard_lock`` and answer until asked to stop.
 
     ``home`` is prepared and the log started by the caller. ``say`` must not log what it
-    is given: the address holds a ticket. ``demo``: every page says that its listings
-    are invented.
+    is given: the address holds a ticket. ``demo``: the listings are invented, every page
+    says so, and this draws their photos, each from its address.
 
     - Already running for this folder: its page is opened again, and that is all. The
       port that it uses is kept beside its key, in ``home.dashboard_key``.
@@ -185,7 +186,7 @@ def _run(
     clock: Clock,
     say: Callable[[str], object],
     open_browser: Callable[[str], object],
-    demo: bool,
+    demo: Callable[[str], str] | None,
 ) -> None:
     """Until ``KeyboardInterrupt``. The lock is ours."""
     port = settings.dashboard.port

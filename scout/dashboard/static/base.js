@@ -18,9 +18,13 @@ const LINK = /^(https?:\/\/|[/#?])/;
 const present = (child) => child || child === 0;
 
 /** A text as French prints it: no line starts with « : » or ends with « « », and apostrophes are
- *  curved. Neither the API nor the listings write it so. */
+ *  curved. Neither the API nor the listings write it so. A figure also stays with the « à » or the
+ *  « : » before it, and the few words of a short quotation together. */
 const printed = (text) =>
-  text.replace(/ (?=[:;?!»])|(?<=«) /g, "\u00a0").replace(/(?<=\p{L})'(?=[\p{L}\d«])/gu, "’");
+  text
+    .replace(/«[^»]{1,20}»/g, (quote) => quote.replaceAll(" ", "\u00a0"))
+    .replace(/ (?=[:;?!»])|(?<=«) |(?<=(?:^|\s)à|\s:) (?=\d)/g, "\u00a0")
+    .replace(/(?<=\p{L})'(?=[\p{L}\d«])/gu, "’");
 
 /** What may enter the page. */
 const ready = (children) =>
@@ -106,9 +110,6 @@ const ICONS = {
   trash: "M5 7h14M10 4h4M7 7l1 13h8l1-13M10.5 11v5M13.5 11v5",
   note: "M5 19l1-4L16 5l3 3L9 18zM14 7l3 3",
   photo: "M4 8h3l2-3h6l2 3h3v11H4zM12 16.5a3.3 3.3 0 1 0 0-6.6 3.3 3.3 0 0 0 0 6.6z",
-  place:
-    "M12 21c-4-4-6-7.4-6-11a6 6 0 0 1 12 0c0 3.6-2 7-6 11z" +
-    "M12 12.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z",
   pause: "M9 6v12M15 6v12",
   play: "M8 5.5v13l10-6.5z",
   again: "M19 12a7 7 0 1 1-2-4.9M19 4v4h-4",
@@ -374,11 +375,16 @@ const pageName = () => document.title.split(" · ")[0];
 export const shape = (width) =>
   h("div", { class: "skeleton", style: { width, height: "1.25rem" } });
 
-/** The blaze of a trail: Scout has been this way. */
+/** A house whose round door is an eye. The same as icon.svg, in the colours of the page. */
 function mark() {
-  return h("svg", { viewBox: "4 5 16 14", width: 20, height: 17.5, "aria-hidden": "true" },
-    h("path", { d: "M4 5h16v6H4z", fill: "var(--blaze)" }),
-    h("path", { d: "M4 13h16v6H4z", fill: "var(--act)" }),
+  const square =
+    "M6.5 0h11A6.5 6.5 0 0 1 24 6.5v11a6.5 6.5 0 0 1-6.5 6.5h-11A6.5 6.5 0 0 1 0 17.5" +
+    "v-11A6.5 6.5 0 0 1 6.5 0z";
+  const house = "M12 4.6 19 10v8.2a1.3 1.3 0 0 1-1.3 1.3H6.3A1.3 1.3 0 0 1 5 18.2V10z" +
+    "M12 16.4a2.9 2.9 0 1 0 0-5.8 2.9 2.9 0 0 0 0 5.8z";
+  return h("svg", { viewBox: "0 0 24 24", width: 28, height: 28, "aria-hidden": "true" },
+    h("path", { d: square, fill: "var(--ink)" }),
+    h("path", { d: house, fill: "var(--paper)", "fill-rule": "evenodd" }),
   );
 }
 
@@ -474,9 +480,10 @@ export function say(text, { alert = false } = {}) {
     unsay();
     before.focus({ preventScroll: true });
   };
-  const line = h("p", { class: alert && "alert" },
-    h("span", {}, text),
-    alert && h("button", { type: "button", onclick: close }, "Fermer"),
+  const line = h("div", { class: "pill" },
+    alert && icon("alert"),
+    h("p", {}, text),
+    alert && button("small", "Fermer", close),
   );
   unsay();
   (alert ? alerts : messages).append(line);
@@ -548,7 +555,7 @@ export const onOthers = (hear) =>
 const state = h("a", { class: "state", href: "/etat" }, "…");
 const spoken = h("p", { class: "hidden-text", role: "status" });
 const demo = h("aside", { class: "demo", "aria-label": "Démonstration", hidden: true },
-  "Démonstration : ces annonces sont inventées, sans photos, et tout s'efface à la fin.");
+  "Démonstration : ces annonces et leurs photos sont inventées. Tout s'efface à la fin.");
 const watchers = new Set();
 let lastStatus = null;
 
@@ -601,9 +608,9 @@ function every(milliseconds, action) {
   turn();
 }
 
-/** « running », « paused », « trouble » or « stopped », the few words of the top bar, the page
- *  that says more, and when it ends, which is left out where there is no room for it. A site in
- *  trouble is no alarm as long as Scout reads the others. */
+/** « running », « partly », « paused », « trouble » or « stopped », the few words of the top bar,
+ *  the page that says more, and when it ends, which is left out where there is no room for it. A
+ *  site in trouble is no alarm as long as Scout reads the others. */
 function stateOf(status) {
   if (status.silent) return ["trouble", "Ne répond plus"];
   if (!status.alive) return ["stopped", "Scout est arrêté"];
@@ -619,7 +626,7 @@ function stateOf(status) {
   }
   if (working_on.length) return ["running", "Recherche en cours"];
   if (!unread.length) return ["running", "En marche"];
-  return ["running", count(unread.length, "site non lu", "sites non lus"), "/sources"];
+  return ["partly", `En marche, sauf ${count(unread.length, "site")}`, "/sources"];
 }
 
 /** Leaves a request to the loop, « pause », « resume » or « run_now », and gives its answer. */

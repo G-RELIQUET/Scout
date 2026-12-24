@@ -35,6 +35,12 @@ SWITCHES = (
     "--disable-sync",
     "--disable-component-update",
     "--disable-background-networking",
+    # When the screen of a Mac goes off, its pages would count as hidden: nothing is drawn then.
+    "--disable-backgrounding-occluded-windows",
+    # Its own store of secrets. That of the computer may put a question on the screen, and the
+    # first page then waits for an answer which nobody gives.
+    "--use-mock-keychain",
+    "--password-store=basic",
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
 )
 KEYS = {
@@ -42,6 +48,9 @@ KEYS = {
     "Tab": (9, ""),
     "Escape": (27, ""),
     "Backspace": (8, ""),
+    "ArrowLeft": (37, ""),
+    "ArrowUp": (38, ""),
+    "ArrowRight": (39, ""),
     "ArrowDown": (40, ""),
     " ": (32, " "),
 }
@@ -99,11 +108,19 @@ class Browser:
         )
         os.close(orders)
         os.close(answers)
-        self._open()
+        try:
+            self._open()
+        except BaseException:
+            self.close()  # nothing is left behind by one that does not start
+            raise
 
     def close(self) -> None:
         self._process.terminate()
-        self._process.wait(20)
+        try:
+            self._process.wait(20)
+        except subprocess.TimeoutExpired:
+            self._process.kill()
+            self._process.wait()
         os.close(self._orders)
         os.close(self._answers)
 
@@ -228,8 +245,11 @@ class Browser:
         if self._session:
             order["sessionId"] = self._session
         left = json.dumps(order).encode() + b"\0"
-        while left:
-            left = left[os.write(self._orders, left) :]
+        try:
+            while left:
+                left = left[os.write(self._orders, left) :]
+        except BrokenPipeError as error:
+            raise TimeoutError("the browser has stopped") from error
         return self._last
 
     def _next(self, until: float) -> dict[str, Any]:

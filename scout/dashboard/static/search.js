@@ -26,6 +26,15 @@ const QUESTIONS = [
 const FIRST = QUESTIONS.flatMap(({ keys }) => keys);
 const ALWAYS = ["kind", "price"]; // the only level that Scout accepts for them is the strongest
 
+/** Without them, the server refuses a search: how to name each one, and whether it is there, from
+ *  what is asked for as « Obligatoire ». */
+const NEEDED = [
+  ["un type de bien", ({ kind }) => kind],
+  ["un endroit", ({ cities, radius }) => cities || radius],
+  ["un prix maximum", ({ price }) => price?.maximum > 0],
+];
+const LIST = new Intl.ListFormat("fr");
+
 // --- One criterion ------------------------------------------------------------------------
 
 /** Its fields, its level, and what to do when a listing says nothing of it. */
@@ -33,12 +42,9 @@ function criterion(spec) {
   const fields = control(spec);
   const level = levels(spec);
   const strict = h("input", { type: "checkbox" });
-  const silence = h("label", { class: "check small" }, strict,
-    h("span", {}, "Écarter aussi les annonces qui n'en parlent pas ",
-      h("span", { class: "soft" }, "(sinon, Scout vous les montre, « à vérifier »)")),
-  );
-  const fixed =
-    ALWAYS.includes(spec.key) && h("p", { class: "soft small" }, "Indispensable pour chercher");
+  const silence =
+    h("label", { class: "check small" }, strict, "Écarter si l'annonce n'en dit rien");
+  const fixed = ALWAYS.includes(spec.key) && h("p", { class: "tag new" }, "Obligatoire");
   const side = h("div", { class: "side stack" }, fixed || level.element, silence);
   const later = !spec.ready && "Scout ne sait pas encore vérifier ce critère.";
   const hints = [fields.hint, later].filter(Boolean).map((hint) => h("p", { class: "hint" }, hint));
@@ -80,6 +86,11 @@ function criterion(spec) {
     }
     if (!trouble.hidden) problem(false);
   }
+  /** What the server says of it, beside the fields. */
+  function blame(text) {
+    trouble.hidden = false;
+    fill(trouble, capital(text.replace(`« ${spec.label} » : `, "")));
+  }
   /** What can't be sent as it is, said beside the fields too. A level without a value is
    *  only a problem at the `end`. */
   function problem(end = true) {
@@ -108,7 +119,10 @@ function criterion(spec) {
   }
   const value = () => filled && isSet() && !fields.problem() && fields.words();
   const words = () => [spec.label, value()].filter(Boolean).join(" : ");
-  return { spec, fields, element, isSet, read, write, touched, problem, refresh, words };
+  const begun = () => fields.problem(true) !== null; // a distance, and nothing at its centre
+  return {
+    spec, fields, element, isSet, read, write, touched, begun, problem, blame, refresh, words,
+  };
 }
 
 // --- The form --------------------------------------------------------------------------------
@@ -162,7 +176,8 @@ function searchForm(specs, search) {
     questions,
     part("Pour affiner",
       "Rien n'est à remplir ici. Un critère obligatoire écarte les annonces qui n'y répondent " +
-      "pas, un critère souhaité compte en plus, un critère indifférent ne change rien.",
+      "pas, un critère souhaité compte en plus, un critère indifférent ne change rien. Si une " +
+      "annonce n'en dit rien, Scout vous la montre, « à vérifier ».",
       [...folded.keys()].map((title) => fold(title, title)),
     ),
     part("Cette recherche", null,
@@ -199,10 +214,19 @@ function searchForm(specs, search) {
     },
     settle: () => Promise.all(criteria.map((one) => one.fields.settle())),
     problems: () => criteria.map((one) => one.problem()).filter(Boolean),
+    blame: (key, text) => byKey.get(key)?.blame(text),
+    begun: (key) => byKey.get(key).begun(),
+    lacks() {
+      const required = criteria.map((one) => one.read()).filter((one) => one?.level === "required");
+      const asked = Object.fromEntries(required.map(({ key, setting }) => [key, setting]));
+      return NEEDED.filter(([, has]) => !has(asked)).map(([words]) => words);
+    },
   };
   element.addEventListener("input", ({ target }) => {
     if (target === name) form.named = Boolean(name.value.trim());
-    byKey.get(target.closest("fieldset")?.id)?.touched(target);
+    const key = target.closest("fieldset")?.id;
+    byKey.get(key)?.touched(target);
+    if (key === "radius") byKey.get("cities").touched(); // one place is enough: see NEEDED
     form.refresh(target);
   });
   element.addEventListener("change", ({ target }) => {
@@ -290,17 +314,18 @@ function draw(main, page) {
   const outcome = h("span", { role: "status" });
   const saver = button(null, "Enregistrer", null, { type: "submit" });
   const after = h("div", { class: "row" }); // where to go once it is saved
-  const bar = h("div", { class: "save spread" },
+  const about = { class: "save pill", role: "group", "aria-label": "Enregistrement", tabindex: -1 };
+  const bar = h("div", about,
     h("p", {}, told, " ", outcome), h("div", { class: "row" }, saver, after));
   const picker = h("input", { type: "file", accept: ".json,application/json", hidden: true });
-  const importer = button("quiet", [icon("import"), "Importer un fichier"], () =>
-    picker.click());
+  const importer = button(null, [icon("import"), "Importer un fichier"], () => picker.click());
   let turn = 0; // what the loop answers no longer counts once something else has changed
 
-  /** The names of what is not saved yet. */
+  /** The names of what is not saved yet. What is only begun is not saved either. */
   function changes() {
     const [before, after] = [page.saved, form.read()];
     const differs = ({ key }) =>
+      form.begun(key) ||
       !same(...[before, after].map(({ criteria }) => criteria.find((one) => one.key === key)));
     return [
       before.name !== after.name && "Nom",
@@ -309,16 +334,20 @@ function draw(main, page) {
     ].filter(Boolean);
   }
 
+  /** The pill only shows when it has something to ask: what changed, or what a new search lacks. */
   function refresh() {
     const names = changes();
     const few = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} autres`] : names;
     const list = `${count(names.length, "changement")} à enregistrer : ${few.join(", ")}.`;
-    const saved = names.length ? list : "Tout est enregistré.";
+    const lacks = page.current ? [] : form.lacks();
+    const next = lacks.length ? `Il manque ${LIST.format(lacks)}.` : "Votre recherche est prête.";
     turn += 1;
     fill(outcome);
     fill(after);
-    fill(told, page.current ? saved : "Nouvelle recherche, pas encore enregistrée.");
-    saver.classList.toggle("main", !page.current || names.length > 0);
+    fill(told, page.current ? list : next);
+    saver.hidden = false;
+    saver.classList.toggle("main", !lacks.length);
+    bar.hidden = !names.length;
   }
 
   /** The title, the other searches, and what to know before the form. */
@@ -333,8 +362,8 @@ function draw(main, page) {
     fill(head,
       h("div", { class: "title" },
         h("h1", {}, "Ma recherche"),
-        h("div", { class: "row" },
-          current && link("/recherche?id=new", another, "quiet"), importer, picker),
+        current && link("/recherche?id=new", another),
+        picker,
       ),
       tabs.length > 1 && h("nav", { class: "tabs", "aria-label": "Vos recherches" }, tabs),
       file && notice("info", `Voici « ${file} ». Vérifiez cette recherche, puis enregistrez-la.`),
@@ -346,11 +375,12 @@ function draw(main, page) {
       attempt(exporter, write));
     const remover = button("danger", [icon("trash"), "Supprimer cette recherche"], () =>
       attempt(remover, remove));
-    fill(form.end, current && [exporter, remover]);
+    fill(form.end, current && exporter, importer, current && remover);
   }
 
   /** Everything to fix, in one place, each with the way there. See `ToFix`. */
   function complain(problems) {
+    for (const { key, text } of problems) form.blame(key, text);
     const lines = problems.map(({ key, text }) => {
       const go = (event) => { event.preventDefault(); reveal(key, { mend: true }); };
       return h("li", {}, key ? h("a", { href: `#${key}`, onclick: go }, text) : text);
@@ -393,7 +423,7 @@ function draw(main, page) {
     const { current, searches: list } = page;
     const [method, address] = current ? ["PUT", `/searches/${current.id}`] : ["POST", "/searches"];
     const wanted = form.read();
-    if (current && !unsaved()) return fill(outcome, "Rien n'a changé.");
+    if (current && !unsaved()) return say("Tout est déjà enregistré.");
     if (current && !(await mayReplace(current))) return;
     try {
       const { search, control } = await api(address, { method, body: wanted });
@@ -401,12 +431,18 @@ function draw(main, page) {
       form.named = true;
       hold({ current: search, searches: all, saved: wanted, file: null });
       history.replaceState(null, "", path("/recherche", { id: all.length > 1 ? search.id : null }));
-      saver.focus({ preventScroll: true }); // the next link is one key further
+      if (unsaved()) return; // typed since: the pill says so
+      // The pill stays for the answer. The way to go on is one key further.
+      fill(told, "C'est enregistré.");
+      bar.hidden = false;
+      saver.hidden = true;
+      bar.focus({ preventScroll: true });
       follow(control);
     } catch (error) {
       const { status, problems, message } = error;
       if (status === 422) return complain(problems.length ? problems : [{ text: message }]);
-      if (status === 404) hold({ current: null, searches: list.filter((one) => one !== current) });
+      const others = list.filter((one) => one !== current);
+      if (status === 404) hold({ current: null, searches: others, saved: { criteria: [] } });
       throw error;
     }
   }
@@ -415,7 +451,7 @@ function draw(main, page) {
   async function follow(control) {
     const mine = turn;
     const show = (...content) => mine === turn && fill(outcome, content);
-    // On the left, « Tout est enregistré » is only seen.
+    // On the left, « C'est enregistré » is only seen.
     show(h("span", { class: "hidden-text" }, "C'est enregistré. "), "Scout en prend connaissance…");
     try {
       const { alive } = await api("/status");
@@ -468,8 +504,14 @@ function draw(main, page) {
     attempt(saver, save);
   });
   unsaved = () => changes().length > 0;
-  const { style } = document.documentElement; // the bar grows with what it says
-  new ResizeObserver(() => style.setProperty("--save", `${bar.offsetHeight}px`)).observe(bar);
+  const { style } = document.documentElement;
+  new ResizeObserver(() => { // the pill grows with what it says
+    const comes = bar.offsetHeight > 0 && !parseFloat(style.getPropertyValue("--save"));
+    style.setProperty("--save", `${bar.offsetHeight}px`);
+    // It must not hide the field that has just called it.
+    const field = document.activeElement;
+    if (comes && field.matches("form :focus-visible")) field.scrollIntoView({ block: "nearest" });
+  }).observe(bar);
   fill(main, head, complaints, form.element);
   hold({});
 }

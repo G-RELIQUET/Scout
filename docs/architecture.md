@@ -31,7 +31,7 @@ La recherche et la présentation sont deux processus. L'un peut s'arrêter ou pl
 | `scout/brain` | Commande `claude`, jauge, format des réponses (jalon 4) | `core`, `store` |
 | `scout/search` | Boucle, étapes, sources, alertes e-mail (jalon 5) | `core`, `store`, `brain` |
 | `scout/dashboard` | API locale, pages, réception de l'extension (jalon 5) | `core`, `store`, `brain` |
-| `scout/cli.py`, `scout/demo.py` | Commandes et démonstration : lancent une moitié ou l'autre | Tout |
+| `scout/cli.py`, `scout/demo.py`, `scout/demo_photos.py` | Commandes et démonstration : lancent une moitié ou l'autre | Tout |
 | `extension/` | Extension de navigateur, sans lien avec le code Python | Rien de Scout |
 
 Ce découpage sert aussi à travailler à plusieurs : chaque jalon se divise en lots qui ne touchent pas aux mêmes fichiers ([jalons](roadmap.md)).
@@ -180,7 +180,7 @@ Quand les critères changent, Scout recalcule les verdicts à partir des faits e
 
 Pages en HTML, CSS et JavaScript sans étape de compilation : on modifie un fichier, on recharge. Une page est un cadre vide que son script remplit en interrogeant l'API. Les parts communes (couleurs, boutons, ligne d'un bien, textes) sont dans `base.css`, `base.js` et `estate.js`. Règles et vérifications : [design](design.md).
 
-`scout demo` montre tout cela sans rien relever. La boucle, la base, les critères et les pages sont les vrais ; seuls les sites, leur accès et la jauge sont inventés. Les annonces suivent la recherche : n'importe quelle commune en reçoit. `scout demo --blank` commence sans recherche, comme au premier jour.
+`scout demo` montre tout cela sans rien relever. La boucle, la base, les critères et les pages sont les vrais ; seuls les sites, leur accès et la jauge sont inventés, et les photos dessinées. Les annonces suivent la recherche : n'importe quelle commune en reçoit. `scout demo --blank` commence sans recherche, comme au premier jour.
 
 ## Réglages techniques
 
@@ -231,6 +231,7 @@ Scout/
 ├── scout/
 │   ├── cli.py            commandes
 │   ├── demo.py           démonstration sur des annonces inventées
+│   ├── demo_photos.py    leurs photos, dessinées
 │   ├── core/             vocabulaire commun
 │   ├── store/            base SQLite
 │   ├── brain/            Claude et garde-fou

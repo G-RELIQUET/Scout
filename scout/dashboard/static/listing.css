@@ -3,8 +3,8 @@
 /* What helps to decide stays on the right while the rest goes by. */
 .sheet {
   display: grid;
-  grid-template: "album side" auto "body side" 1fr / minmax(0, 1fr) 22rem;
-  gap: var(--s6) var(--s7);
+  grid-template: "album side" auto "body side" 1fr / minmax(0, 1fr) 24rem;
+  gap: var(--s7);
 }
 .side {
   grid-area: side;
@@ -19,102 +19,173 @@
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
   justify-items: start;
-  gap: var(--s6);
+  gap: var(--s7);
 
   & section {
     width: 100%;
   }
 }
-@media (width >= 60rem) and (height >= 50rem) {
+@media (width >= 64rem) and (height >= 50rem) {
   .side {
     position: sticky;
     /* When it is taller than the window, it goes by until its end shows: the note. */
     top: min(var(--bar) + var(--s4), 100dvh - var(--tall, 0px) - var(--s4));
   }
+  /* Then the keyboard must still see the choice, above: a long note scrolls in its own field. */
+  .side textarea {
+    max-height: calc(100dvh - 38rem);
+  }
 }
 
+/* The whole photo, even an upright one. Its arrows are at its edges, off what it shows. */
 .album {
   grid-area: album;
+  position: relative;
   display: grid;
-  gap: var(--s2);
   justify-items: center;
 
   & > :first-child {
     width: 100%;
   }
   & .photo {
-    width: 100%;
-    max-height: 60dvh;
+    aspect-ratio: 3 / 2;
+    max-height: 72dvh;
+    border-radius: 2rem;
   }
   & img {
-    object-fit: contain; /* the whole photo, even an upright one */
+    object-fit: contain;
+  }
+  & img.fills {
+    object-fit: cover; /* almost of this shape: two thin bars would show */
   }
   & .photo:has(img) .drawing {
     visibility: hidden;
   }
   & .photo > p {
     position: absolute;
+    color: var(--soft);
+  }
+  & > .turn {
+    display: contents;
+  }
+  & .turn > * {
+    position: absolute;
+    background: var(--veil);
+    color: #fff;
+  }
+  & .turn > p {
+    right: var(--s4);
     bottom: var(--s4);
-    color: var(--soft);
+    padding: 0.1875rem 0.75rem;
+    border-radius: var(--full);
+    font-size: var(--small);
+    font-weight: 600;
+  }
+  & .turn > .button {
+    top: 50%;
+    left: var(--s4);
+    translate: 0 -50%;
+    width: 2.75rem;
+    padding: 0;
+  }
+  & .turn > .button:last-child {
+    left: auto;
+    right: var(--s4);
+  }
+  & .turn > .button:hover {
+    background: #141414;
+  }
+  & .turn > .button:focus-visible {
+    outline-color: #fff;
+    outline-offset: -5px;
   }
 }
-.album.none .photo {
-  aspect-ratio: auto;
-  height: 11rem;
-
+.album.none {
+  & .photo {
+    aspect-ratio: auto;
+    height: 14rem;
+  }
   & .drawing {
-    width: 8rem;
+    width: 6.5rem;
+  }
+  & > p {
+    margin-top: var(--s2);
   }
 }
 
-.side h1 {
-  font-size: var(--h2);
-}
-.side .stack {
-  --gap: var(--s2);
-}
-.verdict {
-  display: grid;
-  gap: var(--s2);
-  margin-top: var(--s2);
-}
-.verdict > p,
-.choice > p {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  font-weight: 650;
-}
-.side a.button {
-  text-align: left;
+.side {
+  & h1 {
+    font-size: var(--h2);
+    line-height: 1.18;
+    letter-spacing: -0.028em;
+  }
+  & .price {
+    font-size: 2.25rem;
+    letter-spacing: -0.04em;
+  }
+  & .stack {
+    --gap: var(--s3);
+  }
+  & a.button {
+    text-align: left;
 
-  & small {
-    display: block;
-    color: var(--soft);
-    font-weight: 400;
+    & small {
+      display: block;
+      color: var(--soft);
+      font-weight: 400;
+    }
   }
 }
-
+.verdict,
 .choice {
+  --fill: var(--raised);
   display: grid;
   gap: var(--s3);
+  padding: var(--s4) var(--s5) var(--s5);
+  border-radius: var(--card);
+  background: var(--sunken);
 
-  & > label {
-    display: grid;
-    gap: var(--s1);
-  }
-  & > .quiet {
-    justify-self: start;
-    margin-left: calc(-1 * var(--s4)); /* its words are on the edge of the column */
+  & p {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    font-weight: 650;
   }
   & .why {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--s2);
+    gap: 0.375rem;
   }
 }
+.verdict:not(:has(ul)) {
+  padding-bottom: var(--s4);
+}
+@media (width >= 64rem) {
+  /* All of them are beside it, on the left. */
+  .verdict[data-outcome="kept"] {
+    padding-bottom: var(--s4);
+
+    & .reasons {
+      display: none;
+    }
+  }
+}
+/* Always there, for a screen reader would miss its first words, but it takes no room. */
+.side > [role="status"]:empty {
+  position: absolute;
+}
 .choice[data-kind="open"] {
+  --fill: var(--sunken);
   grid-template-columns: 1fr 1fr;
+  gap: var(--s2);
+  padding: 0;
+  border-radius: 0;
+  background: none;
+
+  & .button {
+    min-height: 3.25rem;
+    font-size: var(--h3);
+  }
 }
 .hint[data-late] {
   opacity: 0;
@@ -124,10 +195,10 @@
 .body dl {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(19rem, 100%), 1fr));
-  gap: var(--s4) var(--s6);
+  gap: var(--s5) var(--s7);
 }
 .pair h3 {
-  margin-bottom: var(--s2);
+  margin-bottom: var(--s3);
 }
 .body dl {
   row-gap: 0;
@@ -136,7 +207,7 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: var(--s3);
-    padding-block: var(--s2);
+    padding-block: var(--s3);
     border-bottom: 1px solid var(--line);
   }
   & dt {
@@ -144,6 +215,9 @@
   }
   & dd {
     font-weight: 550;
+  }
+  & dd::first-letter {
+    text-transform: uppercase;
   }
   & small,
   & q {
@@ -153,7 +227,7 @@
   }
 }
 /* One column: the two buttons stay in sight, whatever is read, unless the window is too low. */
-@media (width < 60rem) {
+@media (width < 64rem) {
   .sheet {
     display: flex;
     flex-direction: column;
@@ -162,21 +236,24 @@
   .side {
     display: contents;
   }
+  .body {
+    margin-top: var(--s4);
+  }
   .album .photo {
-    max-height: 42dvh;
+    max-height: 46dvh;
+    border-radius: var(--card);
   }
 }
-@media (width < 60rem) and (height >= 30rem) {
+@media (width < 64rem) and (height >= 30rem) {
   .choice[data-kind="open"] {
     position: sticky;
     inset-block: var(--bar) 0;
     z-index: 2;
-    margin-inline: calc(-1 * var(--s4));
-    padding: var(--s2) var(--s4);
+    margin-inline: calc(-1 * var(--side));
+    padding: var(--s3) var(--side);
     background: var(--paper);
-    border-block: 1px solid var(--line);
   }
   :root:has(.choice[data-kind="open"]) {
-    scroll-padding-block: calc(var(--bar) + var(--s8)) var(--s8);
+    scroll-padding-block: calc(var(--bar) + 5.5rem) 5.5rem;
   }
 }

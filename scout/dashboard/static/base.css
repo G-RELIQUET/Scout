@@ -1,43 +1,49 @@
 /* What every page of Scout shares: colours, type, layout, parts. No build step: edit, reload.
 
+   White, black and greys. Colour belongs to the photos, and to red when something is wrong.
+   Large titles, grey containers without borders, round buttons, room around everything.
+
    Parts, in this order:
    .page .title .stack .row .spread .text .prose .soft .small   layout and text
-   .button .button.main .keep .quiet .danger                 actions (add .small)
+   .button .button.main .keep .danger                        actions (add .small)
    .field .hint .error, input, select, textarea, .switch     forms
    .levels .choices .chips .suggest                          the search form
    .tabs .count .tag .dpe .sign .reasons                     lists and labels
-   .estate .photo .figures .price .rows .foot .back          a property, and a list of them
-   .notice .empty .skeleton .waiting .gauge .table .dialog .say   state and floating parts
+   .estate .photo .figures .price .step .rows .foot .back    a property, and a list of them
+   .notice .empty .skeleton .waiting .gauge .table .dialog .pill .say   state, floating parts
 
    A page adds its own file after this one. Rules below are in layers: whatever a page
    writes wins without a stronger selector. */
 
 @layer reset, base, parts;
 
+/* Hanken Grotesk, by its authors, under the licence that hanken-grotesk.txt holds. */
+@font-face {
+  font-family: "Hanken Grotesk";
+  src: url("/static/hanken-grotesk.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: block; /* it comes from this computer, in no time */
+}
+
 @layer base {
   :root {
     color-scheme: light dark;
 
-    /* Paper and ink lean towards green, like the woods on a map. */
-    --paper: light-dark(oklch(0.982 0.005 145), oklch(0.2 0.013 160));
-    --surface: light-dark(oklch(0.998 0.002 145), oklch(0.238 0.014 160));
-    --sunken: light-dark(oklch(0.951 0.009 145), oklch(0.17 0.012 160));
-    --line: light-dark(oklch(0.888 0.011 145), oklch(0.335 0.015 160));
-    --edge: light-dark(oklch(0.6 0.02 155), oklch(0.62 0.02 155)); /* of a field: 3 to 1 */
-    --ink: light-dark(oklch(0.25 0.022 160), oklch(0.945 0.008 145));
-    --soft: light-dark(oklch(0.465 0.022 160), oklch(0.755 0.014 150));
+    --paper: light-dark(#fff, #111);
+    --sunken: light-dark(#f4f4f4, #1e1e1e); /* a container, a button */
+    --strong: light-dark(#e7e7e7, #333); /* the same, under the pointer */
+    --raised: light-dark(#fff, #333); /* what stands on a container, or floats above the page */
+    --line: light-dark(#ebebeb, #2b2b2b);
+    --edge: light-dark(#878787, #7a7a7a); /* of a field: 3 to 1 */
+    --ink: light-dark(#141414, #f5f5f5);
+    --soft: light-dark(#666, #a6a6a6);
+    --alert: light-dark(#b3261e, #ff9d94);
+    --alert-tint: light-dark(#fdeeec, #3b1f1c);
 
-    /* Fir green acts. Trail yellow marks what is new and what is quoted. */
-    --act: light-dark(oklch(0.415 0.088 160), oklch(0.82 0.12 155));
-    --act-strong: light-dark(oklch(0.35 0.08 160), oklch(0.88 0.11 155));
-    --on-act: light-dark(oklch(0.985 0.012 145), oklch(0.21 0.035 160));
-    --act-tint: light-dark(oklch(0.935 0.036 155), oklch(0.315 0.045 160));
-    --blaze: light-dark(oklch(0.865 0.168 94), oklch(0.83 0.155 94));
-    --on-blaze: oklch(0.25 0.04 90);
-    --blaze-tint: light-dark(oklch(0.952 0.075 98), oklch(0.36 0.06 92));
-    --alert: light-dark(oklch(0.5 0.175 28), oklch(0.78 0.125 28));
-    --alert-tint: light-dark(oklch(0.948 0.028 28), oklch(0.315 0.05 28));
-    --focus: light-dark(oklch(0.52 0.19 262), oklch(0.79 0.12 255));
+    /* The dark pill that floats, and the one that stands on a photo whatever the theme. */
+    --night: light-dark(#262626, #f0f0f0);
+    --on-night: light-dark(#fff, #141414);
+    --veil: rgb(20 20 20 / 0.8);
 
     --s1: 0.25rem;
     --s2: 0.5rem;
@@ -46,32 +52,36 @@
     --s5: 1.5rem;
     --s6: 2rem;
     --s7: 3rem;
-    --s8: 4.5rem;
+    --s8: 5rem;
 
     /* Sizes of text: labels, notes, then titles. The rest is 1rem. */
     --tiny: 0.8125rem;
     --small: 0.875rem;
-    --h3: 1.0625rem;
-    --h2: 1.3125rem;
-    --h1: 1.75rem;
+    --h3: 1.125rem;
+    --h2: 1.625rem;
+    --h1: clamp(2.25rem, 1.5rem + 2.4vw, 3.25rem);
 
-    --round: 0.375rem;
-    --bar: 3.5rem; /* height of the top bar */
-    --float: 0 1px 2px oklch(0.2 0.02 160 / 0.12), 0 8px 28px oklch(0.2 0.02 160 / 0.18);
+    --round: 0.75rem; /* a field */
+    --card: 1.5rem; /* a photo, a container */
+    --full: 10rem; /* a button */
+    --wide: 84rem; /* the page */
+    --side: 2rem; /* its margins */
+    --bar: 4.5rem; /* height of the top bar */
+    --float: 0 1px 2px rgb(0 0 0 / 0.08), 0 12px 32px rgb(0 0 0 / 0.14);
     --quick: 160ms cubic-bezier(0.22, 1, 0.36, 1);
 
-    font: 100%/1.5 system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto,
-      "Noto Sans", Ubuntu, Cantarell, sans-serif;
+    font: 100%/1.5 "Hanken Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     -webkit-text-size-adjust: 100%;
-    accent-color: var(--act);
+    accent-color: var(--ink);
     overflow-y: scroll; /* or a page jumps sideways when its content comes in */
-    scroll-padding-top: calc(var(--bar) + var(--s4));
+    scroll-padding-block: calc(var(--bar) + var(--s4)) var(--s4);
   }
 
   body {
     min-height: 100dvh;
     background: var(--paper);
     color: var(--ink);
+    letter-spacing: -0.006em;
     font-variant-numeric: lining-nums;
     overflow-wrap: break-word;
   }
@@ -80,50 +90,57 @@
   h2,
   h3 {
     font-weight: 650;
-    line-height: 1.25;
-    letter-spacing: -0.012em;
     text-wrap: balance;
   }
   h1 {
     font-size: var(--h1);
+    line-height: 1.06;
+    letter-spacing: -0.038em;
   }
   h2 {
     font-size: var(--h2);
+    line-height: 1.18;
+    letter-spacing: -0.028em;
   }
   h3 {
     font-size: var(--h3);
+    line-height: 1.3;
+    letter-spacing: -0.016em;
   }
   p {
     text-wrap: pretty;
   }
   a {
     color: inherit;
-    text-decoration-color: color-mix(in oklch, currentColor 40%, transparent);
-    text-underline-offset: 0.2em;
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.22em;
   }
   a:hover {
     text-decoration-color: currentColor;
   }
   mark {
-    background: var(--blaze-tint);
+    background: var(--strong);
     color: inherit;
-    padding: 0.05em 0.2em;
-    border-radius: 0.15em;
+    padding: 0.05em 0.25em;
+    border-radius: 0.25em;
   }
   code {
     font-family: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
-    font-size: 0.925em;
-    background: var(--sunken);
-    padding: 0.1em 0.35em;
-    border-radius: 0.25em;
+    font-size: 0.9em;
+    letter-spacing: 0;
+    background: var(--strong);
+    padding: 0.15em 0.4em;
+    border-radius: 0.35em;
   }
   :focus-visible {
-    outline: 3px solid var(--focus);
+    outline: 2px solid var(--ink);
     outline-offset: 2px;
-    border-radius: var(--round);
+    border-radius: 0.375rem;
   }
   ::selection {
-    background: var(--blaze-tint);
+    background: var(--ink);
+    color: var(--paper);
   }
 }
 
@@ -182,35 +199,37 @@
     z-index: 10;
     height: var(--bar);
     display: flex;
-    align-items: stretch;
+    align-items: center;
     gap: var(--s5);
-    padding-inline: max(var(--s4), calc((100% - 72rem) / 2 + var(--s4))); /* as .page */
-    background: var(--surface);
-    border-bottom: 1px solid var(--line);
+    padding-inline: max(var(--side), calc((100% - var(--wide)) / 2 + var(--side))); /* as .page */
+    background: var(--paper);
 
     & .home {
       display: flex;
       align-items: center;
-      gap: var(--s2);
+      gap: 0.625rem;
       font-weight: 700;
-      font-size: var(--h3);
-      letter-spacing: -0.02em;
+      font-size: 1.25rem;
+      letter-spacing: -0.04em;
       text-decoration: none;
     }
     & nav {
       display: flex;
+      gap: 0.125rem;
       flex: 1 0 auto; /* the five pages are always there: the words on the right give way */
     }
     & nav a {
       display: flex;
       align-items: center;
-      padding-inline: var(--s3);
+      min-height: 2.5rem;
+      padding-inline: 0.875rem;
+      border: 1px solid transparent; /* seen when the colours are those of the user */
+      border-radius: var(--full);
       white-space: nowrap;
       text-decoration: none;
+      font-weight: 550;
       color: var(--soft);
-      border-block: 3px solid transparent;
-      outline-offset: -4px;
-      transition: color var(--quick);
+      transition: color var(--quick), background-color var(--quick);
     }
     & nav a:hover {
       color: var(--ink);
@@ -218,23 +237,22 @@
     & nav a[aria-current] {
       color: var(--ink);
       font-weight: 600;
-      border-bottom-color: var(--blaze); /* a stroke of paint, as on a tree */
+      background: var(--sunken);
     }
     & .state {
-      align-self: center;
       display: flex;
       align-items: center;
       gap: var(--s2);
       min-width: 0;
+      min-height: 2.5rem;
+      padding-inline: 0.875rem;
+      margin-right: -0.875rem; /* its words are on the edge of the page */
+      border-radius: var(--full);
       font-size: var(--small);
+      font-weight: 550;
+      line-height: 1.2; /* on two lines rather than cut */
       text-decoration: none;
-      white-space: nowrap;
-      padding: var(--s1) var(--s2);
-      border-radius: var(--round);
-    }
-    & .state > span {
-      overflow: hidden;
-      text-overflow: ellipsis;
+      transition: background-color var(--quick);
     }
     & .state:hover {
       background: var(--sunken);
@@ -242,44 +260,55 @@
     & .state::before {
       content: "";
       flex: none;
-      width: 0.625rem;
-      height: 0.625rem;
+      width: 0.5rem;
+      height: 0.5rem;
       border-radius: 50%;
       background: var(--edge);
     }
     & .state[data-state="running"]::before {
-      background: var(--act);
+      background: var(--ink);
+    }
+    & .state[data-state="partly"]::before {
+      background: none;
+      box-shadow: inset 0 0 0 2px var(--ink);
     }
     & .state[data-state="paused"]::before {
+      width: 0.625rem;
+      height: 0.625rem;
       border-radius: 1px;
       background: linear-gradient(90deg, var(--soft) 35%, transparent 35% 65%, var(--soft) 65%);
     }
-    & .state[data-state="stopped"],
-    & .state[data-state="trouble"] {
+    & .state:is([data-state="stopped"], [data-state="trouble"]) {
       color: var(--alert);
       font-weight: 600;
-    }
-    & .state[data-state="stopped"]::before,
-    & .state[data-state="trouble"]::before {
-      border-radius: 1px;
-      background: var(--alert);
+
+      &::before {
+        border-radius: 1px;
+        background: var(--alert);
+      }
     }
   }
   .demo {
-    padding: var(--s1) var(--s4);
-    background: var(--blaze-tint);
+    max-width: calc(var(--wide) - 2 * var(--side));
+    width: fit-content;
+    margin: var(--s2) var(--side) 0;
+    margin-inline: max(var(--side), calc((100% - var(--wide)) / 2 + var(--side)));
+    padding: 0.375rem var(--s4);
+    border-radius: var(--card);
+    background: var(--sunken);
+    color: var(--soft);
     font-size: var(--small);
-    text-align: center;
   }
   .skip {
     position: fixed;
-    top: var(--s2);
-    left: var(--s2);
+    top: var(--s3);
+    left: var(--s3);
     z-index: 20;
-    padding: var(--s2) var(--s4);
-    background: var(--act);
-    color: var(--on-act);
-    border-radius: var(--round);
+    padding: var(--s3) var(--s5);
+    background: var(--ink);
+    color: var(--paper);
+    border-radius: var(--full);
+    font-weight: 600;
   }
   .skip:not(:focus) {
     clip-path: inset(50%);
@@ -299,9 +328,9 @@
   /* --- Layout and text ------------------------------------------------------------ */
 
   .page {
-    max-width: 72rem;
+    max-width: var(--wide);
     margin-inline: auto;
-    padding: var(--s6) var(--s4) var(--s8);
+    padding: var(--s6) var(--side) var(--s8);
     outline: none;
   }
   .title {
@@ -309,8 +338,8 @@
     flex-wrap: wrap;
     align-items: end;
     justify-content: space-between;
-    gap: var(--s3) var(--s5);
-    margin-bottom: var(--s5);
+    gap: var(--s4) var(--s5);
+    margin-bottom: var(--s6);
   }
   .stack {
     display: grid;
@@ -323,14 +352,14 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--gap, var(--s3));
+    gap: var(--gap, var(--s2));
   }
   .spread {
     justify-content: space-between;
   }
   .text,
   .prose {
-    max-width: 68ch;
+    max-width: 65ch;
   }
   .prose {
     white-space: pre-line;
@@ -341,6 +370,7 @@
     gap: var(--s2);
     width: fit-content;
     padding-block: var(--s1);
+    font-weight: 550;
     cursor: pointer;
 
     &::-webkit-details-marker {
@@ -377,7 +407,7 @@
     flex: none;
     fill: none;
     stroke: currentColor;
-    stroke-width: 1.9;
+    stroke-width: 2;
     stroke-linecap: round;
     stroke-linejoin: round;
   }
@@ -392,67 +422,48 @@
 
   /* --- Actions -------------------------------------------------------------------- */
 
+  /* On a grey container, a button is white: `--fill`, which the container gives. */
   .button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: var(--s2);
-    min-height: 2.5rem;
-    padding: var(--s1) var(--s4);
-    border: 1px solid var(--edge);
-    border-radius: var(--round);
-    background: var(--surface);
+    min-height: 2.75rem;
+    padding: 0.375rem 1.125rem;
+    border: 1px solid transparent; /* seen when the colours are those of the user */
+    border-radius: var(--full);
+    background: var(--fill, var(--sunken));
     color: var(--ink);
-    font-weight: 550;
+    font-weight: 600;
     line-height: 1.2;
     text-align: center;
     text-decoration: none;
     cursor: pointer;
-    transition: background-color var(--quick), border-color var(--quick);
+    transition: background-color var(--quick), scale var(--quick);
   }
   .button:hover {
-    background: var(--sunken);
-    border-color: var(--soft);
+    background: var(--strong);
   }
   .button:active {
-    background: var(--line);
+    scale: 0.98;
   }
-  .button.main {
-    background: var(--act);
-    border-color: var(--act);
-    color: var(--on-act);
+  .button:is(.main, .keep) {
+    background: var(--ink);
+    color: var(--paper);
   }
-  .button.main:hover {
-    background: var(--act-strong);
-    border-color: var(--act-strong);
-  }
-  .button.keep {
-    background: var(--act-tint);
-    border-color: var(--act);
-    color: var(--act);
-  }
-  .button.keep:hover {
-    background: var(--act);
-    color: var(--on-act);
-  }
-  .button.quiet {
-    border-color: transparent;
-    background: transparent;
-  }
-  .button.quiet:hover {
-    background: var(--sunken);
+  .button:is(.main, .keep):hover {
+    background: color-mix(in srgb, var(--ink) 82%, var(--paper));
   }
   .button.danger {
     color: var(--alert);
-    border-color: color-mix(in oklch, var(--alert) 55%, transparent);
   }
   .button.danger:hover {
     background: var(--alert-tint);
-    border-color: var(--alert);
   }
   .button.small {
-    min-height: 2rem;
-    padding-inline: var(--s3);
+    min-height: 2.25rem;
+    padding-inline: 0.875rem;
+    font-size: var(--small);
   }
   .button:disabled,
   .button[aria-disabled="true"] {
@@ -471,19 +482,16 @@
     border-radius: 50%;
     animation: turn 0.8s linear infinite;
   }
-  /* Colour alone does not tell what is chosen. Its neighbours stay where they are. */
   .button:is([aria-pressed="true"], [aria-current]) {
-    background: var(--act-tint);
-    border-color: var(--act);
-    border-width: 2px;
-    margin: -1px;
+    background: var(--ink);
+    color: var(--paper);
   }
 
   /* --- Forms ---------------------------------------------------------------------- */
 
   .field {
     display: grid;
-    gap: var(--s1);
+    gap: var(--s2);
     align-content: start;
   }
   .field > label,
@@ -504,23 +512,39 @@
   select,
   textarea {
     width: 100%;
-    min-height: 2.5rem;
-    padding: var(--s2) var(--s3);
+    min-height: 2.75rem;
+    padding: var(--s2) 0.875rem;
     border: 1px solid var(--edge);
     border-radius: var(--round);
-    background: var(--surface);
+    background-color: var(--paper);
   }
   input:not([type="checkbox"], [type="radio"], [type="file"]):hover,
   select:hover,
   textarea:hover {
-    border-color: var(--soft);
+    border-color: var(--ink);
+  }
+  :is(input, select, textarea):focus-visible {
+    border-radius: var(--round);
+    outline-offset: 0;
+  }
+  select {
+    appearance: none;
+    padding-right: 2.5rem;
+    /* Two strokes, which make a « v ». */
+    background-image:
+      linear-gradient(45deg, transparent 42%, currentColor 42% 58%, transparent 58%),
+      linear-gradient(-45deg, transparent 42%, currentColor 42% 58%, transparent 58%);
+    background-size: 0.375rem 0.375rem;
+    background-position: right 1.3rem center, right 1rem center;
+    background-repeat: no-repeat;
+    cursor: pointer;
   }
   ::placeholder {
     color: var(--soft);
-    opacity: 0.85;
+    opacity: 1;
   }
   textarea {
-    min-height: 6rem;
+    min-height: 7rem;
     line-height: 1.5;
     resize: vertical;
     field-sizing: content;
@@ -528,16 +552,51 @@
   [aria-invalid="true"] {
     border-color: var(--alert) !important;
   }
-  input[type="checkbox"],
-  input[type="radio"] {
-    width: 1.125rem;
-    height: 1.125rem;
+
+  /* A box to tick, or one choice among a few. The mark is cut in what fills it. */
+  input:is([type="checkbox"], [type="radio"]):not(.switch) {
+    appearance: none;
+    display: grid;
+    place-items: center;
     flex: none;
-    margin-top: 0.2rem;
+    width: 1.25rem;
+    height: 1.25rem;
+    margin-top: 0.125rem;
+    border: 1.5px solid var(--edge);
+    border-radius: 0.375rem;
+    background: var(--paper);
+    cursor: pointer;
+
+    &::before {
+      content: "";
+      width: 0.75rem;
+      height: 0.75rem;
+      background: currentColor;
+      clip-path: polygon(12% 48%, 0 62%, 40% 98%, 100% 22%, 87% 10%, 39% 72%);
+      scale: 0;
+    }
+    &:checked {
+      border-color: var(--ink);
+      background: var(--ink);
+      color: var(--paper);
+    }
+    &:checked::before {
+      scale: 1;
+    }
+  }
+  input[type="radio"]:not(.switch) {
+    border-radius: 50%;
+
+    &::before {
+      width: 0.5rem;
+      height: 0.5rem;
+      border-radius: 50%;
+      clip-path: none;
+    }
   }
   .check {
     display: flex;
-    gap: var(--s2);
+    gap: 0.625rem;
     cursor: pointer;
   }
   .unit {
@@ -554,9 +613,9 @@
   /* An on and off switch: <input type="checkbox" role="switch" class="switch"> */
   input.switch {
     appearance: none;
-    width: 2.75rem;
-    height: 1.5rem;
-    margin: 0;
+    flex: none;
+    width: 3rem;
+    height: 1.75rem;
     border-radius: 1rem;
     background: var(--edge);
     cursor: pointer;
@@ -569,11 +628,11 @@
     inset: 3px auto 3px 3px;
     aspect-ratio: 1;
     border-radius: 50%;
-    background: var(--surface);
+    background: var(--paper);
     transition: translate var(--quick);
   }
   input.switch:checked {
-    background: var(--act);
+    background: var(--ink);
   }
   input.switch:checked::before {
     translate: 1.25rem;
@@ -583,17 +642,17 @@
   .levels {
     display: inline-flex;
     flex-wrap: wrap;
-    padding: 3px;
-    gap: 2px;
+    padding: 0.25rem;
     background: var(--sunken);
-    border: 1px solid var(--line);
-    border-radius: calc(var(--round) + 3px);
+    border-radius: 1.25rem;
 
     & label {
       position: relative;
-      padding: var(--s1) var(--s3);
-      border-radius: var(--round);
+      padding: 0.3125rem 0.75rem;
+      border: 1px solid transparent;
+      border-radius: var(--full);
       font-size: var(--small);
+      font-weight: 550;
       color: var(--soft);
       cursor: pointer;
       white-space: nowrap;
@@ -601,32 +660,28 @@
     & label:hover {
       color: var(--ink);
     }
-    & input {
+    & label input[type="radio"] {
+      appearance: none;
       position: absolute;
       inset: 0;
       width: 100%;
       height: 100%;
       margin: 0;
       opacity: 0;
-      cursor: pointer;
     }
     & label:has(:checked) {
-      background: var(--surface);
+      border-color: var(--edge); /* white on grey would hardly show */
+      background: var(--raised);
       color: var(--ink);
       font-weight: 600;
-      box-shadow: 0 0 0 1px var(--edge);
-    }
-    & label[data-level="wished"]:has(:checked) {
-      background: var(--act-tint);
-      box-shadow: 0 0 0 1px var(--act);
     }
     & label[data-level="required"]:has(:checked) {
-      background: var(--act);
-      color: var(--on-act);
-      box-shadow: none;
+      border-color: var(--ink);
+      background: var(--ink);
+      color: var(--paper);
     }
     & label:has(:focus-visible) {
-      outline: 3px solid var(--focus);
+      outline: 2px solid var(--ink);
       outline-offset: 2px;
     }
   }
@@ -641,26 +696,27 @@
       display: flex;
       align-items: center;
       gap: var(--s2);
-      min-height: 2.25rem;
-      padding: var(--s1) var(--s3);
-      border: 1px solid var(--edge);
-      border-radius: var(--round);
-      background: var(--surface);
+      min-height: 2.5rem;
+      padding: 0.25rem 1rem 0.25rem 0.75rem;
+      border: 1px solid transparent;
+      border-radius: var(--full);
+      background: var(--sunken);
+      font-weight: 550;
       cursor: pointer;
+      transition: background-color var(--quick);
     }
     & label:hover {
-      background: var(--sunken);
+      background: var(--strong);
     }
-    & input {
+    & input:not(.switch) {
       margin: 0;
     }
     & label:has(:checked) {
-      border-color: var(--act);
-      background: var(--act-tint);
-      font-weight: 550;
+      background: var(--ink); /* its box melts into it: the mark alone is left */
+      color: var(--paper);
     }
     & label:has(:focus-visible) {
-      outline: 3px solid var(--focus);
+      outline: 2px solid var(--ink);
       outline-offset: 2px;
     }
     & input:focus-visible {
@@ -677,23 +733,30 @@
     & li {
       display: flex;
       align-items: center;
-      gap: var(--s1);
-      padding-left: var(--s3);
-      border-radius: var(--round);
-      background: var(--act-tint);
+      min-height: 2.5rem;
+      padding-left: 1rem;
+      border: 1px solid transparent;
+      border-radius: var(--full);
+      background: var(--ink);
+      color: var(--paper);
+      font-weight: 550;
     }
     & button {
       display: grid;
       place-items: center;
-      width: 2rem;
-      height: 2rem;
+      width: 2.5rem;
+      height: 2.375rem;
       border: 0;
+      border-radius: var(--full);
       background: none;
-      color: var(--soft);
       cursor: pointer;
     }
     & button:hover {
-      color: var(--alert);
+      background: color-mix(in srgb, var(--paper) 22%, transparent);
+    }
+    & button:focus-visible {
+      outline-color: var(--paper);
+      outline-offset: -4px;
     }
   }
 
@@ -704,27 +767,28 @@
     & [role="listbox"] {
       position: absolute;
       z-index: 5;
-      inset: calc(100% + 4px) 0 auto;
+      inset: calc(100% + 0.375rem) 0 auto;
       max-height: 20rem;
       overflow-y: auto;
-      padding: var(--s1);
-      background: var(--surface);
+      padding: 0.375rem;
+      background: light-dark(#fff, #262626);
       border: 1px solid var(--line);
-      border-radius: var(--round);
+      border-radius: 1.125rem;
       box-shadow: var(--float);
     }
     & [role="option"] {
-      padding: var(--s2) var(--s3);
-      border-radius: calc(var(--round) - 2px);
+      padding: 0.5rem 0.75rem;
+      border-radius: 0.75rem;
       cursor: pointer;
     }
     & [role="option"]:hover {
       background: var(--sunken);
     }
     & [role="option"][aria-selected="true"] {
-      background: var(--act-tint);
-      outline: 2px solid var(--act);
+      outline: 2px solid var(--ink); /* the one that Enter picks */
       outline-offset: -2px;
+      background: var(--strong);
+      font-weight: 550;
     }
     & [role="option"][aria-disabled] {
       background: none;
@@ -737,18 +801,18 @@
   .tabs {
     display: flex;
     flex-wrap: wrap; /* every count in sight, even in a narrow window */
-    gap: 0 var(--s6);
-    border-bottom: 1px solid var(--line);
+    gap: 0 var(--s5);
 
     & a {
       display: flex;
       align-items: center;
       gap: var(--s2);
-      padding-block: var(--s3);
-      margin-bottom: -1px;
-      border-bottom: 3px solid transparent;
+      padding-block: 0.625rem;
+      border-bottom: 2px solid transparent;
       color: var(--soft);
+      font-weight: 550;
       text-decoration: none;
+      transition: color var(--quick);
     }
     & a:hover {
       color: var(--ink);
@@ -756,12 +820,12 @@
     & a[aria-current] {
       color: var(--ink);
       font-weight: 600;
-      border-bottom-color: var(--blaze);
+      border-bottom-color: var(--ink);
     }
   }
   .count {
     min-width: 1.5rem;
-    padding: 0 0.4rem;
+    padding: 0 0.4375rem;
     border-radius: 0.75rem;
     background: var(--sunken);
     color: var(--soft);
@@ -772,28 +836,24 @@
     font-variant-numeric: tabular-nums;
   }
   .count.new {
-    background: var(--blaze);
-    color: var(--on-blaze);
+    background: var(--ink);
+    color: var(--paper);
   }
   .tag {
     display: inline-flex;
     align-items: center;
     gap: var(--s1);
-    padding: 0.1rem 0.45rem;
-    border-radius: 0.25rem;
-    background: var(--sunken);
+    padding: 0.1875rem 0.625rem;
+    border-radius: 0.8125rem;
+    background: var(--strong);
     color: var(--ink);
     font-size: var(--tiny);
-    font-weight: 550;
+    font-weight: 600;
     white-space: nowrap;
   }
   .tag.new {
-    background: var(--blaze);
-    color: var(--on-blaze);
-  }
-  .tag.alert {
-    background: var(--alert-tint);
-    color: var(--alert);
+    background: var(--ink);
+    color: var(--paper);
   }
 
   /* The official colours of the French energy label. */
@@ -802,11 +862,12 @@
     place-items: center;
     width: 1.375rem;
     height: 1.375rem;
-    border-radius: 0.2rem;
+    border-radius: 0.375rem;
     font-size: var(--tiny);
     font-weight: 700;
-    color: oklch(0.2 0.02 100);
-    background: var(--sunken);
+    letter-spacing: 0;
+    color: #141414;
+    background: var(--strong);
   }
   .dpe[data-class="A"] {
     background: #00a06d;
@@ -828,7 +889,7 @@
   }
   .dpe[data-class="G"] {
     background: #d7221f;
-    color: #fff8f6;
+    color: #fff;
   }
 
   /* A check, it suits; a cross, it does not; a question, go and see. */
@@ -838,28 +899,28 @@
     width: 1.25rem;
     height: 1.25rem;
     flex: none;
-    border-radius: 0.25rem;
-    background: var(--act-tint);
-    color: var(--act);
+    border-radius: 50%;
 
     & .icon {
-      width: 0.875rem;
-      height: 0.875rem;
-      stroke-width: 3.4;
+      width: 1.0625rem;
+      height: 1.0625rem;
+      stroke-width: 2.6;
     }
   }
-  .sign:is([data-finding="not_met"], [data-finding="trouble"]) {
-    background: var(--alert-tint);
-    color: var(--alert);
-  }
-  .sign:is([data-finding="pause"], [data-finding="off"]) {
-    background: var(--sunken);
+  .sign:is([data-finding="pause"], [data-finding="off"], [data-finding="unknown"]) {
     color: var(--soft);
   }
   .sign[data-finding="unknown"] {
-    background: none;
-    color: var(--soft);
     box-shadow: inset 0 0 0 1.5px var(--edge);
+
+    & .icon {
+      width: 0.8125rem;
+      height: 0.8125rem;
+      stroke-width: 3;
+    }
+  }
+  .sign[data-finding="trouble"] {
+    color: var(--alert);
   }
   .reasons {
     display: grid;
@@ -877,135 +938,176 @@
 
   /* --- A property ----------------------------------------------------------------- */
 
+  /* The photo above, what it says below, and the actions at the bottom: two properties side by
+     side have theirs at the same height. */
   .estate {
-    display: grid;
-    grid-template: "photo facts actions" auto / 16.5rem minmax(0, 1fr) 9.5rem;
-    gap: var(--s3) var(--s5);
-    padding-block: var(--s5);
-    border-bottom: 1px solid var(--line);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s4);
+    border-radius: var(--card);
 
-    & > .photo {
-      grid-area: photo;
-    }
+    /* What it is, then why Scout shows it: two groups. */
     & > .facts {
-      grid-area: facts;
       display: grid;
-      gap: var(--s2);
+      gap: var(--s1);
       align-content: start;
+
+      & > :is(.reasons, .marks, .note) {
+        margin-top: var(--s2);
+      }
+      & > .small {
+        margin-top: var(--s1);
+      }
     }
     & > .actions {
-      grid-area: actions;
-      display: grid;
+      display: flex;
       gap: var(--s2);
-      align-content: start;
+      margin-top: auto;
+
+      & > .button {
+        flex: 1 1 0;
+      }
     }
-    & h2,
-    & h3 {
-      font-size: var(--h3);
+    & h2 {
+      font-size: 1rem;
       font-weight: 550;
-      letter-spacing: 0;
+      line-height: 1.35;
+      letter-spacing: -0.01em;
+      text-wrap: pretty;
     }
-    & h2 a:not(:hover),
-    & h3 a:not(:hover) {
+    & h2 a:not(:hover) {
       text-decoration: none;
     }
+    & .reasons {
+      font-size: var(--small);
+    }
   }
-  .estate[data-back] {
-    outline: 3px solid var(--blaze); /* the user comes back from its page */
-  }
-  .estate[data-gone] > .photo {
+  .estate[data-gone] .photo {
     filter: grayscale(1);
 
     & > :is(img, .drawing) {
-      opacity: 0.6; /* not the number of photos, which has to be read */
+      opacity: 0.55; /* not the number of photos, which has to be read */
+    }
+    &:has(> img) > .drawing {
+      visibility: hidden; /* it would show through */
     }
   }
   .estate .facts a {
     padding-block: 0.1875rem; /* 24 px to aim at, and the lines stay where they are */
   }
 
-  /* A list of them. The line between two rows stops with the text, an outline goes further. */
-  .rows > li {
-    border-bottom: 1px solid var(--line);
-    scroll-margin-bottom: var(--s2);
+  .rows {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--s7) var(--s5);
+
+    & > li {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      scroll-margin-block: var(--s3);
+    }
   }
-  .rows .estate {
-    margin-inline: calc(-1 * var(--s4));
-    padding-inline: var(--s4);
-    border-bottom: 0;
-    outline-offset: -3px;
-  }
-  .rows .estate:not(.band):focus {
-    outline: 3px solid var(--focus); /* even after a click: the keys act on this one */
+  /* Even after a click: the keys act on this one. Or the user comes back from its page. */
+  .rows .estate:is(:focus, [data-back]) {
+    outline: 2px solid var(--ink);
+    outline-offset: 0.5rem;
   }
   /* After its last row: the rest of the list, or what to do next. */
   .foot {
     display: grid;
     justify-items: center;
-    gap: var(--s4);
-    padding-block: var(--s5);
+    gap: var(--s5);
+    padding-block: var(--s7);
 
     & .button span {
       color: var(--soft);
-      font-weight: 400;
+      font-weight: 550;
     }
-    & :is(.empty, p) {
-      justify-self: start;
-    }
-    & .empty {
-      padding-block: var(--s4);
+    &:has(> .empty:first-child) {
+      padding-top: 0; /* it has its own room */
     }
   }
   .back {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s2);
-    margin-bottom: var(--s4);
+    margin-bottom: var(--s5);
   }
   .price {
+    order: -1; /* seen first, but read after the title of its property */
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0 var(--s3);
+    align-items: center;
+    gap: var(--s1) var(--s2);
     font-size: 1.5rem;
-    font-weight: 700;
-    letter-spacing: -0.015em;
+    font-weight: 650;
+    letter-spacing: -0.03em;
     line-height: 1.2;
     font-variant-numeric: lining-nums tabular-nums;
 
     & small {
+      margin-left: auto;
       font-size: var(--small);
       font-weight: 400;
       letter-spacing: 0;
       color: var(--soft);
     }
-    & .drop,
-    & .rise {
+    & :is(.drop, .rise) {
       display: inline-flex;
       align-items: center;
-      gap: 0.15rem;
-      font-size: var(--small);
-      font-weight: 650;
+      gap: 0.125rem;
+      padding: 0.125rem 0.625rem 0.125rem 0.4375rem;
+      border-radius: var(--full);
+      background: var(--sunken);
+      font-size: var(--tiny);
+      font-weight: 600;
       letter-spacing: 0;
     }
-    & .drop {
-      color: var(--act);
-    }
     & .rise {
-      color: var(--alert);
+      color: var(--soft);
     }
   }
   .figures {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--s1) var(--s4);
+    gap: var(--s1) var(--s3);
+    color: var(--soft);
     font-variant-numeric: lining-nums tabular-nums;
 
     & li {
       display: flex;
       align-items: center;
-      gap: var(--s1);
+      gap: 0.375rem;
+    }
+    /* The energy label is at the other end of its line. */
+    & .town {
+      flex: 1 1 100%;
+      color: var(--ink);
+    }
+    & .town:has(+ .energy) {
+      flex-basis: calc(100% - 6rem);
+    }
+  }
+
+  /* How far the user is with it: the word is in the field. */
+  .step {
+    position: relative;
+
+    & > span {
+      position: absolute;
+      inset: 0 auto 0 1.125rem;
+      display: grid;
+      align-items: center;
+      color: var(--soft);
+      font-size: var(--small);
+      pointer-events: none;
+    }
+    & select {
+      padding-left: 4rem;
+      border-radius: var(--full);
+      font-weight: 600;
+    }
+    & select:focus-visible {
+      border-radius: var(--full);
     }
   }
   .photo {
@@ -1013,9 +1115,11 @@
     display: grid;
     place-items: center;
     align-self: start;
-    aspect-ratio: 3 / 2;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr); /* an upright photo stays in its frame */
+    width: 100%;
+    aspect-ratio: 4 / 3;
     overflow: hidden;
-    border-radius: calc(var(--round) + 2px);
+    border-radius: var(--card);
     background: var(--sunken);
     color: var(--edge);
 
@@ -1027,20 +1131,21 @@
     }
     & .drawing {
       grid-area: 1 / 1;
-      width: 46%;
+      width: 34%;
     }
     & .number {
       position: absolute;
-      right: var(--s2);
-      bottom: var(--s2);
+      right: var(--s3);
+      bottom: var(--s3);
       display: flex;
       align-items: center;
-      gap: var(--s1);
-      padding: 0.05rem 0.4rem;
-      border-radius: 0.25rem;
-      background: oklch(0.2 0.02 160 / 0.78);
-      color: oklch(0.98 0.005 145);
+      gap: 0.3125rem;
+      padding: 0.1875rem 0.625rem;
+      border-radius: var(--full);
+      background: var(--veil);
+      color: #fff;
       font-size: var(--tiny);
+      font-weight: 600;
       font-variant-numeric: tabular-nums;
     }
   }
@@ -1048,21 +1153,28 @@
   /* --- State and floating parts ----------------------------------------------------- */
 
   .notice {
+    --fill: var(--raised);
     display: flex;
     flex-wrap: wrap;
     gap: var(--s3);
     align-items: start;
-    padding: var(--s3) var(--s4);
-    border-radius: var(--round);
-    background: var(--act-tint);
+    padding: var(--s4) var(--s5);
+    border-radius: var(--card);
+    background: var(--sunken);
 
     & > .icon {
-      margin-top: 0.15rem;
+      margin-top: 0.125rem;
     }
     & > :nth-child(2) {
       flex: 1 1 14rem; /* narrower, and the button goes below */
       min-width: 0;
     }
+  }
+  .notice h2 {
+    margin-bottom: var(--s2);
+    font-size: var(--h3);
+    line-height: 1.3;
+    letter-spacing: -0.016em;
   }
   .notice.alert {
     background: var(--alert-tint);
@@ -1070,25 +1182,40 @@
   .notice.alert > .icon {
     color: var(--alert);
   }
-  .notice.new {
-    background: var(--blaze-tint);
-  }
   .empty {
     display: grid;
-    justify-items: start;
-    gap: var(--s3);
-    max-width: 34rem;
+    justify-items: center;
+    gap: var(--s4);
+    max-width: 44rem;
+    margin-inline: auto;
     padding-block: var(--s7);
+    text-align: center;
 
     & .drawing {
-      width: 7rem;
-      color: var(--edge);
+      width: 5.5rem;
+    }
+    & h2 {
+      font-size: clamp(1.75rem, 1.25rem + 1.6vw, 2.5rem);
+      line-height: 1.1;
+      letter-spacing: -0.035em;
+    }
+    & p {
+      max-width: 36rem;
+      font-size: var(--h3);
+      text-wrap: balance;
+    }
+    & .row {
+      justify-content: center;
+      margin-top: var(--s3);
     }
   }
   .skeleton {
     border-radius: var(--round);
     background: var(--sunken);
     animation: breathe 1.6s ease-in-out infinite;
+  }
+  .photo.skeleton {
+    border-radius: var(--card);
   }
   .waiting {
     animation: show 200ms 300ms backwards; /* only when the answer takes its time */
@@ -1097,10 +1224,9 @@
     --value: 0%;
     --stop: 80%;
     position: relative;
-    height: 0.75rem;
-    border-radius: 0.375rem;
-    background: var(--sunken);
-    box-shadow: inset 0 0 0 1px var(--line);
+    height: 0.625rem;
+    border-radius: 0.3125rem;
+    background: var(--strong);
 
     &::before {
       content: "";
@@ -1108,12 +1234,12 @@
       inset: 0 auto 0 0;
       width: min(var(--value), 100%);
       border-radius: inherit;
-      background: var(--act);
+      background: var(--ink);
     }
     &::after {
       content: "";
       position: absolute;
-      inset: -0.25rem auto -0.25rem var(--stop);
+      inset: -0.3125rem auto -0.3125rem var(--stop);
       width: 2px;
       background: var(--ink);
     }
@@ -1128,14 +1254,14 @@
 
     & th,
     & td {
-      padding: var(--s2) var(--s4) var(--s2) 0;
+      padding: var(--s3) var(--s4) var(--s3) 0;
       text-align: left;
       vertical-align: top;
       border-bottom: 1px solid var(--line);
     }
     & th {
       font-size: var(--small);
-      font-weight: 600;
+      font-weight: 550;
       color: var(--soft);
     }
     & .right {
@@ -1146,15 +1272,43 @@
     margin: auto;
     width: min(32rem, calc(100vw - 2 * var(--s4)));
     max-height: calc(100dvh - 2 * var(--s5));
-    padding: var(--s5);
-    border: 1px solid var(--line);
-    border-radius: calc(var(--round) * 2);
-    background: var(--surface);
+    padding: var(--s6);
+    border: 1px solid transparent;
+    border-radius: 2rem;
+    background: light-dark(#fff, #1e1e1e);
     color: var(--ink);
     box-shadow: var(--float);
+
+    --fill: light-dark(var(--sunken), var(--strong));
   }
   .dialog::backdrop {
-    background: oklch(0.2 0.02 160 / 0.45);
+    background: rgb(0 0 0 / 0.45);
+  }
+
+  /* The dark pill that floats at the bottom: what is new, what is to save, what was done. */
+  .pill {
+    display: flex;
+    align-items: center;
+    gap: var(--s4);
+    padding: 0.5rem 0.5rem 0.5rem 1.375rem;
+    border: 1px solid transparent;
+    border-radius: 1.875rem;
+    background: var(--night);
+    color: var(--on-night);
+    box-shadow: var(--float);
+    font-weight: 550;
+
+    & > .button {
+      flex: none;
+      background: var(--on-night);
+      color: var(--night);
+    }
+    & > .button:hover {
+      background: color-mix(in srgb, var(--on-night) 86%, var(--night));
+    }
+    & :focus-visible {
+      outline-color: var(--on-night);
+    }
   }
   .say {
     position: fixed;
@@ -1164,45 +1318,27 @@
     width: max-content;
     max-width: min(36rem, calc(100vw - 2 * var(--s4)));
 
-    & p {
-      display: flex;
-      align-items: center;
-      gap: var(--s4);
-      padding: var(--s3) var(--s4);
-      border-radius: var(--round);
-      background: var(--ink);
-      color: var(--paper);
-      box-shadow: var(--float);
+    & .pill {
       animation: rise 200ms cubic-bezier(0.22, 1, 0.36, 1);
     }
-    & p.alert {
-      background: var(--alert-tint);
-      color: var(--ink);
-      box-shadow: inset 0 0 0 1px var(--alert), var(--float);
-    }
-    & button {
-      flex: none;
-      min-height: 2rem;
-      padding-inline: var(--s2);
-      border: 0;
-      background: none;
-      color: inherit;
-      font-weight: 650;
-      text-decoration: underline;
-      text-underline-offset: 0.2em;
-      cursor: pointer;
+    & .pill:not(:has(.button)) {
+      padding: 0.875rem 1.5rem;
     }
   }
   kbd {
-    display: inline-block;
-    min-width: 1.5rem;
-    padding: 0 0.35rem;
+    display: inline-grid;
+    place-items: center;
+    min-width: 1.625rem;
+    min-height: 1.625rem;
+    padding: 0 0.4375rem;
     border: 1px solid var(--edge);
-    border-bottom-width: 2px;
-    border-radius: 0.25rem;
+    border-radius: 0.5rem;
+    background: var(--paper);
     font: inherit;
     font-size: var(--tiny);
-    text-align: center;
+    font-weight: 600;
+    line-height: 1;
+    vertical-align: middle;
   }
 
   @keyframes turn {
@@ -1229,82 +1365,101 @@
 
   /* --- Narrow windows ---------------------------------------------------------------- */
 
-  @media (width < 60rem) {
+  @media (width < 64rem) {
     .top .state .end {
       position: absolute; /* until when it is paused: the next page says it too */
       width: 1px;
       overflow: hidden;
       clip-path: inset(50%);
     }
-    .estate {
-      grid-template: "photo facts" auto "photo actions" 1fr / 13rem minmax(0, 1fr);
-    }
-    .estate > .actions {
-      grid-auto-flow: column;
-      justify-content: start;
+    .rows {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
   @media (width < 44rem) {
     :root {
-      --bar: 6rem;
-      --h1: 1.5rem;
+      --bar: 6.5rem;
+      --side: 1rem;
+      --h2: 1.5rem;
     }
     .top {
       display: grid;
-      grid-template: "home state" 3rem "pages pages" 3rem / auto minmax(0, 1fr);
+      grid-template: "home state" 3.25rem "pages pages" 3.25rem / auto minmax(0, 1fr);
       gap: 0 var(--s4);
 
       & nav {
         grid-area: pages;
-        margin-inline: calc(-1 * var(--s3));
+        margin-inline: -0.75rem;
         overflow-x: auto; /* only with letters much wider than ours */
         scrollbar-width: none;
       }
       & .state {
         justify-self: end;
-        max-width: 100%;
+        max-width: calc(100% + 0.875rem);
       }
     }
     .page {
       padding-top: var(--s5);
     }
+    .rows {
+      gap: var(--s6) var(--s4);
+    }
+  }
+  @media (width < 36rem) {
+    .rows {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--s7);
+    }
+    /* On several lines, a row of tabs would look lost: they become buttons. */
     .tabs {
-      column-gap: var(--s5);
+      gap: var(--s2);
 
       & a {
-        padding-block: var(--s2);
+        min-height: 2.25rem;
+        padding: 0 0.875rem;
+        border: 1px solid transparent;
+        border-radius: var(--full);
+        background: var(--sunken);
+        font-size: var(--small);
+      }
+      & a[aria-current] {
+        border-color: transparent;
+        background: var(--ink);
+        color: var(--paper);
+      }
+      & .count:not(.new) {
+        min-width: 0;
+        padding: 0;
+        background: none;
+        color: inherit;
       }
     }
   }
-  @media (width < 28rem) {
+  @media (width < 32rem) {
     .top nav {
       justify-content: space-between; /* the five pages at once, even on a phone */
 
       & a {
-        padding-inline: var(--s1);
+        min-height: 2.25rem;
+        padding-inline: 0.625rem;
         font-size: var(--small);
       }
-      & a:first-child {
-        padding-left: var(--s3);
-      }
-      & a:last-child {
-        padding-right: var(--s3);
+    }
+  }
+  @media (width < 26rem) {
+    .top nav {
+      gap: 0;
+      margin-inline: -0.625rem;
+
+      & a {
+        padding-inline: 0.4375rem;
       }
     }
   }
-  @media (width < 22rem) {
+  @media (width < 24rem) {
     .top nav a {
-      padding-inline: 0.125rem;
+      padding-inline: 0.25rem;
       font-size: 0.75rem; /* a small phone, or a page enlarged four times */
-    }
-  }
-  @media (width < 36rem) {
-    .estate {
-      grid-template: "photo" "facts" "actions" / minmax(0, 1fr);
-    }
-    .estate > .actions {
-      grid-template-columns: 1fr 1fr;
-      justify-content: stretch;
     }
   }
 
@@ -1316,7 +1471,7 @@
     .top {
       position: static;
       height: auto;
-      min-height: 3.5rem;
+      min-height: 4rem;
     }
   }
 
@@ -1326,13 +1481,22 @@
     .tag,
     .count,
     .dpe,
+    .photo,
+    .notice,
+    .top nav a[aria-current],
     .levels label:has(:checked),
     .choices label:has(:checked) {
       border: 1px solid;
     }
-    .top nav a:not([aria-current]),
-    .tabs a:not([aria-current]) {
+    .button:is([aria-pressed="true"], [aria-current]) {
+      border-width: 3px;
+    }
+    :is(.top nav, .tabs) a:not([aria-current]),
+    .levels label:not(:has(:checked)) {
       border-color: Canvas;
+    }
+    input:is([type="checkbox"], [type="radio"]):not(.switch) {
+      appearance: auto;
     }
     input.switch,
     .gauge {

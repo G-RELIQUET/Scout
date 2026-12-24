@@ -114,4 +114,15 @@ def test_styles_stay_in_the_folder(file):
     assert "@import" not in text
     addresses = [found.strip("\"'") for found in re.findall(r"url\(([^)]*)\)", text)]
     assert [address for address in addresses if not address.startswith("/static/")] == []
+    assert all((STATIC / address.removeprefix("/static/")).is_file() for address in addresses)
     assert text.count("{") == text.count("}")
+
+
+def test_a_font_goes_with_its_licence():
+    """That is what its authors ask of whoever hands it on."""
+    fonts = sorted(STATIC.glob("*.woff2"))
+    assert fonts
+    for font in fonts:
+        assert font.read_bytes()[:4] == b"wOF2"
+        licence = font.with_suffix(".txt").read_text(encoding="utf-8")
+        assert licence.startswith("Copyright ") and "SIL OPEN FONT LICENSE Version 1.1" in licence

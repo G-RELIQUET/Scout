@@ -69,6 +69,7 @@ def inbox(
     return Inbox(
         estates=[
             _card(
+                tools,
                 _tidy(estate, tools.towns),
                 sites,
                 _verdict(search, estate.verdicts[search_id]),
@@ -108,8 +109,8 @@ def estate(tools: Using, estate_id: Id, search_id: Chosen = None) -> EstatePage:
     }
     first = verdicts.get(search_id) or next(iter(verdicts.values()), None)
     return EstatePage(
-        card=_card(found, sites, first, _drawer(found, searches)),
-        listings=[_listing(listing, sites) for listing in found.listings],
+        card=_card(tools, found, sites, first, _drawer(found, searches)),
+        listings=[_listing(tools, listing, sites) for listing in found.listings],
         missing=_missing(found),
         verdicts=list(verdicts.values()),
     )
@@ -129,7 +130,7 @@ def tracked(
     active = tools.store.searches.all(active_only=True)
     return Tracked(
         estates=[
-            _card(_tidy(estate, tools.towns), sites, None, _drawer(estate, active))
+            _card(tools, _tidy(estate, tools.towns), sites, None, _drawer(estate, active))
             for estate in board.decided(choice, limit=PAGE, offset=offset)
         ],
         counts=board.choices(),
@@ -171,6 +172,7 @@ def _drawer(estate: Estate, searches: Iterable[Search]) -> Place | None:
 
 
 def _card(
+    tools: Tools,
     estate: Estate,
     sites: Mapping[str, str],
     verdict: SearchVerdict | None,
@@ -197,7 +199,7 @@ def _card(
         rooms=known.rooms,
         bedrooms=known.bedrooms,
         energy_class=known.energy_class,
-        photo=next(iter(first.photos), None),
+        photo=next(map(tools.photo, first.photos), None),
         photo_count=len(first.photos) or None if known.photo_count is None else known.photo_count,
         links=[
             Link(source=sites[each.source], url=each.url, online=each.withdrawn_at is None)
@@ -218,7 +220,7 @@ def _price_per_m2(known: Facts) -> int | None:
     return round(known.price / area) if known.price and area else None
 
 
-def _listing(listing: Listing, sites: Mapping[str, str]) -> ListingSent:
+def _listing(tools: Tools, listing: Listing, sites: Mapping[str, str]) -> ListingSent:
     return ListingSent(
         id=listing.id,
         source=sites[listing.source],
@@ -231,7 +233,7 @@ def _listing(listing: Listing, sites: Mapping[str, str]) -> ListingSent:
         first_seen_at=listing.first_seen_at,
         last_seen_at=listing.last_seen_at,
         withdrawn_at=listing.withdrawn_at,
-        photos=list(listing.photos),
+        photos=list(map(tools.photo, listing.photos)),
         facts=wording.facts(listing),
         prices=[Price(price=point.price, seen_at=point.seen_at) for point in listing.prices],
     )

@@ -4,12 +4,12 @@
  * after the other. What is typed stays in this browser until the server has it: see `draft`. */
 
 import {
-  api, asked, attempt, button, clock, count, dated, drawing, euros, fill, h, icon, once, onOthers,
-  path, problem, start, tellOthers, write,
+  api, asked, attempt, button, clock, count, dated, drawing, euros, fill, h, icon, link, once,
+  onOthers, path, problem, start, tellOthers, write,
 } from "/static/base.js";
 import {
   cameFrom, draft, figures, mainReasons, named, origin, photo, price, queue, reasonList, REFUSALS,
-  sign, STEPS, whereItIs,
+  sign, stepField, whereItIs,
 } from "/static/estate.js";
 
 const VERDICTS = {
@@ -25,7 +25,7 @@ const list = cameFrom();
 function goBack(kind) {
   const href = list ?? (decision ? "/suivi" : "/");
   const words = href.startsWith("/suivi") ? "Retour au suivi" : "Retour aux nouveautés";
-  return h("a", { class: kind, href }, icon("left"), words);
+  return link(href, [icon("left"), words], kind);
 }
 
 // Back from another page, a browser may bring this one back as it was: too old.
@@ -54,13 +54,13 @@ async function render(main) {
   const measure = () => side.style.setProperty("--tall", `${side.offsetHeight}px`);
   new ResizeObserver(measure).observe(side); // see listing.css
   fill(main,
-    goBack("back"),
+    goBack("small back"),
     h("div", { class: "sheet" },
       album(photos, card),
       fill(side,
         h("div", { class: "stack" },
-          price(card),
           h("h1", {}, card.title),
+          price(card),
           figures(card),
           h("div", { class: "small soft" }, listings.map(moves), h("p", {}, origin(card))),
           first && inShort(first, page.verdicts.length > 1),
@@ -76,7 +76,7 @@ async function render(main) {
         listings.map((one) => facts(one, several)),
         card.opened && missing.length > 0 && toAsk(missing), // else Scout may still find it
         listings.map((one) => description(one, several)),
-        goBack("button"),
+        goBack(),
       ),
     ),
   );
@@ -91,7 +91,7 @@ const nowhere = () =>
     drawing("sign"),
     h("h1", {}, "Bien introuvable"),
     h("p", { class: "soft" }, "Scout ne l'a plus, ou l'adresse de cette page est incomplète."),
-    goBack("button main"),
+    goBack("main"),
   );
 
 // --- What helps to decide ---
@@ -109,10 +109,20 @@ function album(addresses, { kind, photo_count }) {
   const frame = (index) => (frames[index] ??= framed(addresses[index], kind, index + 1, total));
   const place = h("p", { class: "figure", role: "status" });
   const stage = h("div");
+  /** Almost of the shape of its frame, a photo fills it: else two thin bars would show. */
+  const fit = () => {
+    const [{ offsetWidth, offsetHeight }, image] = [stage, stage.querySelector("img")];
+    if (!image?.naturalWidth) return;
+    const shapes = [image.naturalWidth / image.naturalHeight, offsetWidth / offsetHeight];
+    image.classList.toggle("fills", Math.min(...shapes) / Math.max(...shapes) > 7 / 8);
+  };
+  stage.addEventListener("load", fit, true); // of the image: this event does not bubble
+  new ResizeObserver(fit).observe(stage);
   let at = 0;
   const turn = (by) => {
     at = (at + by + total) % total;
     fill(stage, frame(at));
+    fit();
     fill(place, `${at + 1} sur ${total}`);
     frame((at + 1) % total);
   };
@@ -130,7 +140,7 @@ function album(addresses, { kind, photo_count }) {
   const about = { class: "album", role: "group", "aria-label": "Photos", tabindex: -1 };
   return h("div", { ...about, onkeydown: press },
     stage,
-    h("div", { class: "row" },
+    h("div", { class: "turn" },
       arrow("left", -1, "Photo précédente"), place, arrow("right", 1, "Photo suivante")),
   );
 }
@@ -152,7 +162,7 @@ function moves({ prices, source }, _, { length }) {
 
 function inShort(verdict, several) {
   const [finding, words] = VERDICTS[verdict.outcome];
-  return h("div", { class: "verdict" },
+  return h("div", { class: "verdict", data: { outcome: verdict.outcome } },
     h("p", {}, sign(finding), words, several && ` pour « ${verdict.search} »`),
     reasonList(mainReasons(verdict)),
   );
@@ -220,28 +230,25 @@ const place = h("p", { class: "small soft", role: "status" });
 const ACTIONS = {
   open: () => [keep(), action(null, "not_met", "Écarter", { choice: "discarded" })],
   kept: () => [
-    h("p", { tabindex: -1 }, icon("met"), "Gardé"),
-    h("label", {}, "Étape",
-      h("select", { onchange: ({ target }) => decide(null, { choice: target.value }) },
-        Object.entries(STEPS).map(([value, words]) => h("option", { value }, words))),
-    ),
-    back(),
+    h("div", { class: "spread" }, h("p", { tabindex: -1 }, icon("met"), "Gardé"), back()),
+    stepField("Étape", decision.choice, ({ target }) => decide(null, { choice: target.value })),
   ],
   discarded: () => [
-    h("p", { tabindex: -1 }, icon("not_met"), "Écarté. Pourquoi ?"),
+    h("div", { class: "spread" },
+      h("p", { tabindex: -1 }, icon("not_met"), "Écarté. Pourquoi ?"), back()),
     h("div", { class: "why", role: "group", "aria-label": "Raison, si vous voulez" },
       Object.entries(REFUSALS).map(([reason, words]) =>
         button("small", words, once((event) => explain(event.currentTarget, reason)),
           { data: { reason } }),
       ),
     ),
-    h("div", { class: "row" }, keep(), back()),
+    keep(),
   ],
 };
 const action = (kind, name, words, wanted) =>
   button(kind, [icon(name), words], (event) => decide(event.currentTarget, wanted));
 const keep = () => action("keep", "met", "Garder", { choice: "to_contact" });
-const back = () => action("quiet", "undo", "Remettre à trier", null);
+const back = () => action("small", "undo", "Remettre à trier", null);
 const explain = (button, reason) =>
   decide(button, { choice: "discarded", reason: decision.reason === reason ? null : reason });
 
@@ -255,8 +262,8 @@ function showChoice() {
     fill(choice, ACTIONS[kind]());
     if (inside) (choice.querySelector("[tabindex]") ?? choice).focus();
   }
-  place.hidden = kind !== "open" || Boolean(drawer && !before);
-  if (before !== kind) fill(place, !place.hidden && whereItIs(drawer));
+  const known = drawer && !before; // the user comes from there
+  if (before !== kind) fill(place, kind === "open" && !known && whereItIs(drawer));
   const step = choice.querySelector("select");
   if (step) step.value = decision.choice;
   for (const one of choice.querySelectorAll("[data-reason]")) {

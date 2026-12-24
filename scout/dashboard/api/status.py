@@ -18,6 +18,7 @@ from scout.core.state import (
     Run,
     RunOutcome,
     SourceState,
+    SourceStatus,
 )
 from scout.dashboard.api.tools import Id, Tools, Unable, Using
 from scout.dashboard.schemas import (
@@ -63,12 +64,14 @@ def status(tools: Using) -> StatusSent:
     lacks = _lacks(since, sites)
     passes = [run for run in runs if since and run.started_at >= since]
     limits = settings_in_use(tools, last).claude
+    sentence = _sentence(loop, lacks)
+    problems = _problems(loop, sites, runs, tools.store.searches.changed_at())
     return StatusSent(
         version=__version__,
-        demo=tools.demo,
+        demo=tools.demo is not None,
         alive=loop.runs,
         status=loop.status,
-        sentence=_sentence(loop, lacks),
+        sentence=sentence,
         pause_reason=news.pause_reason if news else None,
         resume_at=news.resume_at if news else None,
         lacks=lacks,
@@ -81,9 +84,14 @@ def status(tools: Using) -> StatusSent:
         gauge=_gauge(last),
         five_hour_max_percent=limits.five_hour_max_percent,
         weekly_max_percent=limits.weekly_max_percent,
-        problems=_problems(loop, sites, runs, tools.store.searches.changed_at()),
+        problems=[problem for problem in problems if problem not in sentence],
         sites=[site.info.label for site in sites if site.enabled],
         unread=[site.info.label for site in sites if site.enabled and site.problem],
+        resting=[
+            site.info.label
+            for site in sites
+            if site.enabled and site.problem and site.status is SourceStatus.PAUSED
+        ],
         runs=[_run(run, loop) for run in runs],
     )
 

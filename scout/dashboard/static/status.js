@@ -13,6 +13,7 @@ import {
   fill,
   h,
   icon,
+  link,
   number,
   onStatus,
   refill,
@@ -85,6 +86,18 @@ const remedy = part(
         ", puis «\u00a0Terminal\u00a0» ou «\u00a0Windows PowerShell\u00a0»."),
     ),
   ],
+);
+
+const WAYS = {
+  search: ["/recherche", "Régler ma recherche"],
+  site: ["/sources", "Voir les sources"],
+};
+
+/** Where to go when Scout runs, but has nothing to do. */
+const way = part(
+  h("div", { class: "row" }),
+  ({ silent, alive, status, lacks }) => !silent && alive && status !== "paused" && lacks,
+  (lacks) => lacks && link(...WAYS[lacks], "main"),
 );
 
 const NOTES = {
@@ -162,17 +175,26 @@ async function request(kind, pressed) {
 
 // --- What goes wrong ----------------------------------------------------------------------
 
+/** What is broken in red. A site that refuses is left alone, and Scout reads the others: it is
+ *  only good to know. */
 const problems = part(
   h("section"),
-  (status) => status.problems,
-  (found) => found.length > 0 && [
-    h("h2", {}, "Ce qui ne va pas"),
-    h("ul", { class: "problems" },
-      found.map((one) => h("li", {}, icon("alert"), h("span", {}, one)))),
-    h("p", { class: "small soft" },
-      "L'état de chaque site est dans ", h("a", { href: "/sources" }, "Sources"),
-      ", vos critères dans ", h("a", { href: "/recherche" }, "Ma recherche"), "."),
-  ],
+  ({ problems, resting }) => ({ problems, resting }),
+  ({ problems: all, resting }) => {
+    const rests = (one) => resting.some((name) => one.startsWith(`${name} : `));
+    const [calm, wrong] = [all.filter(rests), all.filter((one) => !rests(one))];
+    const list = (picture, kind, lines) => lines.length > 0 &&
+      h("ul", { class: ["problems", kind] },
+        lines.map((one) => h("li", {}, icon(picture), h("span", {}, one))));
+    return all.length > 0 && [
+      h("h2", {}, wrong.length ? "Ce qui ne va pas" : "Bon à savoir"),
+      list("alert", null, wrong),
+      list("pause", "calm", calm),
+      h("p", { class: "small soft" },
+        "L'état de chaque site est dans ", h("a", { href: "/sources" }, "Sources"),
+        ", vos critères dans ", h("a", { href: "/recherche" }, "Ma recherche"), "."),
+    ];
+  },
 );
 
 const told = h("p", { class: "hidden-text", role: "status" });
@@ -326,7 +348,8 @@ function lasted(milliseconds) {
 // --- The page ----------------------------------------------------------------------------------
 
 function update(status) {
-  for (const one of [sign, headline, details, remedy, problems, plan, passes]) one.show(status);
+  const parts = [sign, headline, details, remedy, way, problems, plan, passes];
+  for (const one of parts) one.show(status);
   showButtons(status);
   tell(status);
 }
@@ -340,6 +363,7 @@ start(async (main) => {
         headline.element,
         details.element,
         remedy.element,
+        way.element,
         h("div", { class: "row asked" }, buttons, answer),
       ),
     ),

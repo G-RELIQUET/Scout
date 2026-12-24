@@ -6,9 +6,9 @@
 
 Vous décrivez votre recherche une fois. Tant qu'il tourne sur votre ordinateur, Scout relève les nouvelles annonces plusieurs fois par jour, écarte celles qui ne correspondent pas, dit pourquoi il garde les autres, et les range dans un tableau de bord.
 
-![La page « Nouveautés » : des maisons à garder ou à écarter, avec les raisons de Scout](docs/images/nouveautes.png)
+![La page « Nouveautés » : de grandes photos de maisons à trier, avec leur prix, leur ville et leur DPE](docs/images/nouveautes.png)
 
-*La démonstration, `scout demo` : ces annonces sont inventées.*
+*La démonstration, `scout demo` : ces annonces et leurs photos sont inventées.*
 
 ## Comment il marchera
 

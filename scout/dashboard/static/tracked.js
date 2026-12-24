@@ -9,7 +9,8 @@ import {
   refill, start, tellOthers,
 } from "/static/base.js";
 import {
-  draft, estateRow, named, queue, reach, readOn, REFUSALS, skeletonRows, STEPS, wayBack, whereItIs,
+  draft, estateRow, named, queue, reach, readOn, REFUSALS, skeletonRows, stepField, STEPS, wayBack,
+  whereItIs,
 } from "/static/estate.js";
 
 const asks = asked("choice");
@@ -20,6 +21,7 @@ else if (choice) document.title = `Suivi · ${STEPS[choice]} · Scout`;
 const here = (step) => path("/suivi", { choice: step });
 
 let counts = {}; // on the server, by choice
+let searching = true; // for the user: else nothing can come here yet
 // By id: { card, line, row, marks, moved, saved, last }. `saved` is the choice on the server, null
 // once it is undone, and `last` the one before that.
 const items = new Map();
@@ -32,9 +34,11 @@ async function render(main) {
   const discarded = choice === "discarded";
   const title = h("h1", {}, discarded ? "Biens écartés" : "Suivi");
   const place = recall();
-  await extend(place?.rows);
+  const [searches] = await Promise.all([api("/searches"), extend(place?.rows)]);
+  searching = searches.some((one) => one.active);
+  tabs.hidden = !items.size && totalOf(counts) === 0 && !choice; // on the first day, five zeros
   const head = discarded
-    ? [h("a", { class: "back", href: here() }, icon("left"), "Retour au suivi"), title]
+    ? [link(here(), [icon("left"), "Retour au suivi"], "small back"), title]
     : [title, tabs];
   fill(main, head, h("div", { onclick: leaving }, list, foot));
   redraw();
@@ -129,9 +133,9 @@ function marks({ previous_price, price, price_changed_at, online, decision }, mo
   const difference = price - previous_price;
   const words = `Prix ${difference < 0 ? "baissé" : "monté"} de ${euros(Math.abs(difference))}`;
   const tags = [
-    moved && h("li", { class: ["tag", difference < 0 ? "new" : "alert"] },
+    moved && h("li", { class: ["tag", difference < 0 && "new"] },
       `${words} ${dated(price_changed_at)}`),
-    !online && h("li", { class: "tag alert" }, "N'est plus en ligne"),
+    !online && h("li", { class: "tag" }, "N'est plus en ligne"),
     decision.reason_label && h("li", { class: "tag" }, `Raison : ${decision.reason_label}`),
   ].filter(Boolean);
   return [
@@ -199,10 +203,14 @@ function changes(item) {
   const step = choice !== "discarded" && steps(item, told);
   const place = h("div");
   const draw = () => {
-    const again = choice === "discarded" ? ["not_met", "Écarter de nouveau"] : ["met", "Garder"];
-    const [name, words] = item.saved ? ["undo", "Remettre à trier"] : again;
+    const again = choice === "discarded"
+      ? ["not_met", "Écarter de nouveau"]
+      : ["met", "Garder", "keep"];
+    const [name, words, kind] = item.saved
+      ? ["undo", "Remettre à trier", step && "small"]
+      : again;
     if (step) step.hidden = !item.saved;
-    fill(place, button(step && "small", [icon(name), words], async (event) => {
+    fill(place, button(kind, [icon(name), words], async (event) => {
       if (!(await change(item, item.saved ? null : item.last, event.currentTarget))) return;
       const inside = place.contains(document.activeElement);
       draw();
@@ -220,11 +228,7 @@ function steps(item, told) {
     if (await change(item, wanted)) fill(told, `Rangé dans « ${STEPS[wanted]} »`);
     else if (target.value === wanted) target.value = item.saved; // not changed since
   };
-  const select = h("select", { onchange: moved, "aria-label": `Étape : ${named(item.card)}` },
-    Object.entries(STEPS).map(([value, words]) => h("option", { value }, words)),
-  );
-  select.value = item.saved;
-  return h("div", { class: "step" }, h("span", { "aria-hidden": "true" }, "Étape"), select);
+  return stepField(`Étape : ${named(item.card)}`, item.saved, moved);
 }
 
 // --- What goes with the list ---
@@ -259,7 +263,9 @@ function nothing(kept) {
   return empty("sign", "Vous ne suivez encore aucun bien",
     "Dans « Nouveautés », cliquez sur « Garder » : le bien arrive ici. Vous notez ensuite où"
       + " vous en êtes : à contacter, visite prévue, visité ou sans suite.",
-    link("/", "Voir les nouveautés", "main"));
+    searching
+      ? link("/", "Voir les nouveautés", "main")
+      : link("/recherche", "Décrire ma recherche", "main"));
 }
 
 start(render, skeletonRows);

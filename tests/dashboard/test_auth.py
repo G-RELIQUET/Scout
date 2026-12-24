@@ -135,6 +135,30 @@ def test_a_folder_scout_cannot_use_is_explained(tmp_path, clock):
         Keys.load(tmp_path / "folder", clock)
 
 
+@pytest.mark.parametrize("act", ["replace", "open"])
+def test_two_commands_share_the_file_on_windows_too(file, clock, monkeypatch, act):
+    """There, a file is neither replaced nor opened while another program holds it."""
+    held = 3
+    real = getattr(Path, act)
+
+    def refused_at_first(path: Path, *given: object) -> object:
+        nonlocal held
+        held -= 1
+        if held >= 0:
+            raise PermissionError(errno.EACCES, "used by another process")
+        return real(path, *given)
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(auth.time, "sleep", lambda seconds: None)
+    keys = Keys.load(file, clock)
+    monkeypatch.setattr(Path, act, refused_at_first)
+    keys.save(file, 5758)
+    assert Keys.of_server(file, clock)[1] == 5758
+    held = 1000
+    with pytest.raises(StoreError, match="droit"):  # it is not for a moment: the user is told
+        keys.save(file, 5758) if act == "replace" else Keys.of_server(file, clock)
+
+
 def test_another_command_finds_the_server_that_runs(file, clock):
     assert Keys.of_server(file, clock) is None
     assert not file.exists(), "looking creates nothing"

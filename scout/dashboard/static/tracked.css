@@ -1,29 +1,32 @@
 /* « Suivi »: see tracked.js. */
 
 .page > h1 {
-  margin-bottom: var(--s4);
+  margin-bottom: var(--s5);
+}
+.page > .tabs {
+  margin-bottom: var(--s6);
 }
 .foot p a {
   padding-block: 0.1875rem; /* 24 px to aim at, and the lines stay where they are */
-}
-@media (width >= 60rem) {
-  .rows .estate {
-    grid-template-columns: 16.5rem minmax(0, 1fr) 13rem;
-  }
 }
 
 .marks {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--s2);
+  gap: 0.375rem;
 
   & .tag {
     white-space: normal;
   }
 }
+/* What the user wrote, as on a piece of paper. */
 .note {
   display: flex;
   gap: var(--s2);
+  padding: var(--s3) var(--s4);
+  border-radius: 1rem;
+  background: var(--sunken);
+  font-size: var(--small);
 
   & .icon {
     margin-top: 0.125rem;
@@ -40,18 +43,18 @@
   }
 }
 
-.step {
+/* The step, the way back, then what has just been done, each on its line. */
+.rows .estate > .actions {
   display: grid;
-  gap: var(--s1);
+  gap: var(--s2);
 
-  & > span {
-    font-size: var(--small);
-    color: var(--soft);
+  & .button {
+    width: 100%;
   }
-}
-@media (width < 60rem) {
-  .rows .estate > .actions {
-    grid-auto-flow: row;
-    grid-template-columns: minmax(0, 16rem);
+  & [role="status"] {
+    text-align: center;
+  }
+  & [role="status"]:empty {
+    display: none;
   }
 }

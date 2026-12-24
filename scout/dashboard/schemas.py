@@ -376,9 +376,10 @@ class StatusSent(Sent):
     gauge: GaugeSent | None  # as the loop last read it
     five_hour_max_percent: int
     weekly_max_percent: int
-    problems: list[str]  # French: what goes wrong, sources in trouble included
+    problems: list[str]  # French: what goes wrong, sources in trouble included, not said above
     sites: list[str]  # the names of those that the user left on
     unread: list[str]  # the names of those that Scout could not read the last time
+    resting: list[str]  # among them, those that refused: left alone, there is nothing to mend
     runs: list[RunSent]  # the last ten, most recent first
 
 
