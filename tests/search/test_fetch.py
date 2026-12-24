@@ -13,6 +13,7 @@ from contextlib import suppress
 from dataclasses import replace
 from datetime import timedelta
 from email.utils import format_datetime
+from ipaddress import ip_address
 from pathlib import Path
 
 import httpx2
@@ -465,9 +466,8 @@ async def test_the_connection_goes_to_the_address_that_was_checked(world, host):
     world.on(LISTING, says(200, html("Maison")))
     await world.page()
     for request in world.sites.requests:
-        assert httpx2.URL(f"https://[{host}]" if ":" in host else f"https://{host}").host == (
-            request.url.host
-        )
+        # Compared as addresses: Python 3.11.9, the last 3.11 for Windows, spells some differently.
+        assert ip_address(request.url.host) == ip_address(host)
         assert request.headers["host"] == "www.exemple.example"
         assert request.extensions["sni_hostname"] == "www.exemple.example"
 

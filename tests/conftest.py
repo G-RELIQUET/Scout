@@ -103,6 +103,19 @@ socket.gethostbyname = _checked_gethostbyname
 subprocess.Popen.__init__ = _checked_process
 
 
+def pytest_terminal_summary(terminalreporter: Any) -> None:
+    """On GitHub, name the tests that failed among the « Annotations », at the top of the run.
+    Its log says more, but further away."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    stats = terminalreporter.stats
+    for report in (*stats.get("failed", []), *stats.get("error", [])):
+        crash = getattr(report.longrepr, "reprcrash", None)
+        reason = crash.message if crash else report.longreprtext
+        words = f"{report.nodeid}\n{reason[:1000]}".replace("%", "%25").replace("\r", "%0D")
+        terminalreporter.write_line("::error::" + words.replace("\n", "%0A"))
+
+
 @pytest.fixture(autouse=True)
 def private_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """Scout's folder for this test only, not created yet. ``claude`` can't be found."""

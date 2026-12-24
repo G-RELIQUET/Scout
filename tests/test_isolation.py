@@ -5,6 +5,7 @@ import os
 import socket
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -72,3 +73,30 @@ def test_a_stand_in_for_claude_is_allowed(tmp_path):
 def test_the_folder_of_the_user_is_out_of_reach(private_home, tmp_path):
     assert os.environ["SCOUT_HOME"] == str(private_home)
     assert private_home.is_relative_to(tmp_path)
+
+
+@pytest.mark.parametrize("on_github", [True, False])
+def test_github_is_told_which_tests_fail(tmp_path, on_github):
+    (tmp_path / "test_wrong.py").write_text(
+        "def test_sum():\n    assert 1 + 1 == 3, '100 %\\nfaux'\n\n\n"
+        "def test_other(missing):\n    pass\n",
+        encoding="utf-8",
+    )
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", "-p", "tests.conftest", tmp_path],
+        cwd=Path(__file__).parents[1],
+        env={**os.environ, "GITHUB_ACTIONS": str(on_github).lower()},
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    assert done.returncode == 1, done.stderr
+    told = [line for line in done.stdout.splitlines() if line.startswith("::error::")]
+    if on_github:
+        wrong, other = told
+        assert "test_wrong.py::test_sum%0AAssertionError: 100 %25%0A" in wrong
+        assert "test_wrong.py::test_other%0A" in other
+        assert "fixture 'missing' not found" in other
+    else:
+        assert told == []
