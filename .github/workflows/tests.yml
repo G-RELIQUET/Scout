@@ -11,7 +11,9 @@ permissions:
 
 concurrency:
   group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  # A push replaces the run of the code before it. A re-run waits for its turn: it is often
+  # an old one, and it would stop the tests of the latest code.
+  cancel-in-progress: ${{ github.run_attempt == '1' }}
 
 jobs:
   code:
@@ -21,8 +23,13 @@ jobs:
     strategy:
       fail-fast: false # show every system that fails, not only the first
       matrix:
-        system: [ubuntu-latest, macos-latest, windows-latest]
+        system: [ubuntu-latest, windows-latest]
         python: ["3.11", "3.13", "3.15"] # the oldest accepted, the one users get, the latest
+        include:
+          # Only one: GitHub lends an account five macOS computers at most, often late, and a
+          # job that never gets one fails.
+          - system: macos-latest
+            python: "3.13"
     # One command per step: on Windows, only the last one of a step can fail it.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
