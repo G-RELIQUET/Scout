@@ -1,0 +1,57 @@
+/* « Suivi »: see tracked.js. */
+
+.page > h1 {
+  margin-bottom: var(--s4);
+}
+.foot p a {
+  padding-block: 0.1875rem; /* 24 px to aim at, and the lines stay where they are */
+}
+@media (width >= 60rem) {
+  .rows .estate {
+    grid-template-columns: 16.5rem minmax(0, 1fr) 13rem;
+  }
+}
+
+.marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+
+  & .tag {
+    white-space: normal;
+  }
+}
+.note {
+  display: flex;
+  gap: var(--s2);
+
+  & .icon {
+    margin-top: 0.125rem;
+    color: var(--soft);
+  }
+  & span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2; /* the whole note is on the page of the property */
+    min-width: 0;
+    overflow: hidden;
+    overflow-wrap: anywhere; /* a long address */
+    white-space: pre-line;
+  }
+}
+
+.step {
+  display: grid;
+  gap: var(--s1);
+
+  & > span {
+    font-size: var(--small);
+    color: var(--soft);
+  }
+}
+@media (width < 60rem) {
+  .rows .estate > .actions {
+    grid-auto-flow: row;
+    grid-template-columns: minmax(0, 16rem);
+  }
+}

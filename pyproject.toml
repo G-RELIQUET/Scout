@@ -12,7 +12,13 @@ dynamic = ["version"] # scout.__version__
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
 # Each library is added by the milestone that first uses it.
-dependencies = ["pyyaml>=6.0"]
+dependencies = [
+    "pyyaml>=6.0",
+    "httpx2>=2.18", # the sites. It takes over from httpx, no longer looked after
+    "beautifulsoup4>=4.13",
+    "fastapi>=0.115", # the dashboard
+    "uvicorn>=0.34",
+]
 
 [project.optional-dependencies]
 dev = [
@@ -34,7 +40,7 @@ version = { attr = "scout.__version__" }
 include = ["scout*"]
 
 [tool.setuptools.package-data]
-scout = ["store/migrations/*.sql", "dashboard/static/*", "prompts/*.md"]
+scout = ["core/*.csv", "store/migrations/*.sql", "dashboard/static/*", "prompts/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

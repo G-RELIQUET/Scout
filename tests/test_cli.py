@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from scout import __version__, cli
+from scout import __version__, cli, demo
 from scout.brain.guard import Guard, Permission, Ruling
 from scout.brain.runtime import Account, Claude
 from scout.core.clock import SystemClock
@@ -22,10 +22,13 @@ from scout.core.errors import (
     AlreadyRunningError,
     BrainReplyError,
     ClaudeMissingError,
+    DashboardError,
     StoreError,
 )
 from scout.core.french import percent, when
+from scout.core.lock import is_held
 from scout.core.paths import Home, prepare
+from scout.core.scope import Scope
 from scout.core.settings import ClaudeSettings, Settings
 from scout.core.state import (
     Gauge,
@@ -35,9 +38,11 @@ from scout.core.state import (
     Run,
     RunOutcome,
     RunReport,
+    SourceInfo,
+    SourceStatus,
     Window,
 )
-from scout.search.lock import is_held
+from scout.dashboard import app
 from scout.store import Store
 from scout.store.loop_state import LoopState
 from scout.store.runs import Runs
@@ -193,7 +198,7 @@ def test_status_uses_the_folder_kept_for_claude_once_it_is_there(world, home, ra
         ),
         (
             replace(RUNNING, next_pass_at=SOON, working_on=("sites", "boîte")),
-            "en marche, passage en cours : sites, boîte",
+            "en marche, recherche en cours",
         ),
         (
             replace(
@@ -304,7 +309,7 @@ def test_status_lists_the_last_passes(world, ran_before, capsys):
     start = lines.index("Derniers passages :")
     assert lines[start + 1 : -1] == [
         f"  sites, {when(begun[0], START)} : en cours",
-        f"  sites, {when(begun[1], START)} : terminé en 5 minutes, "
+        f"  sites, {when(begun[1], START)} : terminé en 5\u00a0minutes, "
         "1\u202f250 annonces trouvées, 1 nouvelle",
         f"  sites, {when(begun[2], START)} : échec",
         "    Le site exemple ne répond pas.",
@@ -312,6 +317,39 @@ def test_status_lists_the_last_passes(world, ran_before, capsys):
         "2 annonces trouvées, 0 nouvelle",
         f"  sites, {when(begun[4], START)} : interrompu",
     ]
+
+
+def test_status_shows_the_sites_and_what_is_wrong_with_them(world, home, ran_before, capsys):
+    sources = Store.open(home.database).sources
+    infos = [
+        SourceInfo(key=key, label=label, home=f"https://{key}.example", kinds=frozenset())
+        for key, label in (("a", "Agence A"), ("b", "Agence B"), ("c", "Agence C"))
+    ]
+    sources.register(infos)
+    assert "Sites : 3 suivis sur 3" in show(capsys)
+
+    sources.surveyed("a", START, listed=1200, unplaced=0, coverage=Scope())
+    sources.refused("b", START, SOON, "Ce site a refusé l'accès à Scout.")
+    sources.closed("c", START, SOON, "Ce site est fermé.")
+    assert f"  Agence C : ce site est fermé. Reprise {when(SOON, START)}." in show(capsys)
+    sources.worked("c", START)
+    sources.failed("c", START, SourceStatus.UNREACHABLE, "Ce site ne répond pas.")
+    lines = show(capsys)
+    at = lines.index(f"Sites : 3 suivis sur 3, dernière visite {when(START, START)}")
+    assert lines[at + 1 : at + 3] == [
+        f"  Agence B : ce site a refusé l'accès à Scout. Reprise {when(SOON, START)}.",
+        "  Agence C : ce site ne répond pas.",
+    ]
+
+    # The pause is over, and Scout has not run since.
+    sources.refused("b", START, START, "Ce site a refusé l'accès à Scout.")
+    assert "  Agence B : ce site a refusé l'accès à Scout." in show(capsys)
+
+    sources.enable("b", False)  # the user's choice is no longer a problem
+    assert "Agence B" not in "\n".join(show(capsys))
+    sites = {site["info"]["key"]: site for site in show_json(capsys)["sites"]}
+    assert sites["b"]["enabled"] is False
+    assert (sites["b"]["status"], sites["c"]["status"]) == ("paused", "unreachable")
 
 
 def test_a_pass_cut_by_a_crash_is_not_said_to_be_running(world, ran_before, capsys):
@@ -500,6 +538,7 @@ def test_status_for_programs(world, home, ran_before, capsys):
         "gauge",
         "permission",
         "limits",
+        "sites",
         "last_runs",
         "problems",
     ]
@@ -591,6 +630,43 @@ def test_run_goes_on_without_a_log(world, home, capsys):
     assert cli.main(["run"]) == 0
     assert [name for name, *_ in world.calls] == ["serve"]
     assert "Scout ne peut pas écrire dans son journal" in capsys.readouterr().err
+
+
+# --- scout dashboard, scout demo --------------------------------------------------
+
+
+def test_the_dashboard_has_its_own_log(world, home, monkeypatch, capsys):
+    write_settings(home, "dashboard:\n  port: 5999\n")
+    seen = []
+    monkeypatch.setattr(app, "serve", lambda *arguments: seen.append(arguments))
+    assert cli.main(["dashboard"]) == 0
+    ((folder, settings, say),) = seen
+    assert (folder, settings.dashboard.port) == (home, 5999)
+    logging.getLogger("scout.dashboard").info("ready")
+    say("http://127.0.0.1:5999/#ticket=secret")
+    assert capsys.readouterr().out == "http://127.0.0.1:5999/#ticket=secret\n"
+    written = (home.logs / "dashboard.log").read_text("utf-8")
+    assert "ready" in written
+    assert "ticket" not in written
+    assert not (home.logs / "scout.log").exists()  # the loop may be writing there
+
+
+def test_the_dashboard_explains_what_stops_it(world, monkeypatch, capsys):
+    def busy(*arguments: object) -> None:
+        raise DashboardError("Le port 5757 est déjà pris.")
+
+    monkeypatch.setattr(app, "serve", busy)
+    assert cli.main(["dashboard"]) == 1
+    assert capsys.readouterr().err == "Le port 5757 est déjà pris.\n"
+
+
+@pytest.mark.parametrize(("options", "blank"), [((), False), (("--blank",), True)])
+def test_the_demonstration_leaves_the_real_data_alone(world, home, monkeypatch, options, blank):
+    seen = []
+    monkeypatch.setattr(demo, "run", lambda say, *, blank: seen.append(blank))
+    assert cli.main(["demo", *options]) == 0
+    assert seen == [blank]
+    assert not home.root.exists()
 
 
 # --- scout login ------------------------------------------------------------------

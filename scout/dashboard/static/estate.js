@@ -1,0 +1,304 @@
+/** What the pages about properties share: how one looks, how the user sorts it, and the way from
+ *  a list to one of them and back. */
+import { area, count, dated, drawing, euros, h, icon, path, shape } from "/static/base.js";
+
+// --- A property ---------------------------------------------------------------------------------
+
+export const estateAddress = (id) => `/bien?id=${id}`;
+
+/** « Maison de ville, Nantes, 289 000 € »: many have the same title. */
+export const named = ({ title, city, price }) =>
+  [title, city, price && euros(price)].filter(Boolean).join(", ");
+
+/** Its photo, from its own site, which isn't told where the visit comes from. Else a drawing.
+ *  `href` makes it a link, for the mouse only: the title beside it must lead there too. */
+export function photo(address, kind, { href = null, total = 0, eager = false } = {}) {
+  const image = address && h("img", {
+    src: address,
+    alt: "",
+    referrerpolicy: "no-referrer",
+    loading: eager ? "eager" : "lazy",
+    decoding: "async",
+    onerror: () => image.remove(),
+  });
+  const link = href && { href, tabindex: -1, "aria-hidden": "true" };
+  return h(href ? "a" : "div", { class: "photo", ...link },
+    drawing(kind),
+    image,
+    total > 1 && h("span", { class: "number", "aria-hidden": "true" }, icon("photo"), total),
+  );
+}
+
+/** « 289 000 € », what it lost or gained, and the price of a m². */
+export function price(card) {
+  const known = card.price && card.previous_price;
+  return h("p", { class: "price" },
+    card.price ? euros(card.price) : h("span", { class: "soft" }, "Prix non précisé"),
+    known && change(card.price - card.previous_price, card.price_changed_at),
+    card.price_per_m2 && h("small", {}, `${euros(card.price_per_m2)}/m²`),
+  );
+}
+
+/** « ↓ 11 000 € ». */
+function change(difference, since = null) {
+  if (!difference) return null;
+  const drop = difference < 0;
+  const title = since && `Depuis ${dated(since)}`;
+  return h("span", { class: drop ? "drop" : "rise", title },
+    icon(drop ? "down" : "up"),
+    h("span", { class: "hidden-text" }, drop ? "Baisse de " : "Hausse de "),
+    euros(Math.abs(difference)),
+  );
+}
+
+/** The town, areas and rooms, in one line. What the listing doesn't say is left out. */
+export function figures(card) {
+  const town = card.postcode ? `${card.city} (${card.postcode})` : card.city;
+  const lines = [
+    card.city && [icon("place"), town],
+    card.living_area && area(card.living_area),
+    card.rooms && count(card.rooms, "pièce"),
+    card.bedrooms !== null && count(card.bedrooms, "chambre"),
+    card.land_area && `terrain de ${area(card.land_area)}`,
+    card.energy_class && ["DPE ", dpe(card.energy_class)],
+  ].filter(Boolean);
+  return h("ul", { class: "figures" }, lines.map((one) => h("li", {}, one)));
+}
+
+/** The letter of the energy label, in its official colour. */
+const dpe = (letter) => h("span", { class: "dpe", data: { class: letter } }, letter);
+
+const FINDINGS = { met: "Oui : ", not_met: "Non : ", unknown: "À vérifier : " };
+
+/** The sign of a finding: a check, a cross or a question. */
+export function sign(finding) {
+  return h("span", { class: "sign", data: { finding } },
+    icon(finding),
+    h("span", { class: "hidden-text" }, FINDINGS[finding]),
+  );
+}
+
+/** The reasons that count the most: what discards, what is missing, else what pleases. */
+export function mainReasons({ outcome, reasons }, most = 3) {
+  const required = reasons.filter((one) => one.level === "required");
+  const missing = required.filter((one) => one.finding === "unknown");
+  if (outcome === "discarded") {
+    const failed = required.filter((one) => one.finding === "not_met");
+    return [...failed, ...missing.filter((one) => one.strict)].slice(0, most);
+  }
+  const pleasing = reasons.filter((one) => one.level === "wished" && one.finding === "met");
+  return [...missing, ...pleasing].slice(0, most);
+}
+
+/** Each reason with its sign, and the words of the listing that prove it. */
+export function reasonList(reasons) {
+  const quote = (one) => one.quote && [" ", h("q", {}, h("mark", {}, one.quote))];
+  return reasons.length > 0 && h("ul", { class: "reasons" },
+    reasons.map((one) => h("li", {}, sign(one.finding), h("span", {}, one.text, quote(one)))),
+  );
+}
+
+/** The way to its page. The town is for those who only hear the links. */
+export const titleLink = (card) =>
+  h("a", { href: estateAddress(card.id) },
+    card.title,
+    card.city && h("span", { class: "hidden-text" }, `, ${card.city}`),
+  );
+
+/** One property in a list. `actions` stand on its right, or below when the window is narrow. */
+export function estateRow(card, ...actions) {
+  const href = estateAddress(card.id);
+  const data = { id: card.id, gone: !card.online };
+  return h("article", { class: "estate", data, "aria-label": named(card) },
+    photo(card.photo, card.kind, { href, total: card.photo_count }),
+    h("div", { class: "facts" },
+      price(card),
+      h("h2", {}, titleLink(card)),
+      figures(card),
+      card.verdict && reasonList(mainReasons(card.verdict)),
+      h("p", { class: "small soft" }, origin(card)),
+    ),
+    actions.some(Boolean) && h("div", { class: "actions" }, actions),
+  );
+}
+
+/** « Safti, Orpi · publiée hier · plus disponible ». */
+export function origin(card) {
+  const seen = `vue ${dated(card.first_seen_at)}`;
+  return [
+    [...new Set(card.links.map((link) => link.source))].join(", "),
+    card.published_at ? `publiée ${dated(card.published_at)}` : seen,
+    !card.opened && "page pas encore lue",
+    !card.online && "plus disponible",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** Grey shapes of the rows to come, for a page that waits for them. */
+export const skeletonRows = () =>
+  Array.from({ length: 4 }, () =>
+    h("div", { class: "estate" },
+      h("div", { class: "photo skeleton" }),
+      h("div", { class: "facts" }, ["9rem", "60%", "80%", "45%"].map(shape)),
+    ));
+
+// --- What the user decides of it ---------------------------------------------------------------
+
+/** The drawers of « Nouveautés », where properties wait to be sorted. */
+export const DRAWERS = {
+  new: "Nouvelles",
+  stock: "Déjà en ligne",
+  discarded: "Écartées par Scout",
+};
+
+/** The way to one of them, for a search. The first drawer is the page itself. */
+export const drawerAddress = ({ tab, ...others }) =>
+  path("/", { ...others, tab: tab === "new" ? null : tab });
+
+/** Said of a property put back among those to sort. In no drawer: it is no longer online, or no
+ *  search wants it. */
+export const whereItIs = (drawer) =>
+  drawer
+    ? [
+        "De retour dans ",
+        h("a", { href: drawerAddress({ search: drawer.search_id, tab: drawer.tab }) },
+          DRAWERS[drawer.tab]),
+      ]
+    : "Ce bien n'est dans aucune liste à trier. Pour le retrouver, gardez-le.";
+
+/** How far the user is with a property that was kept. In the words of scout/core/decision.py. */
+export const STEPS = {
+  to_contact: "À contacter",
+  visit_planned: "Visite prévue",
+  visited: "Visité",
+  given_up: "Sans suite",
+};
+
+/** Why a property was discarded. In the inbox, the keys 1 to 7 follow this order. */
+export const REFUSALS = {
+  price: "trop cher",
+  place: "mal situé",
+  size: "surface ou pièces",
+  condition: "trop de travaux",
+  looks: "ne me plaît pas",
+  known: "déjà vu",
+  other: "autre raison",
+};
+
+/** The note of a property as long as the server does not have it, kept by this browser: typed a
+ *  moment ago, or before the property was sorted, for the server only keeps it with a choice.
+ *  `watch(hear)`: `hear(text)` when it is typed in another tab. */
+export function draft(id) {
+  const key = `scout-note-${id}`;
+  return {
+    get: () => localStorage.getItem(key),
+    set: (text) => localStorage.setItem(key, text),
+    clear: () => localStorage.removeItem(key),
+    watch: (hear) =>
+      addEventListener("storage", ({ key: changed, newValue }) =>
+        changed === key && newValue !== null && hear(newValue)),
+  };
+}
+
+/** Requests that the server must hear in the order of the clicks: `const inTurn = queue()`, then
+ *  `await inTurn(() => api(…))`. One that fails does not hold the next ones.
+ *
+ *  Who decides and leaves at once is ahead of the queue. If the page closes before the answer,
+ *  `leave` sends the wish by itself: only the last one for each property, its `id`. */
+export function queue() {
+  let last = Promise.resolve();
+  const late = new Map();
+  addEventListener("pagehide", () => late.forEach((leave) => leave()));
+  return (action, id, leave) => {
+    const mine = last.then(action);
+    last = mine.catch(() => {});
+    if (leave) {
+      late.set(id, leave);
+      last.then(() => late.get(id) === leave && late.delete(id));
+    }
+    return mine;
+  };
+}
+
+/** The next rows of a list, `least` of them when there are as many. `read(offset)` gives a page of
+ *  it: `{ estates, total }`, and more. The answer is the last page, with the `fresh` ones, which
+ *  are not in `known`, and how many are left after them: `rest`.
+ *
+ *  From the first row each time: what was sorted or withdrawn since moves all those that follow,
+ *  and some would be skipped. */
+export async function readOn(read, known, least = 20) {
+  const fresh = new Map();
+  let offset = 0;
+  let page;
+  do {
+    page = await read(offset);
+    for (const card of page.estates) if (!known.has(card.id)) fresh.set(card.id, card);
+    offset += page.estates.length;
+  } while (page.estates.length && offset < page.total && fresh.size < least);
+  return { ...page, fresh: [...fresh.values()], rest: page.total - offset };
+}
+
+// --- There and back ----------------------------------------------------------------------------
+
+const PLACE = "scout-place"; // in this tab of the browser only
+
+/** The address of the list that the user comes from. Null when it is not a list. */
+export const cameFrom = () => JSON.parse(sessionStorage.getItem(PLACE))?.address ?? null;
+
+/** Shows a row, and gives it the keyboard. */
+export function reach(line) {
+  line?.firstElementChild.focus({ preventScroll: true });
+  line?.scrollIntoView({ block: "nearest" });
+}
+
+/** From a list to one of its properties, then back to the same row at the same height.
+ *  `list` holds one `<li data-id>` for each property, with its `estateRow`.
+ *
+ *  - `leaving(event)`: for every click in the list.
+ *  - `recall()`: where the user was, told once, or null. As many `rows` have to be there again.
+ *  - `comeBack(place)`: once they are. If the property was sorted meanwhile, to its neighbour.
+ *  - `again()`: loads the page again, at the same place, for it is no longer true. */
+export function wayBack(list) {
+  history.scrollRestoration = "manual"; // the list is not there yet when a browser scrolls
+  // A browser may also bring the page back as it was: too old.
+  addEventListener("pageshow", (event) => event.persisted && location.reload());
+
+  const here = location.pathname + location.search;
+  const leaving = (event) => {
+    const line = event.target.closest(".rows > li");
+    const elsewhere = event.ctrlKey || event.metaKey || event.shiftKey; // another tab or window
+    if (line && !elsewhere && event.target.closest("a")?.pathname === "/bien") keep(line);
+  };
+  const keep = (line) => {
+    const lines = [line, line.nextElementSibling, line.previousElementSibling].filter(Boolean);
+    const place = {
+      address: here,
+      rows: list.children.length,
+      ids: lines.map((one) => one.dataset.id),
+      top: line.getBoundingClientRect().top,
+    };
+    sessionStorage.setItem(PLACE, JSON.stringify(place));
+  };
+  const recall = () => {
+    const place = JSON.parse(sessionStorage.getItem(PLACE));
+    if (place?.address !== here) return null;
+    sessionStorage.removeItem(PLACE);
+    return place;
+  };
+  const comeBack = ({ ids, top }) => {
+    const line = ids.map((id) => list.querySelector(`:scope > [data-id="${id}"]`)).find(Boolean);
+    if (!line) return;
+    const row = line.firstElementChild;
+    row.focus({ preventScroll: true });
+    row.dataset.back = ""; // a ring, even for the mouse: here is where you were
+    row.addEventListener("blur", () => delete row.dataset.back, { once: true });
+    scrollBy(0, line.getBoundingClientRect().top - top);
+  };
+  const again = () => {
+    const line = [...list.children].find((one) => one.getBoundingClientRect().bottom > 0);
+    if (line) keep(line);
+    location.reload();
+  };
+  return { leaving, recall, comeBack, again };
+}

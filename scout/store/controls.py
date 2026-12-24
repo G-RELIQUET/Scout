@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
-from scout.core.clock import to_text
+from scout.core.clock import from_text, to_text
 from scout.core.codec import to_plain
 from scout.core.state import Control, ControlKind
 from scout.store.database import Database, decode
@@ -22,7 +22,8 @@ class Controls:
         """Leave a request and return its id.
 
         The last one still waiting, asked again, is not left twice: its id comes
-        back. Only the last one: a pause asked again after a resume is a new wish.
+        back. Only the last one: a pause asked again after a resume is a new wish. A search
+        that changes again always counts: the loop may be busy with what it was before.
         """
         wanted = (kind, json.dumps(to_plain(payload or {}), sort_keys=True))
         with self._database.write() as connection:
@@ -30,7 +31,8 @@ class Controls:
                 "SELECT id, kind, payload FROM controls WHERE answered_at IS NULL"
                 " ORDER BY id DESC LIMIT 1"
             ).fetchone()
-            if last is not None and (last["kind"], last["payload"]) == wanted:
+            is_the_same = last is not None and (last["kind"], last["payload"]) == wanted
+            if is_the_same and kind is not ControlKind.SEARCH_CHANGED:
                 return last["id"]
             return connection.execute(
                 "INSERT INTO controls (kind, payload, asked_at) VALUES (?, ?, ?)",
@@ -60,6 +62,14 @@ class Controls:
                 "SELECT * FROM controls WHERE id = ?", (control_id,)
             ).fetchone()
         return None if row is None else _control(row)
+
+    def last_answered(self, kind: ControlKind) -> datetime | None:
+        """When the loop last dealt with a request of this kind. None: never, or long ago."""
+        with self._database.read() as connection:
+            (last,) = connection.execute(
+                "SELECT max(answered_at) FROM controls WHERE kind = ?", (kind,)
+            ).fetchone()
+        return from_text(last) if last else None
 
     def forget_before(self, moment: datetime) -> int:
         """Delete requests answered before ``moment``. Returns how many."""

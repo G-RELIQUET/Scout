@@ -4,8 +4,52 @@ import asyncio
 import heapq
 import itertools
 from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from scout.core.criteria import Between, Commune, Communes, Criterion, Level, OneOf, Search
+from scout.core.listing import Channel, Fact, Listing, Origin
 
 START = datetime(2026, 12, 23, 9, 0, tzinfo=UTC)
+NANTES = Commune("44109", "Nantes", "44000")
+
+
+def a_search(*criteria: Criterion, **options: Any) -> Search:
+    """A house in Nantes, 350 000 € at most, plus these criteria. Same key: it replaces."""
+    basis = (
+        Criterion("kind", Level.REQUIRED, OneOf(frozenset({"house"}))),
+        Criterion("cities", Level.REQUIRED, Communes((NANTES,))),
+        Criterion("price", Level.REQUIRED, Between(maximum=350_000)),
+    )
+    keys = {criterion.key for criterion in criteria}
+    kept = tuple(criterion for criterion in basis if criterion.key not in keys)
+    return Search(**{"name": "Recherche inventée", "criteria": (*kept, *criteria)} | options)
+
+
+def a_listing(*texts: Fact, options: dict[str, Any] | None = None, **fields: Any) -> Listing:
+    """An invented house in Nantes whose page was opened, with these facts.
+
+    ``fields`` are the facts of its fields, None to remove one of the basis. ``texts``
+    are read in its description. ``options`` go to ``Listing``.
+    """
+    basis = {"kind": "house", "city": "Nantes", "postcode": "44000", "insee": "44109"}
+    values = {name: value for name, value in (basis | fields).items() if value is not None}
+    return Listing(
+        **{
+            "source": "exemple",
+            "external_id": "A1",
+            "channel": Channel.SITE,
+            "url": "https://agence.example/annonces/A1",
+            "title": "Maison inventée",
+            "description": "Maison de ville avec jardin.",
+            "facts": (*(Fact(k, v, Origin.FIELD) for k, v in values.items()), *texts),
+            "id": 1,
+            "property_id": 1,
+            "first_seen_at": START,
+            "last_seen_at": START,
+            "opened_at": START,
+        }
+        | (options or {})
+    )
 
 
 class FakeClock:

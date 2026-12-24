@@ -5,9 +5,9 @@ Chaque jalon livre quelque chose d'utilisable et se termine par une validation.
 | Jalon | Résultat | État |
 |---|---|---|
 | 0. Cadrage | Décisions, critères et sources validés | Terminé le 23 décembre 2026 |
-| 1. Socle | Une boucle qui tourne à vide et s'arrête à 80 % | **En cours** |
-| 2. Collecte | Cinq réseaux d'agences en base, sans IA | À venir |
-| 3. Tableau de bord | Régler sa recherche et trier | À venir |
+| 1. Socle | Une boucle qui tourne à vide et s'arrête à 80 % | Écrit, en essai |
+| 2. Collecte | Cinq réseaux d'agences en base, sans IA | Écrit, en essai |
+| 3. Tableau de bord | Régler sa recherche et trier | Écrit, en essai |
 | 4. Lecture par Claude | Descriptions lues, notes expliquées | À venir |
 | 5. Grands portails | Leboncoin, SeLoger et autres, par alertes e-mail et par extension | À venir |
 | 6. Couverture maximale | Jusqu'à dix-neuf réseaux, les agences locales, doublons regroupés | À venir |
@@ -22,7 +22,7 @@ Chaque jalon livre quelque chose d'utilisable et se termine par une validation.
                                          └── 7 Données publiques ──┘
 ```
 
-Les jalons 2 et 3 avancent en même temps : ils ne se rejoignent que par la base, dont la structure est fixée au jalon 1. Les jalons 5, 6 et 7 aussi. Chacun garde sa propre validation.
+Les jalons 2 et 3 avancent en même temps : ils ne se rejoignent que par la base et le vocabulaire commun. Les jalons 5, 6 et 7 aussi. Chacun garde sa propre validation.
 
 À l'intérieur d'un jalon, le travail se divise en lots qui ne touchent pas aux mêmes fichiers. Une source d'annonces, un lecteur d'alerte ou une page du tableau de bord forme un lot : c'est aussi la bonne taille pour une première contribution.
 
@@ -34,7 +34,7 @@ Les jalons 2 et 3 avancent en même temps : ils ne se rejoignent que par la base
 - Valider la [liste des critères](criteres.md).
 - Lire les conditions d'utilisation des sources. Fait le 23 décembre 2026 pour la première vague et l'essentiel de la deuxième ([résultat](sources.md#état-des-sources)).
 
-**Fini quand** les décisions et la liste des critères sont validées, et que chaque source de la première vague a un avis daté sur ses conditions d'utilisation. C'est le cas depuis le 23 décembre 2026. La recherche réelle pour les essais est attendue avant le jalon 2.
+**Fini quand** les décisions et la liste des critères sont validées, et que chaque source de la première vague a un avis daté sur ses conditions d'utilisation. C'est le cas depuis le 23 décembre 2026. La recherche réelle pour les essais est arrivée le même jour. Elle reste hors du dépôt.
 
 ## Jalon 1. Socle
 

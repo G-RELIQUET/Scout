@@ -5,7 +5,7 @@ import sqlite3
 from dataclasses import replace
 from datetime import datetime
 
-from scout.core.clock import to_text
+from scout.core.clock import from_text, to_text
 from scout.core.criteria import Search
 from scout.core.errors import CriteriaError
 from scout.store.database import Database
@@ -18,12 +18,12 @@ class Searches:
     def save(self, search: Search, now: datetime) -> Search:
         """Create it when ``search.id`` is None, else replace it. Returns it with its id.
 
-        ``CriteriaError`` with the first of ``search.problems()`` when it can't
-        run, or when the id no longer exists.
+        ``CriteriaError`` with ``search.problems()`` when it can't run, or when the id
+        no longer exists.
         """
         problems = search.problems()
         if problems:
-            raise CriteriaError(problems[0])
+            raise CriteriaError(problems[0].text, problems)
         plain = search.to_plain()
         row = {
             "id": search.id,
@@ -64,6 +64,22 @@ class Searches:
                 "SELECT * FROM searches WHERE active OR NOT ? ORDER BY id", (active_only,)
             ).fetchall()
         return [_search(row) for row in rows]
+
+    def active_since(self) -> datetime | None:
+        """When the oldest of the active ones was created. None: Scout has nothing to look for.
+
+        Asked by every page, every ten seconds.
+        """
+        with self._database.read() as connection:
+            query = "SELECT min(created_at) FROM searches WHERE active"
+            (first,) = connection.execute(query).fetchone()
+        return from_text(first) if first else None
+
+    def changed_at(self) -> datetime | None:
+        """When one of them was last created or modified. None when there is none."""
+        with self._database.read() as connection:
+            (last,) = connection.execute("SELECT max(updated_at) FROM searches").fetchone()
+        return from_text(last) if last else None
 
     def delete(self, search_id: int) -> None:
         """Its matches go with it. Listings and the user's decisions stay."""

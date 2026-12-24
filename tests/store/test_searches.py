@@ -60,11 +60,28 @@ def test_only_active_ones_on_request(store):
     assert store.searches.all(active_only=True) == [HOUSE]
 
 
-def test_a_search_that_can_not_run_is_refused_with_its_first_problem(store):
+def test_since_when_one_is_active_and_when_they_last_changed(store):
+    assert (store.searches.active_since(), store.searches.changed_at()) == (None, None)
+    flat = store.searches.save(FLAT, START)
+    assert (store.searches.active_since(), store.searches.changed_at()) == (None, START)
+    house = store.searches.save(HOUSE, LATER)
+    assert (store.searches.active_since(), store.searches.changed_at()) == (LATER, LATER)
+    modified = replace(house, name="Une autre maison")
+    store.searches.save(modified, LATER + timedelta(days=1))
+    assert store.searches.active_since() == LATER, "modified, it is still the same search"
+    store.searches.save(house, LATER)
+    store.searches.save(replace(flat, name="Studio inventé"), START)
+    assert store.searches.changed_at() == LATER, "the last change of all, not of the last one"
+    store.searches.delete(house.id)
+    assert store.searches.active_since() is None
+
+
+def test_a_search_that_can_not_run_is_refused_with_everything_to_fix(store):
     nameless = replace(HOUSE, name=" ", criteria=())
     with pytest.raises(CriteriaError) as problem:
         store.searches.save(nameless, START)
-    assert str(problem.value) == nameless.problems()[0]
+    assert str(problem.value) == nameless.problems()[0].text
+    assert problem.value.problems == tuple(nameless.problems())
     assert store.searches.all() == []
 
 

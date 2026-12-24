@@ -4,7 +4,16 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from scout.core.french import clock_time, duration, euros, number, percent, when
+from scout.core.french import (
+    about,
+    clock_time,
+    duration,
+    euros,
+    measure,
+    number,
+    percent,
+    when,
+)
 
 PARIS = ZoneInfo("Europe/Paris")
 
@@ -16,48 +25,55 @@ def paris(*parts: int) -> datetime:
 NOW = paris(2026, 12, 23, 9, 0)
 
 
+def unbroken(text: str) -> str:
+    """« _ » stands for the space at which a line never ends."""
+    return text.replace("_", "\u00a0")
+
+
 @pytest.mark.parametrize(
     ("hour", "minute", "text"),
-    [(14, 20, "14 h 20"), (9, 5, "9 h 05"), (0, 0, "0 h 00"), (23, 59, "23 h 59")],
+    [(14, 20, "14_h_20"), (9, 5, "9_h_05"), (0, 0, "0_h_00"), (23, 59, "23_h_59")],
 )
 def test_the_time_of_day(hour, minute, text):
-    assert clock_time(NOW.replace(hour=hour, minute=minute), PARIS) == text
+    assert clock_time(NOW.replace(hour=hour, minute=minute), PARIS) == unbroken(text)
 
 
 @pytest.mark.parametrize(
     ("moment", "text"),
     [
-        (paris(2026, 12, 23, 14, 20), "aujourd'hui à 14 h 20"),
-        (paris(2026, 12, 23, 0, 0), "aujourd'hui à 0 h 00"),
-        (paris(2026, 12, 24, 0, 0), "demain à 0 h 00"),
-        (paris(2026, 12, 22, 23, 0), "hier à 23 h 00"),
-        (paris(2026, 12, 25, 23, 0), "vendredi 25 décembre à 23 h 00"),
-        (paris(2026, 12, 1, 8, 0), "mardi 1er décembre à 8 h 00"),
-        (paris(2027, 1, 1, 8, 0), "vendredi 1er janvier 2027 à 8 h 00"),
-        (paris(2025, 8, 11, 8, 0), "lundi 11 août 2025 à 8 h 00"),
+        (paris(2026, 12, 23, 14, 20), "aujourd'hui à 14_h_20"),
+        (paris(2026, 12, 23, 0, 0), "aujourd'hui à 0_h_00"),
+        (paris(2026, 12, 24, 0, 0), "demain à 0_h_00"),
+        (paris(2026, 12, 22, 23, 0), "hier à 23_h_00"),
+        (paris(2026, 12, 25, 23, 0), "vendredi 25 décembre à 23_h_00"),
+        (paris(2026, 12, 1, 8, 0), "mardi 1er décembre à 8_h_00"),
+        (paris(2027, 1, 1, 8, 0), "vendredi 1er janvier 2027 à 8_h_00"),
+        (paris(2025, 8, 11, 8, 0), "lundi 11 août 2025 à 8_h_00"),
     ],
 )
 def test_the_day_is_as_short_as_clarity_allows(moment, text):
-    assert when(moment, NOW, PARIS) == text
+    assert when(moment, NOW, PARIS) == unbroken(text)
 
 
 def test_new_year_is_tomorrow_before_it_is_another_year():
-    assert when(paris(2027, 1, 1, 8, 0), paris(2026, 12, 31, 22, 0), PARIS) == "demain à 8 h 00"
+    eve = paris(2026, 12, 31, 22, 0)
+    assert when(paris(2027, 1, 1, 8, 0), eve, PARIS) == unbroken("demain à 8_h_00")
 
 
 def test_days_are_those_of_the_zone_and_not_of_utc():
     late = datetime(2026, 12, 23, 23, 30, tzinfo=UTC)
-    assert when(late, NOW, PARIS) == "demain à 0 h 30"
-    assert when(late, NOW, UTC) == "aujourd'hui à 23 h 30"
-    assert when(paris(2026, 12, 24, 8, 0), late, PARIS) == "aujourd'hui à 8 h 00"
+    assert when(late, NOW, PARIS) == unbroken("demain à 0_h_30")
+    assert when(late, NOW, UTC) == unbroken("aujourd'hui à 23_h_30")
+    assert when(paris(2026, 12, 24, 8, 0), late, PARIS) == unbroken("aujourd'hui à 8_h_00")
 
 
 def test_a_day_when_the_clocks_change_is_still_one_day():
     # 25 hours apart, then 23 hours apart.
-    assert when(paris(2026, 10, 25, 23, 30), paris(2026, 10, 24, 23, 30), PARIS) == (
-        "demain à 23 h 30"
-    )
-    assert when(paris(2027, 3, 29, 0, 0), paris(2027, 3, 28, 0, 0), PARIS) == "demain à 0 h 00"
+    for end, begin, text in [
+        (paris(2026, 10, 25, 23, 30), paris(2026, 10, 24, 23, 30), "demain à 23_h_30"),
+        (paris(2027, 3, 29, 0, 0), paris(2027, 3, 28, 0, 0), "demain à 0_h_00"),
+    ]:
+        assert when(end, begin, PARIS) == unbroken(text)
 
 
 @pytest.fixture
@@ -73,9 +89,9 @@ def computer_in_paris(monkeypatch):
 
 def test_the_zone_is_the_one_of_the_computer(computer_in_paris):
     winter, summer = (datetime(2026, month, 15, 12, 0, tzinfo=UTC) for month in (1, 7))
-    assert (clock_time(winter), clock_time(summer)) == ("13 h 00", "14 h 00")
+    assert [clock_time(winter), clock_time(summer)] == [unbroken("13_h_00"), unbroken("14_h_00")]
     # Seen from winter, a summer time keeps the clock of summer.
-    assert when(summer, winter) == "mercredi 15 juillet à 14 h 00"
+    assert when(summer, winter) == unbroken("mercredi 15 juillet à 14_h_00")
 
 
 @pytest.mark.parametrize(
@@ -83,18 +99,18 @@ def test_the_zone_is_the_one_of_the_computer(computer_in_paris):
     [
         (timedelta(seconds=-5), "moins d'une minute"),
         (timedelta(seconds=59), "moins d'une minute"),
-        (timedelta(minutes=1), "1 minute"),
-        (timedelta(minutes=5, seconds=50), "5 minutes"),
-        (timedelta(hours=1), "1 heure"),
-        (timedelta(hours=2, minutes=5), "2 h 05"),
-        (timedelta(hours=5), "5 heures"),
-        (timedelta(hours=23, minutes=59), "23 h 59"),
-        (timedelta(days=1), "1 jour"),
-        (timedelta(days=3, hours=2), "3 jours"),
+        (timedelta(minutes=1), "1_minute"),
+        (timedelta(minutes=5, seconds=50), "5_minutes"),
+        (timedelta(hours=1), "1_heure"),
+        (timedelta(hours=2, minutes=5), "2_h_05"),
+        (timedelta(hours=5), "5_heures"),
+        (timedelta(hours=23, minutes=59), "23_h_59"),
+        (timedelta(days=1), "1_jour"),
+        (timedelta(days=3, hours=2), "3_jours"),
     ],
 )
 def test_durations(length, text):
-    assert duration(length) == text
+    assert duration(length) == unbroken(text)
 
 
 @pytest.mark.parametrize(
@@ -119,5 +135,20 @@ def test_numbers(value, text):
 
 def test_units():
     assert percent(80) == "80\u202f%"
+    assert percent(2.5) == "2,5\u202f%"
+    assert measure(92.0, "m²") == "92\u202fm²"
     assert euros(350_000) == "350\u202f000\u202f€"
     assert euros(1250.5) == "1\u202f250,50\u202f€"
+
+
+@pytest.mark.parametrize(
+    ("sentence", "text"),
+    [
+        ("Ce site ne répond pas.", "Safti : ce site ne répond pas."),
+        ("À relire.", "Safti : à relire."),
+        ("Scout ne le lit plus.", "Safti : Scout ne le lit plus."),
+        ("", "Safti : "),
+    ],
+)
+def test_what_a_site_says_follows_its_name(sentence, text):
+    assert about("Safti", sentence) == text

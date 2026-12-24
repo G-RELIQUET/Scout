@@ -1,0 +1,755 @@
+/** What every page of Scout shares: the way in, the API, French wording, common parts.
+ *
+ * A page is an empty `<main id="main" class="page">` and a module that calls `start`:
+ *
+ *     import { api, h, start } from "/static/base.js";
+ *     start(async (main) => main.append(h("h1", {}, "Suivi")));
+ *
+ * No text ever becomes HTML: elements are made one by one with `h`. A listing may hold
+ * anything, and the browser refuses `innerHTML` and inline scripts or styles anyway.
+ */
+
+// --- Making elements -------------------------------------------------------------------
+
+const SVG = "http://www.w3.org/2000/svg";
+const PROPERTIES = new Set(["value", "checked", "disabled", "hidden", "open", "indeterminate"]);
+const LINK = /^(https?:\/\/|[/#?])/;
+
+const present = (child) => child || child === 0;
+
+/** A text as French prints it: no line starts with « : » or ends with « « », and apostrophes are
+ *  curved. Neither the API nor the listings write it so. */
+const printed = (text) =>
+  text.replace(/ (?=[:;?!»])|(?<=«) /g, "\u00a0").replace(/(?<=\p{L})'(?=[\p{L}\d«])/gu, "’");
+
+/** What may enter the page. */
+const ready = (children) =>
+  children.flat(Infinity).filter(present).map((child) =>
+    typeof child === "string" ? printed(child) : child);
+
+/** One element. `h("a", { href, class: ["button", main && "main"], onclick: open }, "Ouvrir")`
+ *
+ * - null and undefined leave out a property. So does false, except for `aria-…`, where it
+ *   is written « false ».
+ * - null, undefined, false and "" leave out a child. Lists of children are opened.
+ * - `class` takes a text or a list, `style` an object of CSS names, `data` an object.
+ * - Links only lead to the web or to Scout itself.
+ */
+export function h(tag, properties, ...children) {
+  const element = ["svg", "path"].includes(tag)
+    ? document.createElementNS(SVG, tag)
+    : document.createElement(tag);
+  // Ours have no bullets, and Safari then no longer says that they are lists.
+  if (["ul", "ol"].includes(tag)) element.setAttribute("role", "list");
+  for (const [name, value] of Object.entries(properties ?? {})) {
+    if (value === null || value === undefined) continue;
+    set(element, name, value);
+  }
+  element.append(...ready(children));
+  return element;
+}
+
+function set(element, name, value) {
+  if (name.startsWith("on")) {
+    element.addEventListener(name.slice(2), value);
+  } else if (name === "class") {
+    element.setAttribute("class", [value].flat().filter(Boolean).join(" "));
+  } else if (name === "style") {
+    for (const [key, one] of Object.entries(value)) element.style.setProperty(key, one);
+  } else if (name === "data") {
+    for (const [key, one] of Object.entries(value)) if (present(one)) element.dataset[key] = one;
+  } else if (name.startsWith("aria-")) {
+    element.setAttribute(name, value);
+  } else if (PROPERTIES.has(name)) {
+    element[name] = value;
+  } else if (value !== false && (name !== "href" || LINK.test(value))) {
+    element.setAttribute(name, value === true ? "" : value);
+  }
+}
+
+/** Empties an element, then fills it. */
+export function fill(element, ...children) {
+  element.replaceChildren(...ready(children));
+  return element;
+}
+
+/** Fills an element again. What had the focus in it gets it back: the same link, or the button
+ *  of the same name. Else `next()`, which is its first link or button. */
+export function refill(element, children, next = () => element.querySelector("a, button")) {
+  const held = element.contains(document.activeElement) ? document.activeElement : null;
+  const name = (one) => one.href ?? one.textContent;
+  fill(element, children);
+  if (!held) return;
+  const same = (one) => one.tagName === held.tagName && name(one) === name(held);
+  const all = [...element.querySelectorAll("a, button, summary")];
+  (all.find(same) ?? next())?.focus({ preventScroll: true });
+}
+
+/** Writes a text when it is a new one: a screen reader only says what has changed. */
+export function write(element, text) {
+  if (element.textContent !== printed(text)) fill(element, text);
+}
+
+const ICONS = {
+  met: "M5 12.5l4.5 4.5L19 7.5",
+  not_met: "M6 6l12 12M18 6L6 18",
+  unknown: "M8.5 9a3.5 3.5 0 1 1 5.2 3c-1.1.7-1.7 1.4-1.7 2.6M12 18.4v.1",
+  down: "M12 5v14M6 13l6 6 6-6",
+  up: "M12 19V5M6 11l6-6 6 6",
+  right: "M5 12h14M13 6l6 6-6 6",
+  left: "M19 12H5M11 6l-6 6 6 6",
+  open: "M6 9l6 6 6-6",
+  out: "M10 6H6v12h12v-4M13 5h6v6M19 5l-8 8",
+  add: "M12 5v14M5 12h14",
+  remove: "M7 7l10 10M17 7L7 17",
+  undo: "M8 7l-4 4 4 4M4 11h10a5 5 0 0 1 0 10h-3",
+  trash: "M5 7h14M10 4h4M7 7l1 13h8l1-13M10.5 11v5M13.5 11v5",
+  note: "M5 19l1-4L16 5l3 3L9 18zM14 7l3 3",
+  photo: "M4 8h3l2-3h6l2 3h3v11H4zM12 16.5a3.3 3.3 0 1 0 0-6.6 3.3 3.3 0 0 0 0 6.6z",
+  place:
+    "M12 21c-4-4-6-7.4-6-11a6 6 0 0 1 12 0c0 3.6-2 7-6 11z" +
+    "M12 12.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z",
+  pause: "M9 6v12M15 6v12",
+  play: "M8 5.5v13l10-6.5z",
+  again: "M19 12a7 7 0 1 1-2-4.9M19 4v4h-4",
+  import: "M12 4v11M7 10l5 5 5-5M5 20h14",
+  export: "M12 15V4M7 9l5-5 5 5M5 20h14",
+  alert: "M12 4L2.8 20h18.4zM12 10v4.5M12 17.3v.1",
+  info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5.5M12 7.6v.1",
+  search: "M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L20 20",
+  keyboard: "M3 6h18v12H3zM7 10h.1M11 10h.1M15 10h.1M18 10h.1M8 14h8",
+};
+
+/** A small drawing beside a word. Alone in a button, the button needs an `aria-label`. */
+export function icon(name) {
+  const line = h("path", { d: ICONS[name] });
+  return h("svg", { class: "icon", viewBox: "0 0 24 24", "aria-hidden": "true" }, line);
+}
+
+/** `button("keep", "Garder", keep)`. `kind` adds classes, `more` other properties. */
+export const button = (kind, words, onclick, more) =>
+  h("button", { class: ["button", kind], type: "button", onclick, ...more }, words);
+
+/** A link that looks like a button. `current`: it leads to what is already shown. */
+export const link = (href, words, kind = null, current = false) =>
+  h("a", { class: ["button", kind], href, "aria-current": current || null }, words);
+
+const DRAWINGS = {
+  house:
+    "M6 30L32 9l26 21M12 26v29h40V26M27 55V40h10v15" +
+    "M18 34h6v7h-6zM41 34h6v7h-6zM45 19v-8h5v12",
+  apartment:
+    "M14 57V9h36v48M8 57h48M21 17h6v7h-6zM37 17h6v7h-6z" +
+    "M21 30h6v7h-6zM37 30h6v7h-6zM28 57V44h8v13",
+  building:
+    "M8 57V21h20v36M28 57V8h28v49M4 57h56M14 28h8M14 36h8M14 44h8" +
+    "M35 16h6M45 16h5M35 25h6M45 25h5M35 34h6M45 34h5M39 57V44h8v13",
+  land:
+    "M4 45c10-9 19-3 28-7s17-12 28-7M4 54c12-9 20-3 30-7s16-10 26-6" +
+    "M8 35c8-6 14-3 21-6s12-9 20-7M40 23V9M40 9l11 4-11 4",
+  other: "M8 57V22L32 9l24 13v35M8 57h48M18 57V34h28v23M18 42h28M18 49h28",
+  search:
+    "M28 48a20 20 0 1 0 0-40 20 20 0 0 0 0 40zM42.5 42.5L58 58" +
+    "M18 28l10-8 10 8M21 26v11h14V26",
+  sign: "M32 58V8M14 14h30l8 7-8 7H14zM50 34H22l-8 7 8 7h28z",
+};
+
+/** A line drawing, for a property without a photo or a page without content. */
+export function drawing(name) {
+  const line = h("path", { d: DRAWINGS[name] ?? DRAWINGS.other });
+  return h("svg", { class: "drawing", viewBox: "0 0 64 64", "aria-hidden": "true" }, line);
+}
+
+// --- French wording ----------------------------------------------------------------------
+
+const MONEY = new Intl.NumberFormat("fr-FR", {
+  style: "currency",
+  currency: "EUR",
+  maximumFractionDigits: 0,
+});
+const NUMBER = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
+const DAY = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+const DATE = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+
+/** « 350 000 € ». */
+export const euros = (value) => MONEY.format(value);
+
+/** « 1 250 », « 92,5 ». */
+export const number = (value) => NUMBER.format(value);
+
+/** « 92 m² ». */
+export const area = (value) => `${number(value)}\u202fm²`;
+
+/** `count(3, "chambre")` is « 3 chambres ». `many` for an irregular plural. */
+export const count = (value, one, many = `${one}s`) =>
+  `${number(value)}\u00a0${value < 2 ? one : many}`;
+
+const midnight = (moment) =>
+  new Date(moment.getFullYear(), moment.getMonth(), moment.getDate());
+
+/** « aujourd'hui », « hier », « demain », « mardi 1er décembre », « 3 mars 2025 ». */
+export function day(iso) {
+  const moment = new Date(iso);
+  const apart = Math.round((midnight(moment) - midnight(new Date())) / 86_400_000);
+  const near = { "-1": "hier", 0: "aujourd'hui", 1: "demain" }[apart];
+  if (near) return near;
+  return (Math.abs(apart) < 180 ? DAY : DATE).format(moment).replace(/(?<!\d)1 /, "1er ");
+}
+
+/** « hier », « le mardi 15 décembre »: `day` inside a sentence. */
+export function dated(iso) {
+  const words = day(iso);
+  return /^(hier|demain|aujourd'hui)$/.test(words) ? words : `le ${words}`;
+}
+
+/** « 14 h 05 ». */
+export function clock(iso) {
+  const moment = new Date(iso);
+  return `${moment.getHours()}\u00a0h\u00a0${String(moment.getMinutes()).padStart(2, "0")}`;
+}
+
+/** « aujourd'hui à 14 h 05 ». */
+export const when = (iso) => `${day(iso)} à ${clock(iso)}`;
+
+/** « jusqu'à 14 h 05 », « jusqu'à demain, 9 h 00 », « jusqu'au mardi 15 décembre ». */
+function until(iso) {
+  const words = day(iso);
+  if (words === "aujourd'hui") return `jusqu'à ${clock(iso)}`;
+  return words === "demain" ? `jusqu'à demain, ${clock(iso)}` : `jusqu'au ${words}`;
+}
+
+/** A date that programs can read too. `wording` is `day`, `dated`, `when` or `clock`. */
+export const time = (iso, wording = when) => h("time", { datetime: iso }, wording(iso));
+
+// --- The way in, and the API ---------------------------------------------------------------
+
+const KEY = "scout-key";
+
+/** An answer that isn't a success. `message` is French and may be shown as it is. */
+export class Refusal extends Error {
+  constructor(status, message, problems = []) {
+    super(message);
+    this.status = status;
+    this.problems = problems;
+  }
+}
+
+const SILENCE =
+  "Le tableau de bord ne répond plus. Regardez la fenêtre où vous l'avez lancé, " +
+  "ou relancez-le avec « scout dashboard ».";
+
+async function send(address, { method = "GET", body, signal, keepalive } = {}) {
+  const headers = { Authorization: `Bearer ${localStorage.getItem(KEY) ?? ""}` };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  let response;
+  try {
+    response = await fetch(`/api${address}`, {
+      method,
+      signal,
+      keepalive,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new Refusal(0, SILENCE);
+  }
+  if (response.status === 204) return null;
+  const answer = await response.json().catch(() => null);
+  if (response.ok) return answer;
+  throw new Refusal(response.status, answer?.message ?? SILENCE, answer?.problems);
+}
+
+const ticket = () => new URLSearchParams(location.hash.slice(1)).get("ticket");
+
+/** Turns the ticket of the address, good once, into the key that this browser keeps. */
+async function enter() {
+  if (!ticket()) return;
+  try {
+    const { key } = await send("/session", { method: "POST", body: { ticket: ticket() } });
+    if (key !== localStorage.getItem(KEY)) forget();
+    localStorage.setItem(KEY, key);
+  } catch (error) {
+    if (error.status !== 403) throw error; // used, or too old: an earlier key may still do
+  }
+  history.replaceState(null, "", location.pathname + location.search);
+}
+
+/** Another key is another folder of Scout: the notes left here are about other properties. */
+function forget() {
+  for (const name of Object.keys(localStorage)) {
+    if (name.startsWith("scout-")) localStorage.removeItem(name);
+  }
+}
+
+let entered = null;
+let locked = false;
+
+/** Asks the API: `await api("/searches", { method: "POST", body })`. Throws a `Refusal`.
+ *  With `keepalive`, a small request reaches it even if the page is closed meanwhile. */
+export async function api(address, options) {
+  try {
+    await (entered ??= enter());
+  } catch (error) {
+    entered = null; // the ticket was not used: the next call shows it again
+    throw error;
+  }
+  try {
+    return await send(address, options);
+  } catch (error) {
+    if (error.status === 401) showLocked();
+    throw error;
+  }
+}
+
+/** `path("/estates", { id: 3, tab: null })` is « /estates?id=3 ». A list repeats its name. */
+export function path(base, parameters) {
+  const given = new URLSearchParams();
+  for (const [name, value] of Object.entries(parameters)) {
+    for (const one of [value].flat()) if (present(one)) given.append(name, one);
+  }
+  return given.size ? `${base}?${given}` : base;
+}
+
+/** What the address of the page asks for: `asked("id")`. */
+export const asked = (name) => new URLSearchParams(location.search).get(name);
+
+// --- The page -------------------------------------------------------------------------------
+
+const PAGES = [
+  ["/", "Nouveautés"],
+  ["/suivi", "Suivi"],
+  ["/recherche", "Ma recherche"],
+  ["/sources", "Sources"],
+  ["/etat", "État"],
+];
+
+/** Draws the page: `render(main)` fills it, and may throw a `Refusal`, which is then shown.
+ *  `shapes` are those of what it waits for, when a few lines of text look like nothing there. */
+export function start(render, shapes = () => ["60%", "85%", "70%", "40%"].map(shape)) {
+  const main = document.getElementById("main");
+  main.tabIndex = -1;
+  const links = PAGES.map(([address, name]) =>
+    h("a", { href: address, "aria-current": address === location.pathname ? "page" : null }, name),
+  );
+  document.body.prepend(
+    h("a", { class: "skip", href: "#main" }, "Aller au contenu"),
+    h("header", { class: "top" },
+      h("a", { class: "home", href: "/" }, mark(), "Scout"),
+      h("nav", { "aria-label": "Pages" }, links),
+      state,
+    ),
+    demo,
+  );
+  document.body.append(h("div", { class: "say" }, messages, alerts), spoken);
+  addEventListener("keydown", ({ key }) => key === "Escape" && unsay());
+  // What takes the place of a button or of a link was not there when the user aimed. The second
+  // click of a double click does not count for it, nor does Enter when it is held down.
+  let aimed = null;
+  addEventListener("click", (event) => {
+    if (event.detail < 2) aimed = event.target;
+    else if (!aimed?.checkVisibility()) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, true);
+  addEventListener("keydown", (event) => {
+    const presses = event.key === "Enter" && event.target.matches("a, button");
+    if (presses && event.repeat) event.preventDefault();
+  });
+  // Where the letters are wide, the bar may scroll: show the name of this page.
+  const here = document.querySelector(".top [aria-current]");
+  here?.scrollIntoView({ block: "nearest", inline: "center" });
+  // The address of a new ticket, pasted in this tab, does not load the page again by itself.
+  addEventListener("hashchange", () => ticket() && location.reload());
+  every(10_000, refreshStatus);
+  const waiting = { class: "waiting stack", "aria-hidden": "true" };
+  fill(main, h("div", waiting, h("h1", {}, pageName()), shapes()));
+  return reload(main, render);
+}
+
+const pageName = () => document.title.split(" · ")[0];
+
+/** A grey shape, of this width, in place of words to come. */
+export const shape = (width) =>
+  h("div", { class: "skeleton", style: { width, height: "1.25rem" } });
+
+/** The blaze of a trail: Scout has been this way. */
+function mark() {
+  return h("svg", { viewBox: "4 5 16 14", width: 20, height: 17.5, "aria-hidden": "true" },
+    h("path", { d: "M4 5h16v6H4z", fill: "var(--blaze)" }),
+    h("path", { d: "M4 13h16v6H4z", fill: "var(--act)" }),
+  );
+}
+
+/** Draws again, for instance after a change. What was there stays until `render` fills it.
+ *  When it takes away what had the focus, the keyboard goes on from the title of the page. */
+export async function reload(main, render) {
+  const held = main.contains(document.activeElement);
+  let failed = false;
+  main.setAttribute("aria-busy", "true");
+  try {
+    await render(main);
+  } catch (error) {
+    if (!locked) {
+      fill(main, h("div", { class: "stack" }, h("h1", {}, pageName()), problem(error, again)));
+      failed = true;
+    }
+  } finally {
+    main.removeAttribute("aria-busy");
+  }
+  if (held && !main.contains(document.activeElement)) {
+    const next = main.querySelector(failed ? "button" : "h1") ?? main;
+    if (!failed) next.tabIndex = -1;
+    next.focus();
+  }
+
+  async function again() {
+    await reload(main, render);
+    refreshStatus(); // the top bar may have said that the dashboard was silent
+  }
+}
+
+function showLocked() {
+  if (locked) return;
+  locked = true;
+  state.remove();
+  const title = h("h1", { tabindex: -1 }, "Ouvrez Scout depuis votre terminal");
+  fill(
+    document.getElementById("main"),
+    h("div", { class: "empty" },
+      drawing("sign"),
+      title,
+      h("p", {}, "Votre tableau de bord ne s'ouvre qu'à vous. Ce navigateur n'a pas sa clé."),
+      h("p", {},
+        "Dans un terminal, tapez ",
+        h("code", {}, "scout dashboard"),
+        " : cette page s'ouvrira de nouveau, avec la clé.",
+      ),
+    ),
+  );
+  title.focus();
+}
+
+/** What went wrong, with a way to try again. */
+export function problem(error, retry) {
+  const again = { class: "button small", type: "button", onclick: retry };
+  return notice("alert", h("p", {}, wordsOf(error)), retry && h("button", again, "Réessayer"));
+}
+
+function wordsOf(error) {
+  if (error instanceof Refusal) return error.message;
+  console.error(error);
+  return "Cette page a rencontré un problème. Rechargez-la, puis réessayez.";
+}
+
+/** A message in the page. `kind`: "info", "new" or "alert". */
+export function notice(kind, content, ...actions) {
+  return h("div", { class: ["notice", kind], role: kind === "alert" ? "alert" : null },
+    icon(kind === "alert" ? "alert" : "info"),
+    h("div", {}, content),
+    actions,
+  );
+}
+
+/** A page or a list with nothing in it: says why, and what to do. */
+export function empty(picture, title, text, ...actions) {
+  return h("div", { class: "empty" },
+    drawing(picture),
+    h("h2", {}, title),
+    h("p", { class: "soft" }, text),
+    actions.flat().some(present) && h("div", { class: "row" }, actions),
+  );
+}
+
+// Both are in the page from the start: a screen reader only says what enters them later.
+const messages = h("div", { role: "status" });
+const alerts = h("div", { role: "alert" });
+
+/** A short message at the bottom. It leaves by itself, unless the pointer is on it. An `alert`
+ *  stays until the user closes it, or tries again: it may take time to read. */
+export function say(text, { alert = false } = {}) {
+  const before = document.activeElement;
+  const close = () => {
+    unsay();
+    before.focus({ preventScroll: true });
+  };
+  const line = h("p", { class: alert && "alert" },
+    h("span", {}, text),
+    alert && h("button", { type: "button", onclick: close }, "Fermer"),
+  );
+  unsay();
+  (alert ? alerts : messages).append(line);
+  const leave = () => (line.matches(":hover") ? setTimeout(leave, 1000) : line.remove());
+  if (!alert) setTimeout(leave, 5_000);
+}
+
+/** Also what Escape does: a message may hide what the keyboard is on. */
+function unsay() {
+  messages.replaceChildren();
+  alerts.replaceChildren();
+}
+
+/** Runs an action of the user: the button waits, a failure is said. True when it went well. */
+export async function attempt(button, action) {
+  if (button?.ariaBusy === "true") return false;
+  alerts.replaceChildren(); // the failure of the last try, which this one may mend
+  if (button) button.ariaBusy = "true";
+  try {
+    await action();
+    return true;
+  } catch (error) {
+    if (!locked) say(wordsOf(error), { alert: true });
+    return false;
+  } finally {
+    if (button) button.ariaBusy = null;
+  }
+}
+
+/** For a button that takes back what it did when it is pressed again: a double click would do
+ *  nothing. `button(null, "Trop cher", once(explain))`. */
+export const once = (action) => (event) => event.detail < 2 && action(event);
+
+/** Asks before what can't be undone: `if (await confirmed("Supprimer ?", why, "Supprimer"))`. */
+export function confirmed(title, text, label) {
+  return new Promise((resolve) => {
+    const closed = () => {
+      dialog.remove();
+      resolve(dialog.returnValue === "yes");
+    };
+    const words = { "aria-labelledby": "confirm-title", "aria-describedby": "confirm-text" };
+    const dialog = h("dialog", { class: "dialog", role: "alertdialog", ...words, onclose: closed },
+      h("form", { method: "dialog", class: "stack" },
+        h("h2", { id: "confirm-title" }, title),
+        h("p", { id: "confirm-text" }, text),
+        h("div", { class: "row" },
+          h("button", { class: "button danger", value: "yes" }, label),
+          h("button", { class: "button", value: "no", autofocus: true }, "Annuler"),
+        ),
+      ),
+    );
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+
+// --- Between the tabs of the browser ------------------------------------------------------------
+
+const others = new BroadcastChannel("scout");
+
+/** Tells the other tabs what the user has just decided of a property: `{ id, wanted, note }`,
+ *  where `wanted` is `{ choice, reason }`, or null when it is to be sorted again. */
+export const tellOthers = (news) => others.postMessage(news);
+export const onOthers = (hear) =>
+  others.addEventListener("message", ({ data }) => hear(data));
+
+// --- How Scout is doing ----------------------------------------------------------------------
+
+const state = h("a", { class: "state", href: "/etat" }, "…");
+const spoken = h("p", { class: "hidden-text", role: "status" });
+const demo = h("aside", { class: "demo", "aria-label": "Démonstration", hidden: true },
+  "Démonstration : ces annonces sont inventées, sans photos, et tout s'efface à la fin.");
+const watchers = new Set();
+let lastStatus = null;
+
+/** Calls `show(status)` now if it is known, then every ten seconds. See `StatusSent`.
+ *  `status.silent` is true when the dashboard has stopped answering since. */
+export function onStatus(show) {
+  watchers.add(show);
+  if (lastStatus?.version) show(lastStatus);
+}
+
+/** Asks at once, for instance after a request to the loop. */
+export async function refreshStatus() {
+  try {
+    lastStatus = await api("/status");
+  } catch (error) {
+    if (locked) return;
+    lastStatus = { ...lastStatus, silent: true };
+  }
+  const [kind, words, address = "/etat", end = ""] = stateOf(lastStatus);
+  // The page « État » says it by itself.
+  const isNews = ![undefined, kind].includes(state.dataset.state) && location.pathname !== "/etat";
+  if (isNews) fill(spoken, lastStatus.silent ? SILENCE : `${words}${end}.`);
+  state.dataset.state = kind;
+  state.href = address;
+  state.title = lastStatus.sentence ?? "";
+  if (state.textContent !== printed(words + end)) {
+    fill(state, h("span", {}, words, h("span", { class: "end" }, end)));
+  }
+  demo.hidden = !lastStatus.demo;
+  if (lastStatus.version) for (const show of watchers) show(lastStatus);
+}
+
+/** Runs `action` now, then regularly, but only while the page can be seen. */
+function every(milliseconds, action) {
+  let next = null;
+  let running = false;
+  const turn = async () => {
+    clearTimeout(next);
+    if (running || locked || document.hidden) return;
+    running = true;
+    try {
+      await action();
+    } catch (error) {
+      wordsOf(error); // the top bar already says that the dashboard is silent
+    }
+    running = false;
+    next = setTimeout(turn, milliseconds);
+  };
+  document.addEventListener("visibilitychange", turn);
+  turn();
+}
+
+/** « running », « paused », « trouble » or « stopped », the few words of the top bar, the page
+ *  that says more, and when it ends, which is left out where there is no room for it. A site in
+ *  trouble is no alarm as long as Scout reads the others. */
+function stateOf(status) {
+  if (status.silent) return ["trouble", "Ne répond plus"];
+  if (!status.alive) return ["stopped", "Scout est arrêté"];
+  if (status.status === "paused") {
+    return ["paused", "En pause", "/etat", status.resume_at && ` ${until(status.resume_at)}`];
+  }
+  if (status.lacks === "search") return ["paused", "Aucune recherche", "/recherche"];
+  if (status.lacks === "site") return ["paused", "Sites éteints", "/sources"];
+  const { problems, unread, sites, working_on } = status;
+  if (problems.length > unread.length) return ["trouble", count(problems.length, "problème")];
+  if (unread.length && unread.length === sites.length) {
+    return ["trouble", "Aucun site lu", "/sources"];
+  }
+  if (working_on.length) return ["running", "Recherche en cours"];
+  if (!unread.length) return ["running", "En marche"];
+  return ["running", count(unread.length, "site non lu", "sites non lus"), "/sources"];
+}
+
+/** Leaves a request to the loop, « pause », « resume » or « run_now », and gives its answer. */
+export async function ask(kind) {
+  const { id } = await api("/controls", { method: "POST", body: { kind } });
+  return answerTo(id);
+}
+
+/** The answer of the loop to a request, or null when it takes more than half a minute. */
+export async function answerTo(id) {
+  for (let turn = 0; turn < 30; turn += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const { answer } = await api(`/controls/${id}`);
+    if (answer) {
+      refreshStatus();
+      return answer;
+    }
+  }
+  return null;
+}
+
+// --- A field that proposes --------------------------------------------------------------------
+
+let suggestions = 0;
+
+/** Makes a text field propose while the user types: towns, for instance.
+ *
+ *     const town = suggest(h("input", { id: "town" }), {
+ *       find: (text) => api(path("/towns", { text })),
+ *       label: (town) => town.label,
+ *       choose: (town) => add(town),
+ *     });
+ *     field.append(town.element);
+ *
+ * - `find(text)` gives a list, or the promise of one. `null` closes the list.
+ * - `choose(found)` gets the one that is picked. The field is emptied first.
+ * - Arrows move, Enter picks and never sends the form, Escape closes. For whoever types faster
+ *   than the answers come, Enter first waits for the right ones: « Nant » is a town too.
+ * - `none` is said when nothing is found.
+ * - `propose(list)` shows a list that was found another way, on the click of a button.
+ */
+export function suggest(input, { find, label, choose, none = "Rien à ce nom.", least = 2 }) {
+  const id = `suggest-${(suggestions += 1)}`;
+  // Not on the way of Tab, even when it is long enough to scroll.
+  const about = { id, role: "listbox", "aria-label": "Propositions", tabindex: -1 };
+  const list = h("ul", { ...about, hidden: true });
+  const told = h("p", { class: "hidden-text", role: "status" });
+  let found = [];
+  let typed = "";
+  let active = -1;
+  let turn = 0;
+  let wait = null;
+
+  const close = () => {
+    clearTimeout(wait);
+    turn += 1; // an answer still on its way is forgotten
+    found = [];
+    active = -1;
+    list.hidden = true;
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+  };
+  const point = (index) => {
+    active = index;
+    [...list.children].forEach((line, i) => line.setAttribute("aria-selected", i === index));
+    input.setAttribute("aria-activedescendant", `${id}-${index}`);
+    list.children[index].scrollIntoView({ block: "nearest" });
+  };
+  const pick = (index) => {
+    const picked = found[index];
+    close();
+    input.value = "";
+    fill(told);
+    choose(picked);
+    // The arrows may have scrolled the page to show the last proposals.
+    if (document.activeElement === input) input.scrollIntoView({ block: "nearest" });
+  };
+  const propose = (answer, text = input.value.trim()) => {
+    close();
+    if (!answer) return;
+    found = answer;
+    typed = text;
+    const lines = found.map((one, index) =>
+      h("li", { id: `${id}-${index}`, role: "option", onclick: () => pick(index) }, label(one)),
+    );
+    const nothing = { role: "option", class: "soft", "aria-disabled": "true" };
+    fill(list, lines.length ? lines : h("li", nothing, none));
+    fill(told, lines.length ? count(lines.length, "proposition") : none);
+    list.hidden = false;
+    input.setAttribute("aria-expanded", "true");
+    if (lines.length) point(0);
+  };
+  const look = async () => {
+    const text = input.value.trim();
+    if (text.length < least) return propose(null);
+    const mine = (turn += 1);
+    let answer = null;
+    try {
+      answer = await find(text);
+    } catch (error) {
+      if (mine === turn && !locked) say(wordsOf(error), { alert: true });
+    }
+    if (mine === turn) propose(answer, text);
+  };
+
+  Object.entries({
+    role: "combobox",
+    autocomplete: "off",
+    spellcheck: "false",
+    "aria-autocomplete": "list",
+    "aria-expanded": "false",
+    "aria-controls": id,
+  }).forEach(([name, value]) => input.setAttribute(name, value));
+  input.addEventListener("input", () => {
+    clearTimeout(wait);
+    turn += 1; // the answer on its way is for another text
+    wait = setTimeout(look, 150);
+  });
+  input.addEventListener("keydown", (event) => {
+    if (event.isComposing) return;
+    const moves = { ArrowDown: 1, ArrowUp: found.length - 1 };
+    const isRight = found.length && typed === input.value.trim();
+    if (event.key === "Enter") isRight ? pick(active) : look();
+    else if (event.key in moves && found.length) point((active + moves[event.key]) % found.length);
+    else if (event.key === "Escape" && !list.hidden) close();
+    else return;
+    event.preventDefault();
+  });
+  input.addEventListener("blur", close);
+  list.addEventListener("mousedown", (event) => event.preventDefault()); // the field keeps focus
+
+  return { element: h("div", { class: "suggest" }, input, list, told), propose, close };
+}

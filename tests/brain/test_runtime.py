@@ -317,6 +317,66 @@ def test_cancelled_the_command_is_killed(claude, fake, request_, call):
     assert all(is_gone(process) for process in run["processes"])
 
 
+def test_cancelled_while_it_starts_the_command_is_killed_too(claude, fake, monkeypatch):
+    """On a busy computer, it is at work with its helpers before Scout has it in hand."""
+    fake.hangs("usage")
+    start = asyncio.create_subprocess_exec
+
+    async def slowly(*command: str, **options) -> asyncio.subprocess.Process:
+        process = await start(*command, **options)
+        while not fake.received("usage"):  # noqa: ASYNC110 (another process writes it)
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.2)
+        return process
+
+    async def scenario() -> None:
+        running = asyncio.create_task(claude.usage())
+        while not fake.received("usage"):  # noqa: ASYNC110 (another process writes it)
+            await asyncio.sleep(0.01)
+        running.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await running
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", slowly)
+    asyncio.run(asyncio.wait_for(scenario(), 25))
+    (run,) = fake.received("usage")
+    assert all(is_gone(process) for process in run["processes"])
+
+
+HELPER = """
+import sys, time
+from pathlib import Path
+Path("started").touch()
+sys.stdin.read()  # until the other one is killed
+time.sleep(0.2)
+"""
+LEAVES_A_HELPER = f"""
+import subprocess, sys, time
+apart = {{"stdin": subprocess.PIPE, "start_new_session": True}}
+helper = subprocess.Popen([sys.executable, "-c", {HELPER!r}], **apart)
+time.sleep(60)
+"""
+
+
+def test_killed_its_output_is_read_to_the_end(tmp_path):
+    """Even when a helper out of reach still holds it: else a connection would stay half open."""
+
+    async def scenario() -> bool:
+        process = await asyncio.create_subprocess_exec(
+            sys.executable, "-c", LEAVES_A_HELPER, stdout=subprocess.PIPE, cwd=tmp_path
+        )
+        running = asyncio.create_task(runtime._finish(process))
+        await asyncio.sleep(0)  # cancelled before it begins, it would do nothing at all
+        while not (tmp_path / "started").exists():  # noqa: ASYNC110 (another process writes it)
+            await asyncio.sleep(0.01)
+        running.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await running
+        return process.stdout.at_eof()
+
+    assert asyncio.run(asyncio.wait_for(scenario(), 25))
+
+
 @pytest.mark.parametrize(
     ("request_", "expected"),
     [("status", BrainReplyError), ("usage", GaugeUnreadableError), ("ask", BrainReplyError)],

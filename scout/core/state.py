@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
+from scout.core.listing import Kind
 from scout.core.settings import Settings
 
 
@@ -69,8 +70,14 @@ class ControlKind(StrEnum):
     PAUSE = "pause"
     RESUME = "resume"
     RUN_NOW = "run_now"
-    SEARCH_CHANGED = "search_changed"  # answered from milestone 2
+    SEARCH_CHANGED = "search_changed"
     TEST_MAILBOX = "test_mailbox"  # answered from milestone 5
+    UNKNOWN = "unknown"  # asked by a newer Scout. Never asked by this one
+
+    @classmethod
+    def _missing_(cls, value: object) -> "ControlKind | None":
+        """A request that can't be read would block all those behind it."""
+        return cls.UNKNOWN if isinstance(value, str) else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,3 +127,57 @@ class BrainCall:
     output_tokens: int | None
     duration_ms: int
     succeeded: bool
+
+
+class SourceStatus(StrEnum):
+    NEW = "new"  # not surveyed yet
+    WORKING = "working"
+    PAUSED = "paused"  # the site refused: left alone until ``paused_until``
+    UNREACHABLE = "unreachable"  # no answer: tried again at the next pass, or when it asks to
+    CHANGED = "changed"  # Scout no longer understands it
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SourceInfo:
+    """A site that this version of Scout can read."""
+
+    key: str  # "safti", also the ``source`` of its listings
+    label: str  # "Safti"
+    home: str  # "https://www.safti.fr"
+    kinds: frozenset[Kind]  # what it publishes, so that a gap is shown
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SourceState:
+    """How a site is doing. A site in trouble is shown as such, never as an empty one."""
+
+    info: SourceInfo
+    enabled: bool = True  # the user's choice
+    status: SourceStatus = SourceStatus.NEW
+    problem: str | None = None  # French, shown after its name: « Ce site ne répond pas. »
+    paused_until: datetime | None = None
+    refusals: int = 0  # in a row
+    unreadable: int = 0  # pages in a row that Scout could not read
+    tried_at: datetime | None = None
+    surveyed_at: datetime | None = None  # its last complete survey
+    listed: int | None = None  # sale listings in its whole list then
+    unplaced: int | None = None  # those whose town Scout did not recognise: never looked at
+
+
+class RequestPurpose(StrEnum):
+    ROBOTS = "robots"
+    LIST = "list"  # a file that lists the listings
+    PAGE = "page"  # the only ones that count in the daily limit
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Request:
+    """One request sent to a site."""
+
+    id: int
+    site: str  # the key of its source
+    purpose: RequestPurpose
+    url: str
+    sent_at: datetime
+    ended_at: datetime | None = None  # None while it goes on, or cut by a stop
+    status: int | None = None  # the HTTP code. None: no answer

@@ -1,0 +1,68 @@
+"""The local API: what the pages read and what the user asks. One module per subject.
+
+Routes are plain functions, run in threads. They know nothing of who is asking:
+``scout.dashboard.auth`` stands before them.
+"""
+
+import logging
+from collections.abc import Sequence
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
+
+from scout.core.errors import CriteriaError, ScoutError, StoreError, ToFix
+from scout.dashboard.api import decisions, listings, places, searches, sources, status
+from scout.dashboard.api.tools import Tools, Unable
+from scout.dashboard.schemas import Problem
+
+log = logging.getLogger(__name__)
+
+_MISREAD = "Scout n'a pas compris cette demande. Rechargez la page, puis réessayez."
+_CRASH = (
+    "Scout a rencontré un problème inattendu. Réessayez. Si cela continue, le détail est"
+    " dans son journal, dashboard.log."
+)
+
+
+def install(app: FastAPI, tools: Tools) -> None:
+    """Every route under ``/api``, and one shape for whatever goes wrong: ``Problem``.
+
+    The sentence of a ``ScoutError`` or of ``Unable`` is shown as it is. Any other error
+    comes from a page that is out of date, or from a bug.
+    """
+    app.state.tools = tools
+    for module in (listings, decisions, searches, places, sources, status):
+        app.include_router(module.router, prefix="/api")
+    app.add_exception_handler(ScoutError, _expected)
+    app.add_exception_handler(HTTPException, _refused)
+    app.add_exception_handler(RequestValidationError, _misread)
+    app.add_exception_handler(Exception, _unexpected)
+
+
+def _answer(code: int, message: str, problems: Sequence[ToFix] = ()) -> JSONResponse:
+    return JSONResponse(Problem(message=message, problems=list(problems)).model_dump(), code)
+
+
+async def _expected(request: Request, error: ScoutError) -> JSONResponse:
+    if isinstance(error, CriteriaError):  # how much to fix, not what: see ``_misread``
+        log.warning("%s: search refused, %d to fix", request.url.path, len(error.problems))
+        return _answer(422, str(error), error.problems)
+    log.warning("%s: %s", type(error).__name__, error, exc_info=error.__cause__)
+    return _answer(503 if isinstance(error, StoreError) else 400, str(error))
+
+
+async def _refused(request: Request, error: HTTPException) -> JSONResponse:
+    return _answer(error.status_code, error.detail if isinstance(error, Unable) else _MISREAD)
+
+
+async def _misread(request: Request, error: RequestValidationError) -> JSONResponse:
+    # Where, not what: a search is the user's own business.
+    log.warning("%s: %s", request.url.path, [(e["loc"], e["type"]) for e in error.errors()])
+    return _answer(422, _MISREAD)
+
+
+async def _unexpected(request: Request, error: Exception) -> JSONResponse:
+    log.error("%s %s", request.method, request.url.path, exc_info=error)
+    return _answer(500, _CRASH)

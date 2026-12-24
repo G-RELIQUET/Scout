@@ -1,0 +1,115 @@
+"""The sentence of a listing that speaks of a criterion."""
+
+import pytest
+
+from scout.core.criteria import CRITERIA
+from scout.core.listing import SaleForm
+from scout.core.mentions import _LONGEST, _WORDS, mention
+
+BY_LAW = (
+    "Les informations sur les risques auxquels ce bien est exposé sont disponibles sur le site"
+    " Géorisques."
+)
+
+
+def test_whatever_a_description_may_settle_has_its_words():
+    spoken_of = {key for key, spec in CRITERIA.items() if spec.described and spec.judged_from < 7}
+    computed = {"price_margin", "price_per_m2"}
+    its_own_way = {"words", "sale_forms"}  # the user's words, and one entry per kind of sale
+    assert set(_WORDS) == (spoken_of - computed - its_own_way) | set(SaleForm)
+
+
+@pytest.mark.parametrize(
+    ("key", "sentence"),
+    [
+        ("detached", "Maison jumelée par le garage."),
+        ("detached", "Maison SEMI-INDIVIDUELLE."),
+        ("newness", "Construction neuve."),
+        ("condition", "Toiture refaite en 2019."),
+        (SaleForm.LIFE_ANNUITY, "Vente en viager occupé."),
+        (SaleForm.BARE_OWNERSHIP, "Vendu en nue-propriété."),
+        (SaleForm.AUCTION, "Vente notariale interactive."),
+        (SaleForm.TENANTED, "Bail en cours."),
+        (SaleForm.TENANTED, "Vendu occupé."),
+        (SaleForm.TENANTED, "La maison est actuellement occupée."),
+        (SaleForm.TENANTED, "Loyer de 650 € par mois."),
+        (SaleForm.MANAGED_RESIDENCE, "Studio en résidence étudiante."),
+        (SaleForm.MANAGED_RESIDENCE, "Résidence avec services."),
+        ("condo_fees", "Charges de copropriété : 1 200 € par an."),
+        ("land_area", "Sur une parcelle de 6 ares."),
+        ("bathrooms", "Une salle d’eau à l’étage."),
+        ("single_level", "Chambre au rez-de-chaussée."),
+        ("garden", "Beau potager."),
+        ("outdoor_spaces", "Terrasse de 20 m²."),
+        ("pool", "Terrain piscinable."),
+        ("orientations", "Séjour exposé sud."),
+        ("orientations", "Plein ouest."),
+        ("views", "Sans vis-à-vis."),
+        ("parking", "Un carport."),
+        ("storage_rooms", "Combles aménageables."),
+        ("floor", "Au 3e étage."),
+        ("lift", "Sans ascenseur."),
+        ("energy_class", "DPE en cours."),
+        ("ghg_class", "GES : B."),
+        ("heating", "Pompe à chaleur de 2022."),
+        ("year_built", "Maison des années 70."),
+    ],
+)
+def test_a_sentence_is_found_by_its_words(key, sentence):
+    text = f"Une belle annonce. {sentence} À visiter sans tarder."
+    assert mention(text, key) == sentence
+
+
+@pytest.mark.parametrize(
+    ("key", "text"),
+    [
+        ("orientations", BY_LAW),
+        ("orientations", BY_LAW.replace(" sont", ", y compris au débroussaillement, sont")),
+        ("parking", "Boxeur et garagiste s’abstenir."),
+        ("ghg_class", "Une gestion sans souci."),
+        ("floor", "Un étagement de terrasses."),
+        (SaleForm.TENANTED, "La cuisine occupe le rez-de-jardin."),
+        ("garden", ""),
+        ("price", "Prix : 200 000 €."),  # no text settles a price: it has no words
+    ],
+)
+def test_a_word_that_only_looks_alike_is_left_alone(key, text):
+    assert mention(text, key) is None
+
+
+def test_what_the_law_adds_does_not_hide_the_exposure():
+    assert mention(f"{BY_LAW} Jardin exposé sud-ouest.", "orientations") == (
+        "Jardin exposé sud-ouest."
+    )
+
+
+def test_the_first_sentence_speaks_whatever_the_order_of_the_questions():
+    text = "Vendu loué. Vente aux enchères."
+    for of in (("auction", "tenanted"), ("tenanted", "auction")):
+        assert mention(text, *of) == "Vendu loué."
+
+
+@pytest.mark.parametrize(
+    ("text", "quote"),
+    [
+        ("Maison\nGarage double\nCave", "Garage double"),
+        ("Au rez-de-chaussée :\n  •  Garage\n  •  Cave", "Garage"),
+        ("Séjour - Garage - Cave", "Garage"),
+        ("Séjour de 30,5 m², garage. Cave.", "Séjour de 30,5 m², garage."),
+        ("Avec   un\tgarage !", "Avec un garage !"),
+        ("Un garage", "Un garage"),
+    ],
+)
+def test_a_quote_is_one_sentence_or_one_line(text, quote):
+    assert mention(text, "parking") == quote
+
+
+@pytest.mark.parametrize(
+    ("before", "after"), [("", "suite " * 60), ("début " * 60, ""), ("début " * 60, "suite " * 60)]
+)
+def test_an_endless_sentence_is_cut_around_the_word(before, after):
+    quote = mention(f"{before}garage {after}".strip(), "parking")
+    assert "garage" in quote
+    assert len(quote) <= _LONGEST + len("… ") + len(" …")
+    assert (quote.startswith("… "), quote.endswith(" …")) == (bool(before), bool(after))
+    assert set(quote.split()) <= {"…", "début", "garage", "suite"}, "no word is cut in two"

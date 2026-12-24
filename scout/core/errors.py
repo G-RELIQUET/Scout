@@ -4,6 +4,9 @@ The message is one or two French sentences for someone who does not program:
 what happened, then what to do. Technical detail goes to the log, never here.
 """
 
+from collections.abc import Sequence
+from dataclasses import dataclass
+
 
 class ScoutError(Exception):
     """Base class. ``str(error)`` can be shown to the user as is."""
@@ -13,8 +16,20 @@ class SettingsError(ScoutError):
     """``scout.yaml`` holds a value Scout can't use."""
 
 
+@dataclass(frozen=True, slots=True)
+class ToFix:
+    """One thing to fix before a search can run."""
+
+    key: str  # of the criterion, or « name » for the name of the search
+    text: str  # French, to be shown as it is
+
+
 class CriteriaError(ScoutError):
     """A search is incomplete, contradictory or unreadable."""
+
+    def __init__(self, message: str, problems: Sequence[ToFix] = ()) -> None:
+        super().__init__(message)
+        self.problems = tuple(problems)  # none when the message says it all
 
 
 class StoreError(ScoutError):
@@ -22,7 +37,11 @@ class StoreError(ScoutError):
 
 
 class AlreadyRunningError(ScoutError):
-    """Another loop already works on this data folder."""
+    """Another one already works on this data folder."""
+
+
+class DashboardError(ScoutError):
+    """The dashboard can't start."""
 
 
 class BrainError(ScoutError):
@@ -47,3 +66,39 @@ class BudgetReachedError(BrainError):
 
 class BrainReplyError(BrainError):
     """Claude gave no answer, or one outside the imposed format."""
+
+
+class SourceError(ScoutError):
+    """One site can't be read for now. The others go on."""
+
+
+class SiteRefusedError(SourceError):
+    """The site said no. Never insist: Scout leaves it alone for a while."""
+
+
+class SiteUnreachableError(SourceError):
+    """No answer, or a failure on the site's side. Worth another try at the next pass."""
+
+
+class SiteBrokenError(SiteUnreachableError):
+    """The second case: it did answer, so the user's own connection works."""
+
+
+class SiteChangedError(SourceError):
+    """The site answers, but Scout no longer understands it."""
+
+
+class PageClosedError(SourceError):
+    """``robots.txt`` asks robots not to open this address."""
+
+
+class PageGoneError(SourceError):
+    """There is no such page any more: 404, 410, or sent to another one."""
+
+
+class SoldError(PageGoneError):
+    """The page is there, and it is the one that says so: sold, under offer, withdrawn."""
+
+
+class DailyLimitError(SourceError):
+    """Enough pages of this site for one day. The others wait for tomorrow."""

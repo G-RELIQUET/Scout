@@ -1,0 +1,391 @@
+"""What the pages and the API say to each other, in JSON.
+
+Values are raw: euros, m², moments in ISO 8601 with their zone. The pages give them
+their French form (``static/base.js``). What comes from a list of choices has its
+French name beside it. ``null`` means that the listing does not say, never « no » nor
+zero: the pages write « non précisé ».
+"""
+
+from datetime import datetime
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from scout.core.criteria import Level
+from scout.core.decision import Choice, Refusal
+from scout.core.errors import ToFix
+from scout.core.listing import EnergyClass, Kind
+from scout.core.state import LoopStatus, PauseReason, RequestPurpose, RunOutcome, SourceStatus
+from scout.core.verdict import Finding, Outcome
+from scout.store.board import Tab
+
+
+class Sent(BaseModel):
+    """What the API answers."""
+
+    model_config = ConfigDict(frozen=True)
+
+
+class Received(BaseModel):
+    """What a page sends. A name that isn't expected is refused, not ignored."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", str_strip_whitespace=True)
+
+
+class Problem(Sent):
+    """The body of every answer that isn't a success. French, to be shown as it is."""
+
+    message: str
+    problems: list[ToFix] = []  # in the form of a search, ``message`` included
+
+
+class Option(Sent):
+    value: str
+    label: str
+
+
+# --- Properties -----------------------------------------------------------------
+
+
+class Reason(Sent):
+    """One criterion held against the property."""
+
+    key: str
+    label: str  # « Prix »
+    level: Level
+    finding: Finding
+    strict: bool
+    text: str  # « 372 000 €, au-dessus de 350 000 € »
+    quote: str | None  # the words of the listing that prove it
+
+
+class SearchVerdict(Sent):
+    search_id: int
+    search: str  # its name
+    outcome: Outcome
+    label: str  # « retenue », « à vérifier », « écartée »
+    score: int | None  # 0 to 100. None until milestone 4
+    summary: str | None
+    reasons: list[Reason]  # in the order of the criteria
+
+
+class DecisionSent(Sent):
+    choice: Choice
+    label: str
+    reason: Refusal | None
+    reason_label: str | None
+    note: str
+    decided_at: datetime
+
+
+class Link(Sent):
+    """Where one of its listings is."""
+
+    source: str  # « Safti »
+    url: str | None
+    online: bool
+
+
+class Place(Sent):
+    """A drawer of the inbox of one search."""
+
+    search_id: int
+    tab: Tab
+
+
+class EstateCard(Sent):
+    """A property in a list. Its figures are those of its first listing."""
+
+    id: int
+    title: str  # never empty: « Maison à Nantes » when the listing has none
+    kind: Kind | None
+    kind_label: str | None
+    city: str | None
+    postcode: str | None
+    price: int | None
+    price_per_m2: int | None
+    previous_price: int | None  # the one before the last change
+    price_changed_at: datetime | None
+    living_area: float | None
+    land_area: float | None
+    rooms: int | None
+    bedrooms: int | None
+    energy_class: EnergyClass | None
+    photo: str | None
+    photo_count: int | None
+    links: list[Link]  # one per listing, online first
+    online: bool  # at least one of them
+    opened: bool  # False: known by its address only, its page has not been read yet
+    first_seen_at: datetime
+    published_at: datetime | None
+    drawer: Place | None  # where it waits, or would without its decision. None: nowhere
+    verdict: SearchVerdict | None  # for the search on the screen
+    decision: DecisionSent | None
+
+
+class Refused(Sent):
+    """How many properties one criterion discarded alone: a hint that it is too strict."""
+
+    key: str
+    label: str
+    estates: int
+
+
+class Inbox(Sent):
+    estates: list[EstateCard]
+    total: int  # in this tab, the next pages included
+    counts: dict[Tab, int]
+    refusals: list[Refused]  # the most frequent first. Empty except for ``discarded``
+
+
+class Tracked(Sent):
+    estates: list[EstateCard]  # the last sorted first
+    counts: dict[Choice, int]  # of every choice, those not asked for included
+
+
+class FactLine(Sent):
+    """One thing that the listing says, ready to be read."""
+
+    name: str
+    label: str  # « Surface habitable »
+    text: str  # « 92 m² », « sud, ouest », « oui »
+    origin: str  # « champ de l'annonce », « lu dans le texte », « adresse de la page »
+    quote: str | None
+
+
+class Price(Sent):
+    price: int
+    seen_at: datetime
+
+
+class ListingSent(Sent):
+    """One listing of the property, on one site."""
+
+    id: int
+    source: str
+    url: str | None
+    title: str
+    description: str
+    online: bool
+    opened: bool
+    published_at: datetime | None
+    first_seen_at: datetime
+    last_seen_at: datetime
+    withdrawn_at: datetime | None
+    photos: list[str]
+    facts: list[FactLine]
+    prices: list[Price]  # oldest first
+
+
+class Missing(Sent):
+    """What a buyer expects of such a property, and that no field states."""
+
+    label: str  # « Étage », « DPE »
+    quote: str | None  # the sentence of a description that speaks of it. The user reads it
+
+
+class EstatePage(Sent):
+    card: EstateCard
+    listings: list[ListingSent]  # in the order of ``card.links``
+    missing: list[Missing]
+    verdicts: list[SearchVerdict]  # one per search that it concerns
+
+
+class DecisionReceived(Received):
+    choice: Choice
+    reason: Refusal | None = None  # only with ``discarded``
+    note: str | None = Field(None, max_length=5000)  # None: the note stays as it is
+
+
+# --- The search -----------------------------------------------------------------
+
+
+class CriterionForm(Sent):
+    """What the form shows for one criterion.
+
+    ``setting`` says which fields, and the shape of ``CriterionReceived.setting``:
+
+    ==================  ===============================================================
+    between             ``{"minimum": 80, "maximum": null}``, only the ends of ``bounds``
+    present             ``{"minimum": null}``, a value only when ``bounds`` says so
+    one_of, none_of     ``{"values": ["house", "land"]}``, among ``options``
+    worst_class         ``{"worst": "D"}``, among ``options``
+    wanted_or_refused   ``{"wanted": true}``
+    floor_range         ``{"minimum": 1, "maximum": null, "not_ground_floor": false,
+                        "top_floor": false}``
+    from_floor          ``{"floor": 2}``
+    communes            ``{"communes": [{"insee": "44109", "name": "Nantes",
+                        "postcode": "44000"}]}``
+    within              ``{"center": PLACE, "kilometers": 15}``
+    travel_time         ``{"to": PLACE, "minutes": 30, "by": "car"}``, or "walk"
+    words               ``{"required": ["véranda"], "forbidden": []}``
+    ==================  ===============================================================
+
+    PLACE is ``{"label": "Nantes", "latitude": 47.23, "longitude": -1.54}``.
+    """
+
+    key: str
+    label: str
+    group: str  # title of its section. Sections and criteria are in the right order
+    setting: Literal[
+        "between",
+        "present",
+        "one_of",
+        "none_of",
+        "worst_class",
+        "wanted_or_refused",
+        "floor_range",
+        "from_floor",
+        "communes",
+        "within",
+        "travel_time",
+        "words",
+    ]
+    options: list[Option]
+    bounds: list[Literal["minimum", "maximum"]]
+    unit: str  # « m² », « places », or empty
+    ready: bool  # False: this version of Scout can't judge it yet, and the form says so
+    strict: bool  # False: it can't discard what a listing leaves out until texts are read
+
+
+ShortText = Annotated[str, StringConstraints(min_length=1, max_length=300)]
+
+
+class CriterionReceived(Received):
+    key: str
+    level: Level
+    strict: bool = False
+    setting: dict[str, Any]
+
+
+class SearchReceived(Received):
+    """What the form sends, and what an exported file holds."""
+
+    name: str = Field(max_length=80)
+    active: bool = True
+    wishes: list[ShortText] = Field([], max_length=20)
+    criteria: list[CriterionReceived] = Field(max_length=100)
+
+
+class SearchSent(Sent):
+    id: int
+    name: str
+    active: bool
+    wishes: list[str]
+    criteria: list[dict[str, Any]]  # as in ``SearchReceived``
+    summary: str  # all that it requires: « Maison, Nantes, 350 000 € maximum · pièces : 3 … »
+
+
+class SearchSaved(Sent):
+    search: SearchSent
+    control: int  # what was asked of the loop. ``GET /api/controls/{id}`` gives its answer
+
+
+class TownSent(Sent):
+    insee: str
+    name: str
+    postcode: str  # the first of its postcodes, for ``{"communes": …}``
+    label: str  # « Nantes (44000) »
+    latitude: float
+    longitude: float
+
+
+class AddressSent(Sent):
+    """A ``Place`` of a search, as it is."""
+
+    label: str
+    latitude: float
+    longitude: float
+    insee: str | None  # of its town
+
+
+# --- Sources and state ----------------------------------------------------------
+
+
+class SourceSent(Sent):
+    key: str
+    label: str
+    home: str
+    kinds: list[str]  # French names of what it publishes
+    enabled: bool
+    status: SourceStatus
+    problem: str | None  # French. None when all is well
+    paused_until: datetime | None
+    tried_at: datetime | None
+    surveyed_at: datetime | None
+    listed: int | None  # listings for sale on the whole site
+    unplaced: int | None  # those whose town Scout did not recognise
+    online: int  # listings in Scout, still online
+    pages_today: int  # opened in the last 24 hours
+    pages_limit: int
+
+
+class SourceReceived(Received):
+    enabled: bool
+
+
+class RequestSent(Sent):
+    """One line of the journal: what Scout asked a site, and when."""
+
+    sent_at: datetime
+    purpose: RequestPurpose
+    purpose_label: str
+    url: str
+    status: int | None
+    seconds: float | None
+
+
+class WindowSent(Sent):
+    percent: int
+    resets_at: datetime | None
+
+
+class GaugeSent(Sent):
+    five_hour: WindowSent
+    weekly: WindowSent
+    read_at: datetime
+
+
+class RunSent(Sent):
+    task: str
+    started_at: datetime
+    finished_at: datetime | None
+    outcome: RunOutcome | None  # None: going on
+    label: str  # « terminé », « en cours », « interrompu »
+    found: int
+    new: int
+    opened: int
+    errors: list[str]
+
+
+class StatusSent(Sent):
+    version: str
+    demo: bool  # the listings are invented: ``scout demo``
+    alive: bool  # the loop runs
+    status: LoopStatus | None  # None: it never ran
+    sentence: str  # « Scout est en marche. Il retournera voir les sites demain à 9 h 00. »
+    pause_reason: PauseReason | None
+    resume_at: datetime | None
+    lacks: Literal["search", "site"] | None  # none is left, so it does nothing: see ``sentence``
+    working_on: list[str]
+    starting: bool  # a pass is about to begin: something was asked, or none was ever made
+    looked: bool  # a pass went to its end since there is a search. Else a list is empty for now
+    judged_at: datetime | None  # when Scout last judged again, for criteria had changed
+    next_pass_at: datetime | None
+    seen_at: datetime | None  # last sign of life
+    gauge: GaugeSent | None  # as the loop last read it
+    five_hour_max_percent: int
+    weekly_max_percent: int
+    problems: list[str]  # French: what goes wrong, sources in trouble included
+    sites: list[str]  # the names of those that the user left on
+    unread: list[str]  # the names of those that Scout could not read the last time
+    runs: list[RunSent]  # the last ten, most recent first
+
+
+class ControlReceived(Received):
+    kind: Literal["pause", "resume", "run_now"]
+
+
+class ControlSent(Sent):
+    id: int
+    answer: str | None  # French, None while the loop has not answered

@@ -1,0 +1,81 @@
+"""The short labels that sites put beside a feature: « Individuel gaz », « Sud-Ouest », « RDC ».
+
+The same words come back from one site to the next. Only for labels: a sentence has to be
+understood (« gaz de ville dans la rue »), and that is Claude's work.
+"""
+
+import re
+from collections.abc import Mapping
+from typing import Any, TypeVar
+
+from scout.core.french import bare
+from scout.core.listing import Heating, Orientation
+
+T = TypeVar("T")
+
+_HEATING = {
+    Heating.HEAT_PUMP: r"pompes? a chaleur|heat pump|\bpac\b|aerothermi|geothermi|reversible",
+    Heating.GAS: r"\bga[zs]\b",
+    Heating.WOOD: r"\bbois\b|granule|pellet|\bpoele\b|\binsert\b|\bwood",
+    Heating.COLLECTIVE: r"\bcollecti|\bcopropriete\b|reseau de chaleur|\burbain\b",
+    Heating.OTHER: r"\bfioul\b|\bfuel\b|\bmazout\b|\boil\b|\bcharbon\b|\bsolaire\b|\bsolar\b",
+    Heating.ELECTRIC: r"\belectri|\bconvecteur",
+}
+_POINTS = {
+    Orientation.NORTH: ("nord", "north", "n"),
+    Orientation.EAST: ("est", "east", "e"),
+    Orientation.SOUTH: ("sud", "south", "s"),
+    Orientation.WEST: ("ouest", "west", "o"),
+}
+
+
+def heating(*labels: Any) -> frozenset[Heating] | None:
+    """« individuel gaz radiateur » is gas. None when no label names an energy: « radiateur ».
+
+    A heat pump runs on electricity: sites that say both speak of the same heating.
+    """
+    text = " ; ".join(bare(label) for label in labels if isinstance(label, str))
+    found = {kind for kind, words in _HEATING.items() if re.search(words, text)}
+    if Heating.HEAT_PUMP in found:
+        found.discard(Heating.ELECTRIC)
+    return frozenset(found) or None
+
+
+def orientations(*labels: Any) -> frozenset[Orientation] | None:
+    """« Sud-Ouest » and « SO » are south and west. None when no label names one."""
+    found = set()
+    for label in labels:
+        words = bare(label).split() if isinstance(label, str) else []
+        if len(words) == 1 and re.fullmatch("[nseo]{2}", words[0]):
+            words = list(words[0])
+        found |= {point for point, names in _POINTS.items() if set(names) & set(words)}
+    return frozenset(found) or None
+
+
+def floor(label: Any) -> int | None:
+    """« RDC » is 0, « 2ème étage » and « 2 / 5 » are 2. None for the rest."""
+    if isinstance(label, int) and not isinstance(label, bool):
+        return label
+    text = bare(label) if isinstance(label, str) else ""
+    if re.match(r"(rdc|rez de (chaussee|jardin))\b", text):
+        return 0
+    number = re.match(r"(?:etage )?(\d{1,2})(?= |$|er|e\b|eme|nd)", text)
+    return int(number[1]) if number else None
+
+
+def detached(label: Any) -> bool | None:
+    """« Mitoyenne » and « semi-individuelle » share a wall, « non mitoyenne » doesn't."""
+    text = bare(label) if isinstance(label, str) else ""
+    if re.search(r"\b(?:semi individuel|jumel|(?<!non )mitoyen)", text):
+        return False
+    return True if re.search(r"\b(?:non mitoyen|individuel|independant)", text) else None
+
+
+def ticked(boxes: Mapping[T, Any]) -> frozenset[T] | None:
+    """The features whose box is ticked. None when none is: nobody may have filled them in."""
+    return frozenset(name for name, value in boxes.items() if value is True) or None
+
+
+def total(*numbers: Any) -> int | None:
+    """How many in all. None rather than 0: nobody may have filled them in."""
+    return sum(number for number in numbers if isinstance(number, int)) or None

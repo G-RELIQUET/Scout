@@ -7,18 +7,28 @@ Liste validée le 23 décembre 2026. Tous les critères sont facultatifs, sauf l
 | Niveau | Effet |
 |---|---|
 | **Obligatoire** | Écarte l'annonce qui ne le respecte pas |
-| **Souhaité** | Fait monter la note, n'écarte jamais |
+| **Souhaité** | Fait monter l'annonce dans la liste, n'écarte jamais |
 | **Indifférent** | Ignoré. C'est la valeur de départ |
 
 Un jardin peut ainsi être obligatoire pour l'un et simplement apprécié par l'autre.
+
+Parmi les annonces du même jour, celles qui remplissent tous les critères obligatoires viennent avant celles qui sont « à vérifier ». Puis celle qui remplit le plus de souhaits vient en premier. À partir du jalon 4, la note calculée après lecture passe avant.
 
 ## Quand l'annonce ne dit rien
 
 Beaucoup d'annonces oublient l'étage, l'exposition ou le balcon. Si un critère obligatoire n'est pas renseigné, Scout garde l'annonce avec l'étiquette « à vérifier ». Un réglage « strict », critère par critère, permet d'écarter aussi ces annonces.
 
+Une réponse partielle laisse aussi la question ouverte. « Chauffage collectif » ne dit pas quelle énergie, et « bien loué » ne dit pas s'il y a un viager : l'annonce est « à vérifier ».
+
+Le réglage « strict » attend que Scout ait tout lu : la fiche, puis la description quand le critère en dépend. Avant cela, une information absente est seulement « pas encore lue », et l'annonce reste « à vérifier ». Une annonce dont Scout n'a pas pu ouvrir la fiche reste dans ce cas.
+
+Quand aucun champ ne répond mais que la description en parle, Scout montre la phrase : « Stationnement à vérifier, le texte dit : … ». Il ne conclut pas tout seul, car « garage » peut être là pour dire qu'il n'y en a pas. Dès le jalon 4, Claude lira la phrase.
+
+Jusque-là, le réglage « strict » n'aurait aucun effet sur les critères que la description peut préciser. « Ma recherche » ne le propose donc que pour les autres, comme le prix ou les photos.
+
 ## Liste
 
-Origine de l'information : **champ** (donnée structurée de l'annonce), **texte** (description lue par Claude), **calcul**, **public** (données ouvertes de l'État).
+Origine de l'information : **champ** (donnée structurée de l'annonce), **texte** (description lue par Claude, à partir du jalon 4), **calcul**, **public** (données ouvertes de l'État).
 
 ### Projet
 
@@ -26,9 +36,16 @@ Origine de l'information : **champ** (donnée structurée de l'annonce), **texte
 |---|---|---|---|
 | Transaction | Achat ou location | Champ | 1.0 pour l'achat |
 | Type de bien | Maison, appartement, terrain, immeuble | Champ | 1.0 |
+| Maison individuelle | Oui, sans mur mitoyen | Champ, texte | 1.0 |
 | Ancien ou neuf | Ancien, programme neuf, les deux | Champ, texte | 1.0 |
-| État | Refait, bon état, à rafraîchir, gros travaux | Texte | 1.0 |
-| À exclure | Viager, nue-propriété, enchères, bien loué, résidence gérée | Texte | 1.0 |
+| État et travaux | Refait, bon état, à rafraîchir, gros travaux | Champ, texte | 1.0 |
+| Ventes à exclure | Viager, nue-propriété, enchères, bien loué, résidence gérée | Champ, texte | 1.0 |
+
+Une maison « semi-individuelle » partage un mur avec sa voisine : elle ne compte pas comme individuelle. Quand aucun champ ne le dit, Scout reconnaît ces expressions dans la description, sans Claude.
+
+Un bien construit il y a plus de cinq ans est ancien, même si l'annonce ne le dit pas.
+
+Une vente ordinaire va sans dire. Si la description ne contient aucun mot de ce que vous excluez, l'annonce convient. Si elle en contient un, l'annonce est « à vérifier », avec la phrase.
 
 ### Localisation
 
@@ -41,7 +58,11 @@ Origine de l'information : **champ** (donnée structurée de l'annonce), **texte
 | Zone dessinée sur la carte | Tracé libre | Calcul | Plus tard |
 | Proximité | Gare, école, commerces à moins de x km | Public | Plus tard |
 
+Villes et rayon s'ajoutent : une annonce convient si elle est dans une des villes **ou** dans le cercle. Une commune exclue sort des deux.
+
 Une annonce donne rarement l'adresse exacte. Distances et trajets partent donc de la position approximative, ou du centre de la commune, et l'écran le signale.
+
+La commune de l'adresse choisie compte toujours, même quand son centre est hors du cercle. Un bien dont on ne connaît que cette commune est alors « à vérifier » : il peut être à deux rues, ou à l'autre bout de la ville.
 
 ### Budget
 
@@ -55,14 +76,16 @@ Une annonce donne rarement l'adresse exacte. Distances et trajets partent donc d
 | Taxe foncière | Maximum par an | Texte | Plus tard |
 | Budget complet | Prix, frais de notaire et travaux | Calcul | Plus tard |
 
+« Baisse de prix » en obligatoire : Scout suit aussi les annonces à qui il ne manque que cela, et les montre dès que leur prix baisse.
+
 ### Surfaces et pièces
 
 | Critère | Réglage | Origine | Version |
 |---|---|---|---|
-| Surface habitable | Minimum, maximum | Champ | 1.0 |
-| Surface du terrain | Minimum, maximum | Champ | 1.0 |
-| Pièces | Minimum, maximum | Champ | 1.0 |
-| Chambres | Minimum, maximum | Champ | 1.0 |
+| Surface habitable | Minimum, maximum | Champ, texte | 1.0 |
+| Surface du terrain | Minimum, maximum | Champ, texte | 1.0 |
+| Pièces | Minimum, maximum | Champ, texte | 1.0 |
+| Chambres | Minimum, maximum | Champ, texte | 1.0 |
 | Salles de bain ou d'eau | Minimum | Champ, texte | 1.0 |
 | Plain-pied, ou chambre au rez-de-chaussée | Oui | Texte | 1.0 |
 | Surface du séjour | Minimum | Texte | Plus tard |
@@ -74,15 +97,17 @@ Une annonce donne rarement l'adresse exacte. Distances et trajets partent donc d
 | Jardin | Oui, avec surface minimum | Champ, texte | 1.0 |
 | Balcon, terrasse, loggia | Oui | Champ, texte | 1.0 |
 | Piscine | Souhaitée ou refusée | Champ, texte | 1.0 |
-| Exposition | Sud, est, ouest, nord | Texte | 1.0 |
+| Exposition | Sud, est, ouest, nord | Champ, texte | 1.0 |
 | Vue | Dégagée, sans vis-à-vis | Texte | 1.0 |
+
+Beaucoup de maisons annoncent leur terrain sans chiffrer leur jardin. Scout retire alors la surface habitable du terrain, et compare ce qui reste au jardin demandé.
 
 ### Stationnement et annexes
 
 | Critère | Réglage | Origine | Version |
 |---|---|---|---|
-| Garage, parking, box | Nombre minimum | Champ, texte | 1.0 |
-| Cave, sous-sol, grenier | Oui | Texte | 1.0 |
+| Garage, parking, box | Oui, avec un nombre minimum au choix | Champ, texte | 1.0 |
+| Cave, sous-sol, grenier | Oui | Champ, texte | 1.0 |
 | Dépendance, atelier, combles aménageables | Oui | Texte | Plus tard |
 
 ### Appartement et copropriété
@@ -97,9 +122,9 @@ Une annonce donne rarement l'adresse exacte. Distances et trajets partent donc d
 
 | Critère | Réglage | Origine | Version |
 |---|---|---|---|
-| DPE | Classe la plus basse acceptée, de A à G | Champ, texte | 1.0 |
-| GES | Classe la plus basse acceptée, de A à G | Champ, texte | 1.0 |
-| Chauffage | Gaz, pompe à chaleur, électrique, bois, collectif | Texte | 1.0 |
+| Classe énergie (DPE) | Classe la plus basse acceptée, de A à G | Champ, texte | 1.0 |
+| Classe climat (GES) | Classe la plus basse acceptée, de A à G | Champ, texte | 1.0 |
+| Chauffage | Gaz, pompe à chaleur, électrique, bois, collectif | Champ, texte | 1.0 |
 | Année de construction | Minimum, maximum | Champ, texte | 1.0 |
 | Assainissement | Tout-à-l'égout ou fosse | Texte | Plus tard |
 | Fibre | Oui | Public | Plus tard |
@@ -119,7 +144,9 @@ Une annonce donne rarement l'adresse exacte. Distances et trajets partent donc d
 | Vendeur | Particulier ou professionnel | Champ | 1.0 |
 | Mots obligatoires ou interdits | Liste libre | Texte | 1.0 |
 | Avec photos seulement | Oui | Champ | 1.0 |
-| Ancienneté | En ligne depuis moins de x jours | Calcul | 1.0 |
+| Ancienneté de l'annonce | En ligne depuis x jours au plus | Calcul | 1.0 |
+
+Un mot obligatoire est reconnu au singulier comme au pluriel. Un mot interdit n'est reconnu que tel qu'il est écrit, aux majuscules et aux accents près. Une annonce dont Scout ne trouve pas la description est « à vérifier ».
 
 ### Souhaits libres
 
@@ -136,11 +163,7 @@ Recherche fictive, pour montrer comment les niveaux se combinent.
 | Prix | 350 000 € maximum, marge de 5 % | Obligatoire |
 | Chambres | 3 minimum | Obligatoire |
 | Jardin | 300 m² minimum | Obligatoire |
-| DPE | D ou mieux | Souhaité |
-| Garage | 1 minimum | Souhaité |
+| Classe énergie (DPE) | D ou mieux | Souhaité |
+| Garage, parking, box | Oui | Souhaité |
 | Exposition | Sud | Souhaité |
 | Souhaits libres | « au calme, pas de lotissement » | Souhaité |
-
-## Reste à fournir
-
-Une recherche réelle, avec le niveau de chaque critère, pour les essais du jalon 2. Elle reste hors du dépôt.

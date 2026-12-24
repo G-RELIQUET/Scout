@@ -1,0 +1,182 @@
+/* One property: see listing.js. */
+
+/* What helps to decide stays on the right while the rest goes by. */
+.sheet {
+  display: grid;
+  grid-template: "album side" auto "body side" 1fr / minmax(0, 1fr) 22rem;
+  gap: var(--s6) var(--s7);
+}
+.side {
+  grid-area: side;
+  align-self: start;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s5);
+}
+.body {
+  grid-area: body;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  justify-items: start;
+  gap: var(--s6);
+
+  & section {
+    width: 100%;
+  }
+}
+@media (width >= 60rem) and (height >= 50rem) {
+  .side {
+    position: sticky;
+    /* When it is taller than the window, it goes by until its end shows: the note. */
+    top: min(var(--bar) + var(--s4), 100dvh - var(--tall, 0px) - var(--s4));
+  }
+}
+
+.album {
+  grid-area: album;
+  display: grid;
+  gap: var(--s2);
+  justify-items: center;
+
+  & > :first-child {
+    width: 100%;
+  }
+  & .photo {
+    width: 100%;
+    max-height: 60dvh;
+  }
+  & img {
+    object-fit: contain; /* the whole photo, even an upright one */
+  }
+  & .photo:has(img) .drawing {
+    visibility: hidden;
+  }
+  & .photo > p {
+    position: absolute;
+    bottom: var(--s4);
+    color: var(--soft);
+  }
+}
+.album.none .photo {
+  aspect-ratio: auto;
+  height: 11rem;
+
+  & .drawing {
+    width: 8rem;
+  }
+}
+
+.side h1 {
+  font-size: var(--h2);
+}
+.side .stack {
+  --gap: var(--s2);
+}
+.verdict {
+  display: grid;
+  gap: var(--s2);
+  margin-top: var(--s2);
+}
+.verdict > p,
+.choice > p {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  font-weight: 650;
+}
+.side a.button {
+  text-align: left;
+
+  & small {
+    display: block;
+    color: var(--soft);
+    font-weight: 400;
+  }
+}
+
+.choice {
+  display: grid;
+  gap: var(--s3);
+
+  & > label {
+    display: grid;
+    gap: var(--s1);
+  }
+  & > .quiet {
+    justify-self: start;
+    margin-left: calc(-1 * var(--s4)); /* its words are on the edge of the column */
+  }
+  & .why {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2);
+  }
+}
+.choice[data-kind="open"] {
+  grid-template-columns: 1fr 1fr;
+}
+.hint[data-late] {
+  opacity: 0;
+}
+
+.pair,
+.body dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(19rem, 100%), 1fr));
+  gap: var(--s4) var(--s6);
+}
+.pair h3 {
+  margin-bottom: var(--s2);
+}
+.body dl {
+  row-gap: 0;
+
+  & > div {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--s3);
+    padding-block: var(--s2);
+    border-bottom: 1px solid var(--line);
+  }
+  & dt {
+    color: var(--soft);
+  }
+  & dd {
+    font-weight: 550;
+  }
+  & small,
+  & q {
+    display: block;
+    color: var(--soft);
+    font-weight: 400;
+  }
+}
+/* One column: the two buttons stay in sight, whatever is read, unless the window is too low. */
+@media (width < 60rem) {
+  .sheet {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s5);
+  }
+  .side {
+    display: contents;
+  }
+  .album .photo {
+    max-height: 42dvh;
+  }
+}
+@media (width < 60rem) and (height >= 30rem) {
+  .choice[data-kind="open"] {
+    position: sticky;
+    inset-block: var(--bar) 0;
+    z-index: 2;
+    margin-inline: calc(-1 * var(--s4));
+    padding: var(--s2) var(--s4);
+    background: var(--paper);
+    border-block: 1px solid var(--line);
+  }
+  :root:has(.choice[data-kind="open"]) {
+    scroll-padding-block: calc(var(--bar) + var(--s8)) var(--s8);
+  }
+}

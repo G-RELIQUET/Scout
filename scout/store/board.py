@@ -1,0 +1,167 @@
+"""What the pages of the dashboard show: properties, with all that is known of them."""
+
+import sqlite3
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass, field
+from enum import StrEnum
+
+from scout.core.decision import Choice, Decision
+from scout.core.listing import Listing
+from scout.core.verdict import Outcome, Verdict
+from scout.store.database import Database
+from scout.store.decisions import read_decision
+from scout.store.listings import read_listing
+from scout.store.matches import ALONE_AGAINST, read_verdict
+
+
+class Tab(StrEnum):
+    """The three drawers of the inbox. None of them holds what the user already sorted."""
+
+    NEW = "new"  # « Nouvelles »
+    STOCK = "stock"  # « Déjà en ligne » : there before the search was
+    DISCARDED = "discarded"  # « Écartées par Scout »
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Estate:
+    """One property as a page shows it."""
+
+    id: int
+    listings: tuple[Listing, ...]  # at least one. Online first, then the last seen
+    verdicts: Mapping[int, Verdict]  # by search
+    decision: Decision | None = None
+
+    def tab(self, search_id: int) -> Tab | None:
+        """The drawer that holds it, or would without its decision: same rule as ``_INBOX``.
+        None when it is no concern of this search, or no longer online."""
+        verdict = self.verdicts.get(search_id)
+        online = [listing for listing in self.listings if listing.withdrawn_at is None]
+        if verdict is None or not online:
+            return None
+        if verdict.outcome is Outcome.DISCARDED:
+            return Tab.DISCARDED
+        return Tab.STOCK if all(listing.starting_stock for listing in online) else Tab.NEW
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Drawer:
+    estates: tuple[Estate, ...]
+    total: int  # in this drawer, pages not shown included
+    counts: Mapping[Tab, int]  # of the three drawers
+    refusals: Mapping[str, int] = field(default_factory=dict)  # by criterion, for ``DISCARDED``
+
+
+_WISHES_MET = """
+    SELECT count(*) FROM json_each(judgments) AS j
+    WHERE json_extract(j.value, '$.level') = 'wished' AND json_extract(j.value, '$.finding') = 'met'
+"""
+
+# One line per property still online, whatever the number of its listings.
+_INBOX = f"""
+    WITH online AS (
+        SELECT property_id, min(starting_stock) AS starting_stock, max(first_seen_at) AS arrived_at
+        FROM listings WHERE withdrawn_at IS NULL GROUP BY property_id
+    )
+    SELECT m.property_id AS id, m.judgments, online.arrived_at, m.score, m.outcome,
+        CASE WHEN m.outcome = '{Outcome.DISCARDED}' THEN '{Tab.DISCARDED}'
+             WHEN online.starting_stock THEN '{Tab.STOCK}' ELSE '{Tab.NEW}' END AS tab
+    FROM matches AS m JOIN online USING (property_id)
+    WHERE m.search_id = ? AND m.property_id NOT IN (SELECT property_id FROM decisions)
+"""  # noqa: S608, only names from this program
+
+
+class Board:
+    def __init__(self, database: Database) -> None:
+        self._database = database
+
+    def inbox(
+        self,
+        search_id: int,
+        tab: Tab,
+        *,
+        because: str | None = None,
+        limit: int = 30,
+        offset: int = 0,
+    ) -> Drawer:
+        """One drawer of a search: the last day ahead, and in each day what suits best: the
+        best score, else nothing left to check, then the most wishes met. A day is the one
+        of this computer's clock, as on the pages.
+
+        ``refusals`` counts, for each criterion, the properties that it alone
+        discarded: that is how a criterion too strict shows. ``because`` keeps only
+        the ones of that criterion.
+        """
+        with self._database.read() as connection:
+            rows = connection.execute(
+                f"SELECT tab, count(*) FROM ({_INBOX}) GROUP BY tab",  # noqa: S608
+                (search_id,),
+            )
+            counts = dict.fromkeys(Tab, 0) | {Tab(name): count for name, count in rows}
+            refusals = {}
+            if tab is Tab.DISCARDED:
+                rows = connection.execute(
+                    f"SELECT ({ALONE_AGAINST}) AS key, count(*) AS estates FROM ({_INBOX})"  # noqa: S608
+                    " WHERE key IS NOT NULL GROUP BY key ORDER BY estates DESC, key",
+                    (search_id,),
+                )
+                refusals = {row["key"]: row["estates"] for row in rows}
+            rows = connection.execute(
+                f"SELECT id FROM ({_INBOX})"  # noqa: S608
+                f" WHERE tab = ? AND (? IS NULL OR ({ALONE_AGAINST}) = ?)"
+                " ORDER BY date(arrived_at, 'localtime') DESC, score DESC NULLS LAST,"
+                f" outcome <> 'kept', ({_WISHES_MET}) DESC, arrived_at DESC, id DESC"
+                " LIMIT ? OFFSET ?",
+                (search_id, tab, because, because, limit, offset),
+            ).fetchall()
+            return Drawer(
+                estates=tuple(_estate(connection, row["id"]) for row in rows),
+                total=counts[tab] if because is None else refusals.get(because, 0),
+                counts=counts,
+                refusals=refusals,
+            )
+
+    def decided(
+        self, choices: Collection[Choice], *, limit: int = 30, offset: int = 0
+    ) -> list[Estate]:
+        """Properties the user sorted this way, the last sorted ahead. Withdrawn ones included."""
+        with self._database.read() as connection:
+            rows = connection.execute(
+                f"SELECT property_id FROM decisions WHERE choice IN ({_marks(choices)})"  # noqa: S608
+                " ORDER BY decided_at DESC, property_id DESC LIMIT ? OFFSET ?",
+                (*choices, limit, offset),
+            ).fetchall()
+            return [_estate(connection, row["property_id"]) for row in rows]
+
+    def choices(self) -> Mapping[Choice, int]:
+        """How many properties the user sorted each way."""
+        with self._database.read() as connection:
+            rows = connection.execute("SELECT choice, count(*) FROM decisions GROUP BY choice")
+            return dict.fromkeys(Choice, 0) | {Choice(name): count for name, count in rows}
+
+    def estate(self, property_id: int) -> Estate | None:
+        with self._database.read() as connection:
+            row = connection.execute(
+                "SELECT id FROM properties WHERE id = ?", (property_id,)
+            ).fetchone()
+            return None if row is None else _estate(connection, property_id)
+
+
+def _estate(connection: sqlite3.Connection, property_id: int) -> Estate:
+    listings = connection.execute(
+        "SELECT * FROM listings WHERE property_id = ?"
+        " ORDER BY withdrawn_at IS NOT NULL, last_seen_at DESC, id",
+        (property_id,),
+    ).fetchall()
+    verdicts = connection.execute(
+        "SELECT * FROM matches WHERE property_id = ? ORDER BY search_id", (property_id,)
+    ).fetchall()
+    return Estate(
+        id=property_id,
+        listings=tuple(read_listing(connection, row) for row in listings),
+        verdicts={row["search_id"]: read_verdict(row) for row in verdicts},
+        decision=read_decision(connection, property_id),
+    )
+
+
+def _marks(values: Collection[object]) -> str:
+    return ", ".join("?" * len(values))

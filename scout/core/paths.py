@@ -34,6 +34,15 @@ class Home:
         return self.data / "scout.lock"
 
     @property
+    def dashboard_lock(self) -> Path:
+        return self.data / "dashboard.lock"
+
+    @property
+    def dashboard_key(self) -> Path:
+        """What opens the dashboard. Whoever reads it sees everything."""
+        return self.data / "dashboard.json"
+
+    @property
     def empty(self) -> Path:
         """Stays empty: ``claude`` runs from here, with nothing around to read."""
         return self.data / "empty"

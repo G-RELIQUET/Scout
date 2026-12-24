@@ -1,13 +1,19 @@
-"""French wording of times and numbers, for the terminal and for messages.
+"""French wording of times, numbers and names, for the terminal and for messages.
 
 Written by hand rather than with ``locale``, which depends on what each computer
 has installed. A narrow no-break space (U+202F) goes before « % », « € » and
-inside large numbers.
+inside large numbers, a wider one (U+00A0) inside a time and before « minutes »:
+a line never ends in the middle.
 """
 
+import re
+import unicodedata
 from datetime import datetime, timedelta, tzinfo
 
 _NARROW = "\u202f"
+_WIDE = "\u00a0"
+_LIGATURES = {"œ": "oe", "Œ": "OE", "æ": "ae", "Æ": "AE"}
+_BETWEEN_WORDS = re.compile(r"[\W_]+")
 _NEAR = {-1: "hier", 0: "aujourd'hui", 1: "demain"}
 _DAYS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 _MONTHS = (
@@ -29,7 +35,7 @@ _MONTHS = (
 def clock_time(moment: datetime, zone: tzinfo | None = None) -> str:
     """« 14 h 20 », « 9 h 05 », « 0 h 00 ». ``zone`` None: the computer's own."""
     local = moment.astimezone(zone)
-    return f"{local.hour} h {local.minute:02}"
+    return f"{local.hour}{_WIDE}h{_WIDE}{local.minute:02}"
 
 
 def when(moment: datetime, now: datetime, zone: tzinfo | None = None) -> str:
@@ -58,13 +64,13 @@ def duration(length: timedelta) -> str:
     if hours < 1:
         return _count(minutes, "minute")
     if hours < 24:
-        return f"{hours} h {minutes:02}" if minutes else _count(hours, "heure")
+        return f"{hours}{_WIDE}h{_WIDE}{minutes:02}" if minutes else _count(hours, "heure")
     return _count(hours // 24, "jour")
 
 
-def percent(value: int) -> str:
-    """« 80 % »."""
-    return f"{value}{_NARROW}%"
+def percent(value: float) -> str:
+    """« 80 % », « 2,5 % »."""
+    return measure(value, "%")
 
 
 def number(value: float) -> str:
@@ -72,13 +78,36 @@ def number(value: float) -> str:
     return _two_decimals(value).rstrip("0").rstrip(",")
 
 
+def measure(value: float, unit: str) -> str:
+    """« 92 m² », « 12,5 km »."""
+    return f"{number(value)}{_NARROW}{unit}"
+
+
 def euros(value: float) -> str:
     """« 350 000 € »."""
     return f"{_two_decimals(value).removesuffix(',00')}{_NARROW}€"
 
 
+def about(name: str, sentence: str) -> str:
+    """« Safti : ce site ne répond pas. » Only a name keeps its capital after a colon."""
+    is_named = sentence.startswith("Scout ")
+    return f"{name} : {sentence if is_named else sentence[:1].lower() + sentence[1:]}"
+
+
+def bare(text: str) -> str:
+    """The words alone, to compare names: « L'Haÿ-les-Roses » gives « l hay les roses ».
+
+    Lower case, no accents, and one space for whatever is neither a letter nor a digit.
+    """
+    for ligature, letters in _LIGATURES.items():  # ten times faster than ``translate``
+        text = text.replace(ligature, letters)
+    words = _BETWEEN_WORDS.sub(" ", unicodedata.normalize("NFKC", text))
+    plain = unicodedata.normalize("NFKD", words).encode("ascii", "ignore").decode("ascii")
+    return plain.lower().strip()
+
+
 def _count(count: int, word: str) -> str:
-    return f"{count} {word}{'s' if count > 1 else ''}"
+    return f"{count}{_WIDE}{word}{'s' if count > 1 else ''}"
 
 
 def _two_decimals(value: float) -> str:

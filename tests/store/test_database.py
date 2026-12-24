@@ -13,7 +13,8 @@ from types import SimpleNamespace
 import pytest
 
 from scout.core.errors import StoreError
-from scout.store.database import MIGRATIONS, Database, is_empty, upgrade
+from scout.store import Store
+from scout.store.database import MIGRATIONS, Database, is_empty, is_outdated, upgrade
 
 ROOT = Path(__file__).parents[2]
 
@@ -433,3 +434,47 @@ with Database(Path(sys.argv[1])).write() as connection:
     assert run(1, die, path) == [9]
     with database.write() as connection:
         assert value(connection) == 0
+
+
+@pytest.fixture
+def outdated(path, tmp_path) -> Path:
+    """Data of the very first Scout, without anything that came later."""
+    first = tmp_path / "first"
+    first.mkdir()
+    shutil.copy(MIGRATIONS / "0001_initial.sql", first)
+    upgrade(path, first)
+    return path
+
+
+def test_whoever_only_looks_is_told_that_the_data_is_outdated(outdated):
+    with pytest.raises(StoreError, match="lancez-le une fois : scout run"):
+        Store.existing(outdated)
+    Store.open(outdated)
+    assert Store.existing(outdated).searches.all() == []
+
+
+def test_data_never_changes_under_an_earlier_scout_that_still_runs(outdated):
+    with pytest.raises(StoreError, match="sa version précédente tourne encore"):
+        Store.open(outdated, loop_is_running=True)
+    assert is_outdated(outdated)
+    Store.open(outdated)
+    assert Store.open(outdated, loop_is_running=True).searches.all() == []
+
+
+def test_a_loop_that_has_just_created_its_data_prevents_nothing(path):
+    assert Store.open(path, loop_is_running=True).searches.all() == []
+
+
+def test_what_the_first_scout_saved_is_still_there(outdated):
+    """The real upgrade, on real rows: what was read before is read the same after."""
+    with Database(outdated).write() as connection:
+        connection.execute("INSERT INTO properties (created_at) VALUES ('2026-12-23T09:00:00Z')")
+        connection.execute(
+            "INSERT INTO listings (property_id, source, external_id, channel, title, description,"
+            " first_seen_at, last_seen_at, starting_stock) VALUES (1, 'exemple', 'A1', 'site',"
+            " 'Maison inventée', '', '2026-12-23T09:00:00Z', '2026-12-23T09:00:00Z', 1)"
+        )
+        connection.execute("INSERT INTO prices VALUES (1, 1, 350000, '2026-12-23T09:00:00Z')")
+    listing = Store.open(outdated).listings.get(1)
+    assert (listing.title, listing.photos) == ("Maison inventée", ())
+    assert [point.price for point in listing.prices] == [350_000]

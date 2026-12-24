@@ -1,0 +1,256 @@
+"""A real browser without a window, for the tests that need the pages to run.
+
+Chrome, Chromium or Edge, driven through two pipes: no library to install, and no port. It
+can reach nothing but this computer. Where there is none, ``find`` says so and the tests
+are skipped; so they are on Windows, where a program can't be handed the two pipes.
+"""
+
+import json
+import os
+import select
+import shutil
+import subprocess
+import sys
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+PROGRAMS = (
+    "google-chrome",
+    "chromium",
+    "chromium-browser",
+    "microsoft-edge",
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+)
+SWITCHES = (
+    "--headless=new",
+    "--remote-debugging-pipe",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-gpu",
+    "--disable-sync",
+    "--disable-component-update",
+    "--disable-background-networking",
+    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+)
+KEYS = {
+    "Enter": (13, "\r"),
+    "Tab": (9, ""),
+    "Escape": (27, ""),
+    "Backspace": (8, ""),
+    "ArrowDown": (40, ""),
+    " ": (32, " "),
+}
+
+# The browser reads its orders at 3 and answers at 4.
+_LAUNCH = """
+import fcntl, os, sys
+given = [int(one) for one in sys.argv[1:3]]
+safe = [fcntl.fcntl(one, fcntl.F_DUPFD, 10) for one in given]
+for one, place in zip(safe, (3, 4)):
+    os.dup2(one, place)
+for one in {*given, *safe} - {3, 4}:
+    os.close(one)
+os.execv(sys.argv[3], sys.argv[3:])
+"""
+
+_NAME = """(() => {
+  const e = document.activeElement;
+  if (e === document.body) return "";
+  return e.getAttribute("aria-label") ?? e.labels?.[0]?.innerText ?? e.innerText ?? "";
+})()"""
+
+
+def find() -> str | None:
+    if sys.platform == "win32":
+        return None
+    return next(filter(None, map(shutil.which, PROGRAMS)), None)
+
+
+def plain(text: str) -> str:
+    """As it is typed, not as it is printed: ordinary spaces and apostrophes."""
+    return " ".join(text.replace("’", "'").split())
+
+
+class Browser:
+    """One page. ``said`` holds what its console complains of, and ``asked`` the questions of
+    the browser itself, such as « Leave this page? ». The answer is always yes.
+    """
+
+    def __init__(self, program: str, profile: Path) -> None:
+        self.said: list[str] = []
+        self.asked: list[str] = []
+        self._last, self._session, self._heard = 0, None, b""
+        orders, self._orders = os.pipe()
+        self._answers, answers = os.pipe()
+        self._process = subprocess.Popen(
+            [
+                *(sys.executable, "-c", _LAUNCH, str(orders), str(answers)),
+                *(program, *SWITCHES, f"--user-data-dir={profile}", "about:blank"),
+            ],
+            pass_fds=(orders, answers),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        os.close(orders)
+        os.close(answers)
+        self._open()
+
+    def close(self) -> None:
+        self._process.terminate()
+        self._process.wait(20)
+        os.close(self._orders)
+        os.close(self._answers)
+
+    def _open(self) -> str:
+        """A new page, for the orders that follow. Returns its name."""
+        # The first one may take its time on a busy computer.
+        page = self.ask("Target.createTarget", 60, url="about:blank")["targetId"]
+        attached = self.ask("Target.attachToTarget", targetId=page, flatten=True)
+        self._session = attached["sessionId"]
+        for domain in ("Page", "Runtime", "Log"):
+            self.ask(f"{domain}.enable")
+        return page
+
+    # --- What a test does -----------------------------------------------------------
+
+    @contextmanager
+    def another_tab(self) -> Iterator[None]:
+        """What follows happens in a second tab. The first one stays open, out of sight."""
+        first, self._session = self._session, None
+        page = self._open()
+        try:
+            yield
+        finally:
+            self._session = None
+            self.ask("Target.closeTarget", targetId=page)
+            self._session = first
+            self.ask("Page.bringToFront")
+
+    def size(self, width: int, height: int = 900) -> None:
+        about = {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False}
+        self.ask("Emulation.setDeviceMetricsOverride", **about)
+
+    def go(self, address: str) -> None:
+        """Opens a page of Scout, and waits for all that it shows."""
+        self.ask("Page.navigate", url=address)
+        self.wait("document.readyState === 'complete' && document.querySelector('main h1')")
+        self.wait("!document.querySelector('main[aria-busy]')")
+
+    def run(self, expression: str) -> Any:
+        told = self.ask(
+            "Runtime.evaluate", expression=expression, returnByValue=True, awaitPromise=True
+        )
+        if trouble := told.get("exceptionDetails"):
+            raise AssertionError(trouble.get("exception", trouble).get("description", trouble))
+        return told["result"].get("value")
+
+    def wait(self, expression: str, seconds: float = 30) -> None:
+        """Until it is true. What is shown then is in the failure."""
+        until = time.monotonic() + seconds
+        while not self.run(f"Promise.resolve({expression}).then(Boolean)"):
+            if time.monotonic() > until:
+                raise AssertionError(f"never true: {expression}\n{self.text('body')[:1500]}")
+            time.sleep(0.05)
+
+    def text(self, selector: str = "main") -> str:
+        return plain(self.run(f"document.querySelector({selector!r})?.innerText ?? ''"))
+
+    def wait_for(self, words: str, selector: str = "main", seconds: float = 30) -> None:
+        until = time.monotonic() + seconds
+        while words not in (seen := self.text(selector)):
+            assert time.monotonic() < until, f"« {words} » never came. Shown: {seen[:1500]}"
+            time.sleep(0.05)
+
+    def press(self, *keys: str, repeated: int = 0) -> None:
+        """``repeated``: held down, the keyboard sends them again so many times."""
+        for key in keys:
+            code, text = KEYS.get(key) or (ord(key.upper()), key)
+            about = {"key": key, "windowsVirtualKeyCode": code}
+            for again in range(1 + repeated):
+                time.sleep(0.03 if again else 0)
+                down = {"text": text, "autoRepeat": again > 0, **about}
+                self.ask("Input.dispatchKeyEvent", type="keyDown", **down)
+            self.ask("Input.dispatchKeyEvent", type="keyUp", **about)
+
+    def click(self, selector: str, times: int = 1) -> None:
+        """With the mouse. Two times: a double click, on whatever is there by then."""
+        x, y = self.run(
+            f"""(() => {{
+                const element = document.querySelector({selector!r});
+                element.scrollIntoView({{ block: "center" }});
+                const {{ left, top, width, height }} = element.getBoundingClientRect();
+                return [left + width / 2, top + height / 2];
+            }})()"""
+        )
+        self.click_at(x, y, times)
+
+    def click_at(self, x: float, y: float, times: int = 1) -> None:
+        about = {"x": x, "y": y, "button": "left"}
+        for count in range(1, times + 1):
+            for kind in ("mousePressed", "mouseReleased"):
+                self.ask("Input.dispatchMouseEvent", type=kind, clickCount=count, **about)
+
+    def write(self, text: str, at_once: bool = False) -> None:
+        """``at_once``: pasted. A field that proposes then has only one list to show."""
+        for piece in [text] if at_once else text:
+            self.ask("Input.insertText", text=piece)
+
+    def tab_to(self, words: str, most: int = 80) -> None:
+        """With the Tab key alone, to the element with these words in its name."""
+        seen = []
+        for _ in range(most):
+            self.press("Tab")
+            seen.append(plain(self.run(_NAME))[:60])
+            if words in seen[-1]:
+                return
+        raise AssertionError(f"« {words} » is out of reach of the keyboard: {seen}")
+
+    # --- The pipes --------------------------------------------------------------------
+
+    def ask(self, method: str, patience: float = 30, /, **parameters: Any) -> dict[str, Any]:
+        mine = self._send(method, parameters)
+        until = time.monotonic() + patience
+        while (told := self._next(until)).get("id") != mine:
+            self._note(told)
+        if "error" in told:
+            raise AssertionError(f"{method}: {told['error']['message']}")
+        return told["result"]
+
+    def _send(self, method: str, parameters: dict[str, Any]) -> int:
+        self._last += 1
+        order = {"id": self._last, "method": method, "params": parameters}
+        if self._session:
+            order["sessionId"] = self._session
+        left = json.dumps(order).encode() + b"\0"
+        while left:
+            left = left[os.write(self._orders, left) :]
+        return self._last
+
+    def _next(self, until: float) -> dict[str, Any]:
+        while b"\0" not in self._heard:
+            ready, _, _ = select.select([self._answers], [], [], max(0, until - time.monotonic()))
+            more = os.read(self._answers, 1 << 20) if ready else b""
+            if not more:
+                raise TimeoutError("the browser does not answer")
+            self._heard += more
+        first, _, self._heard = self._heard.partition(b"\0")
+        return json.loads(first)
+
+    def _note(self, event: dict[str, Any]) -> None:
+        about = event.get("params", {})
+        match event.get("method"):
+            case "Page.javascriptDialogOpening":  # nothing goes on until it is answered
+                self.asked.append(about["type"])
+                self._send("Page.handleJavaScriptDialog", {"accept": True})
+            case "Runtime.exceptionThrown":
+                self.said.append(str(about["exceptionDetails"]))
+            case "Runtime.consoleAPICalled" if about["type"] in ("error", "warning"):
+                self.said.append(str(about["args"]))
+            case "Log.entryAdded" if about["entry"]["level"] == "error":
+                self.said.append(f"{about['entry']['text']} {about['entry'].get('url', '')}")

@@ -1,6 +1,6 @@
 # Installer Scout
 
-> **Scout est en construction.** Aujourd'hui, il tourne à vide : il lit votre consommation Claude et s'arrête à 80 % de votre limite de 5 heures. Il ne cherche encore aucune annonce. La suite est dans les [jalons](roadmap.md).
+> **Scout est en construction.** Aujourd'hui, il cherche chez cinq réseaux d'agences (Safti, IAD, Orpi, Foncia, Citya) et trie selon vos critères. Leboncoin, SeLoger et la lecture des descriptions par Claude viendront ensuite : voir les [jalons](roadmap.md).
 
 ## La phrase à écrire
 
@@ -35,15 +35,26 @@ Deux réflexes à garder :
 | `uv` | Installer Scout et le mettre à jour | [Astral](https://docs.astral.sh/uv/), son éditeur |
 | Python 3.13 | Le langage dans lequel Scout est écrit. C'est une copie à part, qui ne change rien à celle de votre ordinateur | Version préparée par Astral, téléchargée par `uv` |
 | Scout | Le programme lui-même | [Sa page GitHub](https://github.com/G-RELIQUET/Scout) |
-| PyYAML | Une petite bibliothèque dont Scout a besoin | [PyPI](https://pypi.org/project/PyYAML/), le catalogue public de Python |
+| Une vingtaine de petites bibliothèques | Lire les sites, afficher le tableau de bord | [PyPI](https://pypi.org/), le catalogue public de Python |
 | La commande `claude`, si elle manque ou date d'avant la version 2.1.273 | Parler à Claude. L'application Claude seule ne suffit pas à Scout | [Anthropic](https://code.claude.com/docs/fr/setup) |
 
-Sans la commande `claude`, l'ensemble occupe environ 100 Mo. Tout reste dans votre dossier personnel, désigné ici par `~`. `uv` ajoute aussi une ligne aux réglages de votre terminal, pour qu'il trouve la commande `scout`.
+Sans la commande `claude`, l'ensemble occupe environ 160 Mo. Tout reste dans votre dossier personnel, désigné ici par `~`. `uv` ajoute aussi une ligne aux réglages de votre terminal, pour qu'il trouve la commande `scout`.
 
 | | macOS | Windows | Linux |
 |---|---|---|---|
 | Programmes | `~/.local/bin` et `~/.local/share/uv` | `%USERPROFILE%\.local\bin` et `%APPDATA%\uv` | `~/.local/bin` et `~/.local/share/uv` |
 | Vos données | `~/Library/Application Support/Scout` | `%LOCALAPPDATA%\Scout` | `~/.local/share/scout` |
+
+## Votre première recherche
+
+1. Dans un terminal ([comment l'ouvrir](#installer-à-la-main)), tapez `scout run` et laissez cette fenêtre ouverte : c'est elle qui cherche.
+2. Dans une autre fenêtre, tapez `scout dashboard`. Le tableau de bord s'ouvre dans votre navigateur. Lui aussi s'arrête quand on ferme sa fenêtre.
+3. Dans « Ma recherche », choisissez un type de bien, un lieu et un budget, puis enregistrez. Le reste est facultatif.
+4. Scout part chercher. Les annonces arrivent une à une dans « Nouveautés », sous « Déjà en ligne » pour commencer.
+
+Scout va lentement, pour ne gêner aucun site : trois secondes entre deux pages, 300 pages par site et par jour. Pour une grande zone, il lui faut donc plusieurs jours pour tout lire. Les nouvelles annonces, elles, passent en premier.
+
+Pour regarder sans rien chercher, tapez `scout demo` : le même tableau de bord, sur des annonces inventées, sans laisser de trace.
 
 ## Les commandes de Scout
 
@@ -53,9 +64,9 @@ Elles se tapent dans un terminal, la fenêtre où l'on écrit des commandes ([co
 |---|---|
 | `scout status` | Dit si Scout marche, où en est votre consommation Claude et ce qu'il reste à régler |
 | `scout login` | Ouvre la connexion officielle à Claude. Le compte choisi devient aussi celui de Claude Code sur cet ordinateur |
-| `scout run` | Fait tourner Scout tant que la fenêtre reste ouverte. `Ctrl` + `C` l'arrête |
-
-Pour l'instant, `scout status` montre des passages « à vide » : Scout n'a encore rien à relever.
+| `scout run` | Cherche tant que la fenêtre reste ouverte. `Ctrl` + `C` l'arrête |
+| `scout dashboard` | Ouvre le tableau de bord tant que la fenêtre reste ouverte. `Ctrl` + `C` l'arrête, sans arrêter la recherche |
+| `scout demo` | Montre Scout sur des annonces inventées |
 
 Le seuil d'arrêt et le rythme des passages se règlent, si besoin, dans un fichier `scout.yaml` à placer dans le dossier de vos données ([réglages possibles](architecture.md#réglages-techniques)). Scout le lit à son lancement.
 
@@ -65,7 +76,7 @@ Le seuil d'arrêt et le rythme des passages se règlent, si besoin, dans un fich
 
 > Mets à jour Scout depuis https://github.com/G-RELIQUET/Scout.
 
-Vos données sont conservées.
+Arrêtez d'abord Scout et son tableau de bord, avec `Ctrl` + `C` dans chaque fenêtre. Vos données sont conservées.
 
 ## Désinstaller
 
@@ -86,6 +97,11 @@ Il vous demandera séparément s'il faut effacer vos données, puis retirer `uv`
 | Scout n'arrive pas à lire votre consommation | Vérifiez votre connexion Internet. Si le message reste, tapez `claude update`, puis `scout login`. En attendant, Scout n'utilise pas Claude |
 | Scout est arrêté à 80 % | C'est voulu, pour vous laisser de quoi travailler. Il reprend seul après la remise à zéro, si sa fenêtre est restée ouverte |
 | Scout dit qu'il tourne déjà | Une autre fenêtre le fait tourner. Gardez-la, ou arrêtez-la avec `Ctrl` + `C` |
+| Le navigateur demande d'ouvrir Scout depuis le terminal | Tapez `scout dashboard`. Lui seul donne à votre navigateur la clé du tableau de bord |
+| Le tableau de bord s'affiche mal ou sans couleurs | Mettez votre navigateur à jour. Il faut Chrome ou Edge 123, Firefox 121, Safari 17.5, ou une version plus récente |
+| Le tableau de bord ne répond plus | Sa fenêtre de terminal a été fermée. Tapez de nouveau `scout dashboard` |
+| Aucune annonce n'arrive | Regardez la page « État ». Scout est arrêté : tapez `scout run`. Sinon, votre recherche est peut-être trop stricte : l'onglet « Écartées par Scout » dit quel critère écarte le plus |
+| Un site a refusé Scout | Scout n'insiste pas. Il réessaie le lendemain, puis une fois par semaine. Les autres sites continuent |
 | Scout ne donne plus de nouvelles | S'il vient de démarrer, attendez une minute. Sinon, lisez ce que dit sa fenêtre, fermez-la, puis tapez `scout run` |
 | Scout dit que son dossier a été déplacé | Remettez ce dossier à sa place, puis tapez `scout run`. Sans lui, Scout repart de zéro |
 | Un changement dans `scout.yaml` reste sans effet | Arrêtez Scout avec `Ctrl` + `C`, puis tapez `scout run` |
@@ -137,11 +153,11 @@ Vous pouvez aussi ouvrir un [ticket](https://github.com/G-RELIQUET/Scout/issues)
 
    S'il reste quelque chose à régler, Scout le dit. Voir [Quand ça bloque](#quand-ça-bloque).
 
-Pour mettre à jour, arrêtez Scout et retapez la ligne de l'étape 4.
+Pour mettre à jour, arrêtez Scout et son tableau de bord, puis retapez la ligne de l'étape 4.
 
 ## Tout enlever à la main
 
-1. **Arrêtez Scout** avec `Ctrl` + `C` dans sa fenêtre, puis tapez dans un terminal :
+1. **Arrêtez Scout et son tableau de bord** avec `Ctrl` + `C` dans leurs fenêtres, puis tapez dans un terminal :
 
    ```sh
    uv tool uninstall scout-immo

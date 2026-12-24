@@ -26,7 +26,7 @@ from scout.core.criteria import (
     WorstClass,
 )
 from scout.core.errors import CriteriaError
-from scout.core.listing import LABELS, EnergyClass
+from scout.core.listing import LABELS, EnergyClass, Transaction
 
 DOCUMENT = Path(__file__).parents[2] / "docs" / "criteres.md"
 REQUIRED, WISHED, IGNORED = Level.REQUIRED, Level.WISHED, Level.IGNORED
@@ -43,7 +43,7 @@ EXAMPLE = Search(
         Criterion("bedrooms", REQUIRED, Between(minimum=3)),
         Criterion("garden", REQUIRED, Present(minimum=300)),
         Criterion("energy_class", WISHED, WorstClass(EnergyClass.D)),
-        Criterion("parking", WISHED, Between(minimum=1)),
+        Criterion("parking", WISHED, Present()),
         Criterion("orientations", WISHED, OneOf(frozenset({"south"}))),
     ),
     wishes=("au calme", "pas de lotissement"),
@@ -69,7 +69,7 @@ def with_criterion(criterion: Criterion) -> Search:
 
 def test_the_list_is_the_one_of_the_document():
     assert [(s.group, s.label) for s in CRITERIA.values()] == [row[:2] for row in documented()]
-    assert len(CRITERIA) == 39
+    assert len(CRITERIA) == 40
 
 
 def test_every_choice_offered_is_in_the_document():
@@ -79,6 +79,7 @@ def test_every_choice_offered_is_in_the_document():
             assert spec.options
             for option in spec.options:
                 assert LABELS[option] in settings[spec.label], (spec.key, option)
+    assert CRITERIA["transaction"].options == (Transaction.SALE,)  # « 1.0 pour l'achat »
 
 
 def test_the_example_can_run_and_survives_json():
@@ -109,9 +110,15 @@ def test_every_form_of_setting_survives_json(key, setting):
 @pytest.mark.parametrize("missing", ["kind", "radius", "price"])
 def test_what_is_mandatory(missing):
     absent = replace(EXAMPLE, criteria=tuple(c for c in EXAMPLE.criteria if c.key != missing))
-    assert len(absent.problems()) == 1
+    (missed,) = absent.problems()
+    assert missed.key == ("cities" if missing == "radius" else missing)
     wished = with_criterion(replace(EXAMPLE.get(missing), level=WISHED))
-    assert len(wished.problems()) == 1
+    assert wished.problems() == [missed]
+
+
+def test_a_price_of_nothing_is_no_price():
+    (missed,) = with_criterion(Criterion("price", REQUIRED, Between(maximum=0))).problems()
+    assert (missed.key, missed.text) == ("price", "Indiquez un prix maximum.")
 
 
 @pytest.mark.parametrize(
@@ -137,7 +144,8 @@ def test_what_is_mandatory(missing):
 )
 def test_a_setting_that_makes_no_sense_is_reported_in_french(key, setting):
     problems = with_criterion(Criterion(key, REQUIRED, setting)).problems()
-    assert [p for p in problems if p.startswith(f"« {CRITERIA[key].label} » : ")]
+    (told,) = [p.key for p in problems if p.text.startswith(f"« {CRITERIA[key].label} » : ")]
+    assert told == key
 
 
 def test_an_ignored_criterion_may_stay_half_filled():
@@ -146,7 +154,7 @@ def test_an_ignored_criterion_may_stay_half_filled():
 
 def test_the_same_criterion_twice_is_reported():
     twice = replace(EXAMPLE, criteria=EXAMPLE.criteria * 2)
-    assert len(twice.problems()) == len(EXAMPLE.criteria)
+    assert [p.key for p in twice.problems()] == [c.key for c in EXAMPLE.criteria]
 
 
 @pytest.mark.parametrize(

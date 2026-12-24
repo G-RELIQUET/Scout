@@ -17,7 +17,7 @@ jobs:
   code:
     name: ${{ matrix.system }}, Python ${{ matrix.python }}
     runs-on: ${{ matrix.system }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false # show every system that fails, not only the first
       matrix:

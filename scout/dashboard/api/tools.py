@@ -1,0 +1,45 @@
+"""What the routes work with."""
+
+from asyncio import Lock
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Annotated
+
+import httpx2
+from fastapi import Depends, HTTPException, Path, Query, Request
+
+from scout.core.clock import Clock
+from scout.core.geo import Towns
+from scout.core.settings import Settings
+from scout.store import Store
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Tools:
+    """One object for the whole life of the server, shared by its threads."""
+
+    store: Store
+    clock: Clock
+    towns: Towns
+    settings: Settings  # of ``scout.yaml``. The loop may follow others: see its snapshot
+    loop_is_running: Callable[[], bool]
+    web: httpx2.Client  # for one public service, the addresses of the IGN, and nothing else
+    demo: bool = False  # the listings are invented, and every page says so
+    turn: Lock = field(default_factory=Lock)  # of the decisions, one at a time
+
+
+class Unable(HTTPException):
+    """``raise Unable(404, "Ce bien n'existe plus.")``: a French sentence, shown as it is."""
+
+
+async def _tools(request: Request) -> Tools:
+    return request.app.state.tools
+
+
+Using = Annotated[Tools, Depends(_tools)]
+"""``def inbox(tools: Using, …)`` in a route."""
+
+_LARGEST = 2**63 - 1  # that SQLite holds. Beyond, the address is wrong: 422
+Id = Annotated[int, Path(le=_LARGEST)]
+Chosen = Annotated[int | None, Query(le=_LARGEST)]
+Offset = Annotated[int, Query(ge=0, le=_LARGEST)]

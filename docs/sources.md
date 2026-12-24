@@ -33,7 +33,7 @@ Scout diffère de ces services sur trois points : il tourne chez un particulier,
 
 ## Règles que le code impose à toutes les sources
 
-1. **N'ouvrir que les fiches utiles.** Le tri par ville et par type se fait sur l'adresse de la page, avant toute ouverture. Exemple mesuré : pour les maisons de Loire-Atlantique, 963 fiches sur 100 611 chez Safti, Orpi, Foncia et Citya, soit moins de 1 %.
+1. **N'ouvrir que les fiches utiles.** Le tri par ville et par type se fait sur l'adresse de la page, avant toute ouverture. Exemple mesuré : pour les maisons de Loire-Atlantique, 2 500 fiches sur les 208 387 annonces des cinq premiers réseaux, soit un peu plus de 1 %.
 2. **Se présenter honnêtement.** Un nom de robot fixe, avec un lien vers le projet. Jamais de faux navigateur.
 3. **Respecter `robots.txt`**, relu chaque jour.
 4. **Respecter les conditions d'utilisation.** Une clause contre les robots ou l'extraction ferme la source.
@@ -86,15 +86,15 @@ Plusieurs réseaux semblent recalculer leur plan une fois par jour. Il faut donc
 
 La ville figure dans l'adresse des fiches.
 
-| Source | Annonces listées | Date fiable | Contenu de la fiche | Conditions, lues le 23 décembre 2026 |
+| Source | Biens en vente | Date fiable | Contenu de la fiche | Conditions, lues le 23 décembre 2026 |
 |---|---|---|---|---|
-| **Safti**, source pilote | 38 545 maisons et appartements | Oui | Données structurées complètes | [Clause générale](https://www.safti.fr/mentions-legales) |
-| IAD | 58 053 maisons, 30 990 appartements | Non | Données structurées complètes | [Clause générale](https://www.iadfrance.fr/mentions-legales) |
-| Orpi | 44 857 ventes | Non | Texte visible | [Clause générale](https://www.orpi.com/informations-legales/), usage « strictement personnel » |
-| Foncia | 11 433 ventes | Oui | Données partielles, prix dans le texte | [Clause générale](https://fr.foncia.com/mentions-legales) |
-| Citya | 8 727 ventes | Non | Données structurées complètes | [Clause générale](https://www.citya.com/conditions-generales-utilisation), usage « personnel et privé ». `robots.txt` autorise la lecture par une IA (`ai-input=yes`) |
+| **Safti**, source pilote | 45 043 | Oui | Données structurées, complétées par la fiche que la page donne à ses propres scripts | [Clause générale](https://www.safti.fr/mentions-legales) |
+| IAD | 100 664 | Non | Données structurées, description coupée elle aussi. Tout est dans les données de la page | [Clause générale](https://www.iadfrance.fr/mentions-legales) |
+| Orpi | 43 694 | Non | Pas de données structurées. Tout est dans les données de la page | [Clause générale](https://www.orpi.com/informations-legales/), usage « strictement personnel » |
+| Foncia | 10 796 | Oui | Données structurées partielles. Tout est dans les données de la page | [Clause générale](https://fr.foncia.com/mentions-legales) |
+| Citya | 8 190 | Non | Données structurées pour les maisons et les appartements seulement. L'essentiel est lu dans ce que la page affiche | [Clause générale](https://www.citya.com/conditions-generales-utilisation), usage « personnel et privé ». `robots.txt` autorise la lecture par une IA (`ai-input=yes`) |
 
-Les cinq réseaux publient aussi des terrains et des immeubles : 4 026 terrains et 905 immeubles chez Orpi, 259 et 139 chez Foncia, 211 et 281 chez Citya. Safti et IAD les rangent dans des fichiers à part, non comptés ici.
+Maisons, appartements, terrains et immeubles, comptés dans les plans de site du 23 décembre 2026. Les parkings, les locaux et les locations que ces fichiers contiennent aussi ne sont pas comptés.
 
 ### Deuxième vague, jalon 6
 
@@ -193,11 +193,11 @@ Où se trouve la liste des annonces, et à quoi ressemble l'adresse d'une fiche.
 
 | Source | Liste des annonces | Adresse d'une fiche |
 |---|---|---|
-| Safti | Un fichier par type, cité dans `robots.txt` : `sitemap.annonce.{type}.disponible.xml`, pour maison, appartement, terrain et immeuble. Ignorer les fichiers `vendu` | `/annonces/achat/{type}/{ville}-{cp}/{id}` |
-| IAD | `/sitemap/fr/ads.xml`, puis un fichier par type : `house.xml`, `apartment.xml`, `land.xml`, `building.xml` | `/annonce/{type}-vente-{n}-pieces-{ville}-{m2}m2/r{id}`, vérifiée pour les maisons et les appartements |
-| Orpi | `/sitemap-biens-a-vendre.xml` | `/annonce-vente-{type}-…-{ville}-{cp}-{uuid}/` |
-| Foncia | `fr.foncia.com/achat-annonce.xml` | `/achat/{ville}-{cp}/{type}/{id}.htm` |
-| Citya | `/sitemap.vente.xml` | `/annonces/vente/{type}/{ville}-{cp}/{ref}` |
+| Safti | Un fichier par type : `/sitemaps/sitemap.annonce.{type}.disponible.xml`, pour maison, appartement, terrain et immeuble. Ignorer les fichiers `vendu` | `/annonces/achat/{type}/{ville}-{cp}/{id}` |
+| IAD | Un fichier par type : `/sitemap/fr/ads/{type}.xml`, pour `house`, `apartment`, `land` et `building` | `/annonce/{type}-vente-{n}-pieces-{ville}-{m2}m2/r{id}`. Les pièces et la surface manquent parfois |
+| Orpi | `/sitemap-biens-a-vendre.xml` | `/annonce-vente-{type}-t{n}-{ville}-{cp}-{uuid}/`. Les pièces et le code postal manquent parfois |
+| Foncia | `fr.foncia.com/achat-annonce.xml` | `/achat/{ville}-{cp ou département}/{type}/{id}.htm` |
+| Citya | `/sitemap.vente.xml` | `/annonces/vente/{type}/{ville}-{cp ou code Insee}/{ref}` |
 | Immonot | `/sitemap.xml`, puis les fichiers de `/sitemap/annonce_detail_ancien/` | `/immobilier-notaire/detail/{ref}/{type}-a-vendre-{cp}-{ville}-{departement}.html` |
 | Expertimo | `/sitemap.xml?part=annonces-achat` | `/achat-immobilier/annonce/{id}-{type}-{n}-pieces-{ville}` |
 | Mégagence | `/sitemap.xml` | `/annonces/achat/{type}/{ville}-{cp}/{id}` |
@@ -212,6 +212,14 @@ Où se trouve la liste des annonces, et à quoi ressemble l'adresse d'une fiche.
 | ERA | `/sitemap/sitemap_silo_achat_biens.xml` | `/annonces/{id}` |
 | 3G Immo | `/sitemap-main.xml` | `/annonce/{id}` |
 | Cimm | `/sitemap.xml` | `/bien/{titre}-p{id}` |
+
+Ce qui surprend sur les cinq réseaux de la première vague :
+
+- **Safti.** Quelques locations se glissent dans les fichiers de vente. Les données structurées coupent la description après 300 caractères, ne comptent pas les salles d'eau et, pour un terrain, donnent sa surface comme « habitable ». L'exposition, la position et les mentions « vendu » et « sous compromis » ne sont que dans la fiche donnée aux scripts de la page (`"annonce":`). Une annonce retirée mène à `/bien-indisponible`, une adresse que son `robots.txt` ferme : Scout ne la demande pas, et sait ainsi que l'annonce n'est plus là. Seule la description dit si une maison est individuelle ou mitoyenne.
+- **IAD.** L'adresse donne la ville sans code postal : « saint-denis » peut désigner plusieurs communes, et toutes sont gardées jusqu'à l'ouverture de la fiche. Environ 530 adresses nomment un lieu-dit que Scout ne reconnaît pas. La date est la même pour toutes les annonces. La fiche complète est dans `__NUXT_DATA__`, une liste où chaque valeur est désignée par son rang ; sans elle, Scout lit l'essentiel dans les données structurées. Une annonce sous compromis reste en ligne, et seul le champ `isContractSigned` le dit. La position est parfois celle d'une autre région : elle n'est gardée qu'à moins de 30 km de la commune. Pour un immeuble, la surface donnée est la surface brute. Une caractéristique signale parfois une maison mitoyenne (`joint-ownership-side`). Une photo ne s'affiche que si son adresse donne une taille (`?format=auto&width=1170`).
+- **Orpi.** Les données sont dans l'attribut `data-estate` d'un élément de la page. Elles contiennent les coordonnées des agents, que Scout ne garde pas. L'heure du fichier change à chaque requête. Une case à « faux » peut n'avoir jamais été remplie : seul « vrai » compte. Les stationnements et les programmes neufs sont laissés de côté, car chaque logement d'un programme a déjà sa propre annonce. `subType` dit si une maison est individuelle (`detached`) ou mitoyenne (`terraced`, `end_of_terrace`, `semi_detached`). Une maison de ville (`townhouse`) peut être l'un ou l'autre : Scout ne tranche pas. Aucune fiche vue ne donne de montant aux charges de copropriété (`condoCharge`), ni ne dit si elles sont par mois ou par an : Scout les laisse de côté.
+- **Foncia.** Les données sont dans l'élément `serverApp-state`. Seule une caractéristique marquée « disponible » compte : le site écrit « Non » pour le jardin de maisons dont la description en vante un. Une adresse sur cinq donne le département au lieu du code postal. `disponibilite` à « faux » s'affiche « Vendu loué ». `mitoyennete` ne compte qu'à « vrai ». Une page « Bien indisponible » peut venir d'une panne : elle ne suffit pas à dire l'annonce retirée. Le site refuse que ses photos s'affichent ailleurs que sur ses pages : Scout ne garde que leur nombre.
+- **Citya.** 5 442 des 14 166 adresses du fichier mènent à une page de ville. Le nombre placé après la ville est un code postal ou, une fois sur quatre, un code Insee. Un immeuble ou un terrain vendu mais encore en ligne n'est pas reconnu : rien ne le dit dans les pages vues. Seule la description donne le nombre de chambres et dit si une maison est individuelle ou mitoyenne.
 
 ## Données publiques
 
@@ -238,22 +246,25 @@ Conditions à remplir, à joindre à la demande d'ajout :
 - [ ] Elles n'interdisent ni les robots ni l'extraction
 - [ ] Les pages sont publiques, sans compte
 - [ ] Le site répond au robot déclaré de Scout, en HTTP simple
+- [ ] Une de ses photos s'affiche depuis le tableau de bord. Sinon, ne garder que leur nombre (`photo_count`)
+- [ ] Le titre n'est gardé que si quelqu'un l'a écrit pour ce bien. « Maison 5 pièces 120 m² à Nantes », que le site fabrique avec des informations déjà lues, est laissé vide : Scout en compose un
 - [ ] Un exemple **inventé** reproduit la structure de la page, avec son test
 
-Une source décrit seulement où chercher et comment lire. Le rythme, `robots.txt` et la base sont gérés pour elle. Contrat envisagé, à figer au jalon 2 :
+Une source dit seulement où chercher et comment lire. Le rythme, `robots.txt`, les refus et la base sont gérés pour elle. Le contrat complet est dans `scout/search/sources/base.py` :
 
 ```python
 class Source(Protocol):
-    key: str                    # "safti"
-    label: str                  # "Safti"
-    kinds: frozenset[str]       # property types it publishes, so a gap is shown
-    may_open_pages: bool        # False for the big portals
+    info: SourceInfo  # key, name, home page, kinds of property it publishes
 
-    async def discover(self, searches, fetch) -> list[Lead]:
-        """Every listing now online for these searches: address, id, and
-        whatever the address already reveals (type, city). Opens no listing
-        page. Raises if the list is incomplete."""
+    async def discover(self, target: Target, fetch: Fetch) -> Survey:
+        """Every listing now for sale that a search may want. Opens no listing page.
+        All or nothing: a missing file raises, or its listings would pass for withdrawn."""
 
-    def parse(self, lead, html) -> ListingDraft:
-        """Fields read without AI. A field that can't be found is None."""
+    def read_address(self, url: str) -> ListingDraft | None:
+        """What the address of a listing says of it. None for any other address."""
+
+    def read_page(self, page: Page) -> ListingDraft:
+        """The whole listing, read without AI. What the page does not say is left out."""
 ```
+
+La plupart des réseaux publient un plan de site. Il suffit alors de dire où sont ses fichiers, comment lire une adresse et comment lire une page. Partir de `scout/search/sources/safti.py`, puis ajouter la source à la liste de `scout/search/sources/__init__.py`.

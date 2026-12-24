@@ -155,6 +155,7 @@ class Origin(StrEnum):
 
     FIELD = "field"  # structured data of the page
     TEXT = "text"  # the description, read by Claude, always with a quote
+    WORDS = "words"  # fixed expressions of the description, always with a quote
     ADDRESS = "address"  # the page address, before the page was opened
     PUBLIC = "public"  # open data
 
@@ -177,6 +178,7 @@ class Facts:
 
     transaction: Transaction | None = None
     kind: Kind | None = None
+    detached: bool | None = None  # a house that shares no wall with a neighbour
     newness: Newness | None = None
     condition: Condition | None = None
     sale_forms: frozenset[SaleForm] | None = None
@@ -230,34 +232,47 @@ class Fact:
     name: str
     value: Any
     origin: Origin
-    quote: str | None = None  # the words that prove it, required for ``Origin.TEXT``
+    quote: str | None = None  # the words that prove it, required for ``TEXT`` and ``WORDS``
 
     def __post_init__(self) -> None:
         if self.value is None:
             raise ValueError(f"{self.name}: an unknown fact is left out, not stored as None")
-        if self.origin is Origin.TEXT and not (self.quote or "").strip():
+        in_a_text = self.origin in (Origin.TEXT, Origin.WORDS)
+        if in_a_text and not (self.quote or "").strip():
             raise ValueError(f"{self.name}: a fact read in a text needs its quote")
         object.__setattr__(self, "value", from_plain(fact_type(self.name), self.value))
         if self.name == "price" and self.value <= 0:
             raise ValueError("price: 0 means « on request », a fact to leave out")
 
 
-def merge(facts: Iterable[Fact]) -> Facts:
-    """One value per fact. When origins disagree, the most trusted wins."""
+def strongest(facts: Iterable[Fact]) -> dict[str, Fact]:
+    """The one that speaks for each name: the most trusted, and the last of those."""
     trust = list(Origin)
     best: dict[str, Fact] = {}
     for fact in facts:
         held = best.get(fact.name)
         if held is None or trust.index(fact.origin) <= trust.index(held.origin):
             best[fact.name] = fact
-    return Facts(**{name: fact.value for name, fact in best.items()})
+    return best
+
+
+def merge(facts: Iterable[Fact]) -> Facts:
+    """One value per fact. When origins disagree, the most trusted wins."""
+    return Facts(**{name: fact.value for name, fact in strongest(facts).items()})
+
+
+@dataclass(frozen=True, slots=True)
+class PricePoint:
+    price: int
+    seen_at: datetime
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ListingDraft:
     """A listing as a reader hands it over, before it is stored.
 
-    Phone numbers and e-mail addresses are already removed from the texts.
+    Addresses end up in a page as links and images: anything but the web is a
+    ``ValueError``, so that no listing can bring a ``javascript:`` one.
     """
 
     source: str  # "safti", "leboncoin", "paste"
@@ -267,7 +282,15 @@ class ListingDraft:
     title: str = ""
     description: str = ""
     published_at: datetime | None = None
+    photos: tuple[str, ...] = ()  # in the site's order. Shown from there, never copied
     facts: tuple[Fact, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.url is not None and not self.url.startswith(("https://", "http://")):
+            raise ValueError(f"not a web address: {self.url[:80]!r}")
+        for photo in self.photos:
+            if not photo.startswith("https://"):
+                raise ValueError(f"not the address of a photo: {photo[:80]!r}")
 
     @property
     def known(self) -> Facts:
@@ -286,3 +309,4 @@ class Listing(ListingDraft):
     read_at: datetime | None = None  # its description was read by Claude
     withdrawn_at: datetime | None = None
     starting_stock: bool = False  # already online on the first pass: not news
+    prices: tuple[PricePoint, ...] = ()  # one per change, oldest first

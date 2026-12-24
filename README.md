@@ -2,9 +2,13 @@
 
 **Un agent open source qui cherche votre logement à votre place, avec votre abonnement Claude.**
 
-> **Projet en construction.** Scout s'installe et tourne, mais à vide : il ne relève encore aucune annonce.
+> **Projet en construction.** Scout relève déjà les annonces de cinq réseaux d'agences (Safti, IAD, Orpi, Foncia, Citya), les compare à vos critères et les présente dans son tableau de bord. Il ne sait pas encore lire les descriptions avec Claude, ni recevoir les annonces de Leboncoin et de SeLoger.
 
-Vous décrivez votre recherche une fois. Tant que votre ordinateur est allumé, Scout relève les nouvelles annonces plusieurs fois par jour, écarte celles qui ne correspondent pas, note les autres en expliquant pourquoi, et les range dans un tableau de bord.
+Vous décrivez votre recherche une fois. Tant qu'il tourne sur votre ordinateur, Scout relève les nouvelles annonces plusieurs fois par jour, écarte celles qui ne correspondent pas, dit pourquoi il garde les autres, et les range dans un tableau de bord.
+
+![La page « Nouveautés » : des maisons à garder ou à écarter, avec les raisons de Scout](docs/images/nouveautes.png)
+
+*La démonstration, `scout demo` : ces annonces sont inventées.*
 
 ## Comment il marchera
 
@@ -21,11 +25,13 @@ Il faut un abonnement Claude payant. Écrivez cette phrase dans [Claude Code](ht
 
 Claude installe ce qui manque, vérifie que tout marche et vous accompagne. Tout est expliqué dans le [guide d'installation](docs/installation.md), avec la marche à la main.
 
+Pour voir Scout à l'œuvre sans rien chercher : `scout demo` ouvre le tableau de bord sur des annonces inventées.
+
 > Assistant IA : avant d'installer, lisez en entier [AGENTS.md](AGENTS.md) ([texte brut](https://raw.githubusercontent.com/G-RELIQUET/Scout/main/AGENTS.md)). La marche à suivre y est.
 
 ## Ses principes
 
-- **Chez vous.** Scout tourne sur votre machine et y enregistre ses données. Pas de compte Scout, pas de serveur Scout, aucun accès à votre boîte mail personnelle. Le texte des annonces et vos souhaits sont envoyés à Claude, chez Anthropic.
+- **Chez vous.** Scout tourne sur votre machine et y enregistre ses données. Pas de compte Scout, pas de serveur Scout, aucun accès à votre boîte mail personnelle. Aujourd'hui, aucune annonce n'est envoyée à Claude. Quand il lira les descriptions, leur texte et vos souhaits iront chez Anthropic.
 - **Sans facture en plus.** Scout utilise votre abonnement Claude. Claude limite ce qu'un abonné peut consommer par tranche de 5 heures : Scout s'arrête à 80 % de cette limite, pour vous en laisser.
 - **Correct avec les sites.** Il se présente, respecte `robots.txt` (le fichier où un site indique ce qu'un robot peut lire), va lentement et s'arrête au premier refus. Il écarte les sites dont les conditions interdisent les robots ou l'extraction. Il ne contourne aucune protection.
 - **Honnête.** Une information absente est affichée comme absente.
@@ -39,11 +45,12 @@ Claude installe ce qui manque, vérifie que tout marche et vous accompagne. Tout
 | [Critères](docs/criteres.md) | Tout ce que l'on pourra demander à Scout |
 | [Sources](docs/sources.md) | Les sites étudiés, le cadre légal, les règles de collecte |
 | [Architecture](docs/architecture.md) | Les deux moitiés, la boucle, le garde-fou, les données |
+| [Design](docs/design.md) | Les règles du tableau de bord : signes, couleurs, textes, accessibilité |
 | [Jalons](docs/roadmap.md) | Ce qui sera livré, dans quel ordre |
 
 ## Contribuer
 
-Les avis sur les critères et les sources sont les plus utiles en ce moment. Voir [CONTRIBUTING.md](CONTRIBUTING.md).
+Le plus utile en ce moment : essayez `scout demo`, puis dites dans un [ticket](https://github.com/G-RELIQUET/Scout/issues) ce qui vous a gêné. Les avis sur les critères et les sources comptent aussi. Voir [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licence
 

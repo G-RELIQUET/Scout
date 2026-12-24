@@ -1,6 +1,7 @@
-"""Milestone 1 as a whole: real database, real guard, real loop, real program.
+"""The loop as a whole: real database, real guard, real loop, real program.
 
-Only ``claude`` is a stand-in and, in the first half, the clock.
+Only ``claude`` is a stand-in and, in the first half, the clock. Without a search, the
+program asks nothing of any site.
 """
 
 import asyncio
@@ -166,15 +167,14 @@ def test_what_another_version_wrote_prevents_neither_the_start_nor_the_pause(sto
 # The program itself
 
 PROGRAM = """
-import os, signal, sys
+import os, sys
 from functools import partialmethod
 
+import tests.conftest  # no network and no real claude in this process either
 from scout import cli
 from scout.brain.runtime import Claude
 from tests.brain.fake_claude import COMMAND
 
-# Ignored by whatever is started in the background, and so by tests that are.
-signal.signal(signal.SIGINT, signal.default_int_handler)
 if "FAKE_CLAUDE" in os.environ:
     Claude.__init__ = partialmethod(Claude.__init__, command=COMMAND)
 sys.exit(cli.main(sys.argv[1:]))
@@ -200,7 +200,7 @@ async def deaf():
 
 hour = timedelta(hours=1)
 task = loop.Task(name="sourde", label="Sourde", every=hour, at_most=hour, run=deaf)
-service.tasks = lambda settings: [task]
+service.tasks = lambda *_: [task]
 loop.STOP_WITHIN = timedelta(seconds=0.2)
 """
 
@@ -214,7 +214,7 @@ async def stuck():
 
 hour = timedelta(hours=1)
 task = loop.Task(name="bloquée", label="Bloquée", every=hour, at_most=hour, run=stuck)
-service.tasks = lambda settings: [task]
+service.tasks = lambda *_: [task]
 """
 
 NOHUP = """
@@ -273,7 +273,8 @@ def stop(process: subprocess.Popen, how: str = "SIGINT") -> str:
     process.send_signal(signal.CTRL_BREAK_EVENT if WINDOWS else signal.Signals[how])
     output, errors = process.communicate(timeout=30)
     assert (process.returncode, errors) == (0, "")
-    first, last = output.splitlines()
+    first, where, last = output.splitlines()
+    assert "scout dashboard" in where
     assert last == "Scout est arrêté."
     return first
 
@@ -309,7 +310,7 @@ def test_the_real_program_from_start_to_stop(private_home, how):
 
 
 def test_the_real_program_obeys_its_settings_and_the_gauge(private_home, fake):
-    private_home.mkdir()
+    (private_home / "data" / "empty").mkdir(parents=True)  # their names are compared later
     settings = "search:\n  interval_minutes: 45\nclaude:\n  five_hour_max_percent: 30\n"
     (private_home / "scout.yaml").write_text(settings, encoding="utf-8")
     reset = datetime.now(UTC) + 2 * HOUR

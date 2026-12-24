@@ -1,0 +1,532 @@
+"""Properties to sort, one property, and those the user follows."""
+
+from dataclasses import replace
+from datetime import timedelta
+
+import pytest
+
+from scout.core.criteria import Level
+from scout.core.decision import Choice, Decision
+from scout.core.listing import Fact, Kind, Origin
+from scout.core.state import SourceInfo
+from scout.core.verdict import Finding, Judgment, Verdict, decide
+from tests.fakes import START, a_search
+
+NBSP = "\u202f"
+DAY = timedelta(days=1)
+NOTHING = {"kind": None, "city": None, "postcode": None, "insee": None}
+SAFTI = SourceInfo(
+    key="safti", label="Safti", home="https://safti.example", kinds=frozenset({Kind.HOUSE})
+)
+
+
+def judged(**findings: str) -> Verdict:
+    """What a search says when these required criteria end this way."""
+    judgments = tuple(
+        Judgment(key, Level.REQUIRED, Finding(finding), "Raison inventée")
+        for key, finding in findings.items()
+    )
+    return Verdict(decide(judgments), judgments)
+
+
+TOO_DEAR = judged(price="not_met")
+
+
+@pytest.fixture
+def inbox(client, search_id):
+    """One drawer of the search, as its page gets it."""
+
+    def ask(**params) -> dict:
+        response = client.get(f"/api/searches/{search_id}/inbox", params=params)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    return ask
+
+
+@pytest.fixture
+def card(add, inbox):
+    """The card of a new invented property."""
+
+    def of(*texts: Fact, **options) -> dict:
+        home = add(*texts, **options)
+        return next(card for card in inbox()["estates"] if card["id"] == home)
+
+    return of
+
+
+@pytest.fixture
+def page(client):
+    def ask(home: int, **params) -> dict:
+        response = client.get(f"/api/estates/{home}", params=params)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    return ask
+
+
+@pytest.fixture
+def tracked(client):
+    def ask(*choices: str) -> dict:
+        response = client.get("/api/tracked", params={"choice": choices})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    return ask
+
+
+def ids(answer: dict) -> list[int]:
+    return [card["id"] for card in answer["estates"]]
+
+
+# --- The inbox ------------------------------------------------------------------
+
+
+def test_thirty_properties_come_at_a_time(add, inbox):
+    homes = [add() for _ in range(32)]
+    first, second, beyond = inbox(offset=0), inbox(offset=30), inbox(offset=60)
+    assert ids(first) + ids(second) == homes[::-1]
+    assert (len(ids(first)), len(ids(second)), len(ids(beyond))) == (30, 2, 0)
+    assert first["total"] == second["total"] == beyond["total"] == 32
+
+
+def test_each_tab_holds_its_own_properties(add, inbox):
+    news, stock, dear = add(), add(stock=True), add(verdict=TOO_DEAR)
+    counts = {"new": 1, "stock": 1, "discarded": 1}
+    for tab, home in (("new", news), ("stock", stock), ("discarded", dear)):
+        answer = inbox(tab=tab)
+        assert (ids(answer), answer["total"], answer["counts"]) == ([home], 1, counts)
+
+
+def test_a_criterion_too_strict_shows_what_it_discards(add, inbox):
+    cold = add(verdict=judged(energy_class="not_met", price="met"))
+    dear, also_dear = add(verdict=TOO_DEAR), add(verdict=TOO_DEAR)
+    add(verdict=judged(price="not_met", rooms="not_met"))  # no single culprit
+    everything = inbox(tab="discarded")
+    assert everything["total"] == 4
+    assert everything["refusals"] == [
+        {"key": "price", "label": "Prix", "estates": 2},
+        {"key": "energy_class", "label": "Classe énergie (DPE)", "estates": 1},
+    ]
+    because = inbox(tab="discarded", because="price")
+    assert (ids(because), because["total"]) == ([also_dear, dear], 2)
+    assert because["refusals"] == everything["refusals"]
+    assert ids(inbox(tab="discarded", because="energy_class")) == [cold]
+    assert inbox(tab="discarded", because="price", offset=30)["total"] == 2
+    assert inbox(tab="discarded", because="rooms")["total"] == 0
+    assert inbox()["refusals"] == []
+
+
+def test_each_search_has_its_own_opinion(add, client, store):
+    other = store.searches.save(a_search(name="Autre"), START).id
+    home = add()
+    store.matches.save(other, {home: TOO_DEAR}, START)
+    inbox = client.get(f"/api/searches/{other}/inbox", params={"tab": "discarded"}).json()
+    (card,) = inbox["estates"]
+    assert (card["verdict"]["search"], card["verdict"]["label"]) == ("Autre", "écartée")
+
+
+def test_an_unknown_search_has_no_inbox(client):
+    response = client.get("/api/searches/42/inbox")
+    assert response.status_code == 404
+    assert response.json()["message"].startswith("Cette recherche n'existe plus.")
+
+
+@pytest.mark.parametrize("wrong", [{"tab": "everything"}, {"offset": -1}])
+def test_a_misshapen_question_is_refused(client, search_id, wrong):
+    response = client.get(f"/api/searches/{search_id}/inbox", params=wrong)
+    assert (response.status_code, response.json()["problems"]) == (422, [])
+    assert client.get("/api/tracked", params={"offset": -1}).status_code == 422
+
+
+# --- The card of a property -----------------------------------------------------
+
+
+def test_a_card_shows_what_its_listing_says(card, search_id, store):
+    store.sources.register([SAFTI])
+    photos = ("https://photos.example/1.jpg", "https://photos.example/2.jpg")
+    shown = card(
+        price=312_000,
+        living_area=96,
+        land_area=410,
+        rooms=5,
+        bedrooms=3,
+        energy_class="D",
+        photo_count=14,
+        options={"source": "safti", "photos": photos, "published_at": START - DAY},
+    )
+    assert shown == {
+        "id": shown["id"],
+        "title": "Maison inventée",
+        "kind": "house",
+        "kind_label": "maison",
+        "city": "Nantes",
+        "postcode": "44000",
+        "price": 312_000,
+        "price_per_m2": 3250,
+        "previous_price": None,
+        "price_changed_at": None,
+        "living_area": 96,
+        "land_area": 410,
+        "rooms": 5,
+        "bedrooms": 3,
+        "energy_class": "D",
+        "photo": photos[0],
+        "photo_count": 14,
+        "links": [{"source": "Safti", "url": "https://agence.example/annonces/A1", "online": True}],
+        "online": True,
+        "opened": True,
+        "first_seen_at": "2026-12-23T09:00:00Z",
+        "published_at": "2026-12-22T09:00:00Z",
+        "drawer": {"search_id": search_id, "tab": "new"},
+        "verdict": {
+            "search_id": search_id,
+            "search": "Recherche inventée",
+            "outcome": "kept",
+            "label": "retenue",
+            "score": None,
+            "summary": None,
+            "reasons": [
+                {
+                    "key": "price",
+                    "label": "Prix",
+                    "level": "required",
+                    "finding": "met",
+                    "strict": False,
+                    "text": "300 000 € sur 350 000 €",
+                    "quote": None,
+                }
+            ],
+        },
+        "decision": None,
+    }
+
+
+def test_a_card_invents_nothing(card):
+    shown = card(**NOTHING, opened=False, options={"title": "", "url": None})
+    assert (shown["title"], shown["opened"], shown["online"]) == ("Bien", False, True)
+    assert shown["links"] == [{"source": "Exemple", "url": None, "online": True}]
+    silent = {name for name, value in shown.items() if value is None}
+    assert silent == {
+        *("kind", "kind_label", "city", "postcode", "price", "price_per_m2", "previous_price"),
+        *("price_changed_at", "living_area", "land_area", "rooms", "bedrooms", "energy_class"),
+        *("photo", "photo_count", "published_at", "decision"),
+    }
+
+
+def test_photos_are_counted_when_the_listing_does_not_say_how_many(card):
+    photos = {"photos": ("https://photos.example/1.jpg", "https://photos.example/2.jpg")}
+    assert card(options=photos)["photo_count"] == 2
+    assert card(options=photos, photo_count=9)["photo_count"] == 9
+    assert card(photo_count=0)["photo_count"] == 0
+
+
+@pytest.mark.parametrize(
+    ("facts", "expected"),
+    [
+        ({"price": 300_000, "living_area": 91.5, "land_area": 400}, 3279),
+        ({"price": 90_000, "land_area": 600, "kind": "land"}, 150),
+        ({"price": 300_000, "land_area": 400}, None),  # of a house, that would mislead
+        ({"price": 90_000, "kind": "land"}, None),
+        ({"living_area": 90}, None),
+        ({"price": 90_000, "land_area": 0, "kind": "land"}, None),
+    ],
+)
+def test_the_price_per_square_metre_needs_both_figures(card, facts, expected):
+    assert card(**facts)["price_per_m2"] == expected
+
+
+def test_the_last_change_of_price_shows(add, inbox, clock):
+    def seen(price: int | None) -> tuple:
+        add(price=price, options={"external_id": "same"})
+        (card,) = inbox()["estates"]
+        return card["price"], card["previous_price"], card["price_changed_at"]
+
+    assert seen(320_000) == (320_000, None, None)
+    clock.computer_sleeps(DAY)
+    assert seen(310_000) == (310_000, 320_000, "2026-12-24T09:00:00Z")
+    clock.computer_sleeps(DAY)
+    assert seen(299_000) == (299_000, 310_000, "2026-12-25T09:00:00Z")
+    clock.computer_sleeps(DAY)
+    assert seen(299_000) == (299_000, 310_000, "2026-12-25T09:00:00Z")
+    assert seen(None) == (None, None, None)  # « prix sur demande »
+
+
+def test_a_property_sold_on_two_sites_has_one_card(add, join, inbox, store, clock):
+    store.sources.register([SAFTI])
+    dear = add(price=320_000, options={"source": "safti"})
+    clock.computer_sleeps(DAY)
+    cheap = add(price=310_000, options={"title": "La même", "source": "ancien"})
+    join(dear, cheap)
+    (card,) = inbox()["estates"]
+    assert (card["title"], card["price"]) == ("La même", 310_000)  # the last seen
+    assert [link["source"] for link in card["links"]] == ["Ancien", "Safti"]
+    (withdrawn,) = (x for x in store.board.estate(dear).listings if x.source == "ancien")
+    store.listings.withdraw([withdrawn.id], clock.now())
+    (card,) = inbox()["estates"]
+    assert (card["title"], card["price"], card["online"]) == ("Maison inventée", 320_000, True)
+    assert [link["online"] for link in card["links"]] == [True, False]
+
+
+def test_a_property_is_news_as_soon_as_one_of_its_listings_is(add, join, inbox):
+    old, new = add(stock=True), add()
+    join(old, new)
+    assert ids(inbox(tab="new")) == [old]
+
+
+@pytest.mark.parametrize(
+    ("said", "city"),
+    [
+        ({"city": "l-hay-les-roses"}, "L'Haÿ-les-Roses"),
+        ({"city": "ST HERBLAIN"}, "Saint-Herblain"),
+        ({"city": "saint-denis"}, "Saint-Denis"),  # one name, four towns
+        ({"city": "nantes", "postcode": "44800"}, "nantes"),  # which is right?
+        ({"city": "Le Cap d'Agde"}, "Le Cap d'Agde"),  # not a town
+        ({"postcode": "44800"}, None),  # not stated: never guessed
+    ],
+)
+def test_a_town_read_in_an_address_is_properly_written(card, said, city):
+    assert card(**NOTHING | {"kind": "house"} | said)["city"] == city
+
+
+def test_the_reasons_come_in_the_order_of_the_criteria(add, inbox):
+    quote = Judgment(
+        "garden", Level.WISHED, Finding.MET, "Jardin", strict=True, quote="grand jardin clos"
+    )
+    others = judged(energy_class="unknown", kind="met", rooms="met").judgments
+    verdict = Verdict(decide(others), (quote, *others), score=81.6, summary="Belle maison.")
+    add(verdict=verdict)
+    (card,) = inbox()["estates"]
+    shown = card["verdict"]
+    assert (shown["outcome"], shown["label"]) == ("to_check", "à vérifier")
+    assert (shown["score"], shown["summary"]) == (82, "Belle maison.")
+    assert [reason["label"] for reason in shown["reasons"]] == [
+        "Type de bien",
+        "Pièces",
+        "Jardin",
+        "Classe énergie (DPE)",
+    ]
+    garden = shown["reasons"][2]
+    assert (garden["quote"], garden["strict"], garden["level"]) == (quote.quote, True, "wished")
+
+
+def test_the_names_of_the_sites_are_read_once(add, inbox, store, monkeypatch):
+    for _ in range(5):
+        add()
+    calls = []
+    read = store.sources.all
+    monkeypatch.setattr(store.sources, "all", lambda: calls.append(1) or read())
+    assert len(ids(inbox())) == 5
+    assert len(calls) == 1
+
+
+# --- The page of a property -----------------------------------------------------
+
+
+def test_the_page_of_a_property_says_all_that_is_known(add, page, clock, store):
+    store.sources.register([SAFTI])
+    quote = "exposé plein sud"
+    home = add(
+        Fact("orientations", ["south"], Origin.TEXT, quote=quote),
+        price=320_000,
+        options={"external_id": "S1", "source": "safti"},
+    )
+    clock.computer_sleeps(DAY)
+    add(price=300_000, options={"external_id": "S1", "source": "safti"})
+    answer = page(home)
+    (listing,) = answer["listings"]
+    assert listing["prices"] == [
+        {"price": 320_000, "seen_at": "2026-12-23T09:00:00Z"},
+        {"price": 300_000, "seen_at": "2026-12-24T09:00:00Z"},
+    ]
+    assert listing["facts"][0] == {
+        "name": "price",
+        "label": "Prix",
+        "text": f"300{NBSP}000{NBSP}€",
+        "origin": "champ de l'annonce",
+        "quote": None,
+    }
+    assert [line["label"] for line in listing["facts"]] == [
+        "Prix",
+        "Exposition",
+        "Type de bien",
+    ]
+    assert (listing["facts"][1]["text"], listing["facts"][1]["quote"]) == ("sud", quote)
+    del listing["prices"], listing["facts"]
+    assert listing == {
+        "id": 1,
+        "source": "Safti",
+        "url": "https://agence.example/annonces/A1",
+        "title": "Maison inventée",
+        "description": "Maison de ville avec jardin.",
+        "online": True,
+        "opened": True,
+        "published_at": None,
+        "first_seen_at": "2026-12-23T09:00:00Z",
+        "last_seen_at": "2026-12-24T09:00:00Z",
+        "withdrawn_at": None,
+        "photos": [],
+    }
+    assert (answer["card"]["id"], answer["card"]["previous_price"]) == (home, 320_000)
+    assert [verdict["label"] for verdict in answer["verdicts"]] == ["retenue"]
+
+
+def test_every_listing_of_a_property_is_on_its_page(add, join, page, store, clock):
+    home, other = add(price=320_000), add(options={"title": "", "source": "ancien"})
+    join(home, other)
+    first, second = store.board.estate(home).listings
+    store.listings.withdraw([first.id], clock.now())
+    answer = page(home)
+    assert [listing["id"] for listing in answer["listings"]] == [second.id, first.id]
+    assert [listing["online"] for listing in answer["listings"]] == [True, False]
+    assert answer["listings"][1]["withdrawn_at"] == "2026-12-23T09:00:00Z"
+    links = [link["source"] for link in answer["card"]["links"]]
+    assert links == [listing["source"] for listing in answer["listings"]]
+    assert all(listing["title"] for listing in answer["listings"])
+
+
+def test_the_search_on_the_screen_gives_the_verdict_of_the_card(add, page, store, search_id):
+    other = store.searches.save(a_search(name="Autre"), START).id
+    unconcerned = store.searches.save(a_search(name="Ailleurs"), START).id
+    home = add()
+    store.matches.save(other, {home: TOO_DEAR}, START)
+    assert page(home, search_id=other)["card"]["verdict"]["search"] == "Autre"
+    assert page(home)["card"]["verdict"]["search_id"] == search_id
+    assert page(home, search_id=unconcerned)["card"]["verdict"]["search_id"] == search_id
+    assert [verdict["search_id"] for verdict in page(home)["verdicts"]] == [search_id, other]
+
+
+def test_a_stopped_search_no_longer_has_an_opinion(add, page, store, search_id):
+    """It is not judged with any more: what it said first of all would be old."""
+    other = store.searches.save(a_search(name="Autre"), START).id
+    home = add()
+    store.matches.save(other, {home: TOO_DEAR}, START)
+    store.searches.save(replace(store.searches.get(search_id), active=False), START)
+    answer = page(home, search_id=search_id)
+    assert answer["card"]["verdict"]["search_id"] == other
+    assert [verdict["search_id"] for verdict in answer["verdicts"]] == [other]
+
+
+def test_a_property_that_no_search_concerns_has_no_verdict(add, page):
+    answer = page(add(verdict=None))
+    assert (answer["card"]["verdict"], answer["verdicts"]) == (None, [])
+
+
+HOME = ["Pièces", "Chambres"]
+BUILT = ["DPE", "Année de construction"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "missing"),
+    [
+        ("house", ["Prix", "Surface habitable", "Surface du terrain", *HOME, *BUILT]),
+        ("apartment", ["Prix", "Surface habitable", *HOME, "Étage", "Ascenseur", *BUILT]),
+        ("land", ["Prix", "Surface du terrain"]),
+        ("building", ["Prix", "Surface habitable", *BUILT]),
+        ("other", ["Prix"]),
+        (None, ["Prix", "Type de bien"]),
+    ],
+)
+def test_what_a_buyer_expects_depends_on_the_kind(add, page, kind, missing):
+    assert page(add(kind=kind))["missing"] == [{"label": x, "quote": None} for x in missing]
+
+
+def test_what_only_a_description_says_is_quoted(add, page, read_by_claude):
+    """Before Claude has read it. What it did not find there is not there."""
+    home = add(options={"description": "Quatre chambres dont une au calme. DPE en cours."})
+    told = {line["label"]: line["quote"] for line in page(home)["missing"]}
+    assert told == {
+        "Prix": None,
+        "Surface habitable": None,
+        "Surface du terrain": None,
+        "Pièces": None,
+        "Chambres": "Quatre chambres dont une au calme.",
+        "DPE": "DPE en cours.",
+        "Année de construction": None,
+    }
+    read_by_claude(home)
+    after = page(home)["missing"]
+    assert [line["label"] for line in after] == list(told)
+    assert {line["quote"] for line in after} == {None}
+
+
+def test_a_home_says_where_it_would_go_back(add, page, tracked, client, store, search_id):
+    other = store.searches.save(a_search(name="Autre"), START).id
+    home, dear, unconcerned = add(stock=True), add(verdict=TOO_DEAR), add(verdict=None)
+    client.put(f"/api/estates/{home}/decision", json={"choice": "to_contact"})
+    (card,) = tracked("to_contact")["estates"]
+    assert (
+        card["drawer"] == page(home)["card"]["drawer"] == {"search_id": search_id, "tab": "stock"}
+    )
+    assert page(dear)["card"]["drawer"] == {"search_id": search_id, "tab": "discarded"}
+    assert page(unconcerned)["card"]["drawer"] is None
+    store.matches.save(other, {dear: judged(price="met")}, START)
+    assert page(dear)["card"]["drawer"] == {"search_id": other, "tab": "new"}, "the best of its two"
+
+
+def test_nothing_is_missing_when_one_of_the_listings_says_it(add, join, page):
+    known = {"price": 1, "living_area": 90, "land_area": 0, "rooms": 4, "year_built": 1987}
+    home, other = add(energy_class="D"), add(**known)
+    join(home, other)
+    assert page(home)["missing"] == [{"label": "Chambres", "quote": None}]
+
+
+def test_an_unknown_property_has_no_page(client):
+    response = client.get("/api/estates/42")
+    assert response.status_code == 404
+    assert response.json()["message"].startswith("Ce bien n'existe plus.")
+
+
+# --- Those the user follows -----------------------------------------------------
+
+
+@pytest.fixture
+def sort_out(add, store):
+    """Properties sorted one after the other, a day apart. Returns their ids by choice."""
+    homes = {}
+    for day, choice in enumerate(Choice):
+        homes[choice] = add()
+        store.decisions.save(
+            homes[choice], Decision(choice=choice, decided_at=START + day * DAY, note="Une note")
+        )
+    return homes
+
+
+def test_the_user_finds_what_they_follow_the_last_sorted_first(sort_out, tracked):
+    answer = tracked()
+    followed = ["given_up", "visited", "visit_planned", "to_contact"]
+    assert ids(answer) == [sort_out[choice] for choice in followed]
+    assert answer["counts"] == dict.fromkeys(Choice, 1)
+    assert [card["decision"]["note"] for card in answer["estates"]] == ["Une note"] * 4
+    assert [card["verdict"] for card in answer["estates"]] == [None] * 4  # no search on the screen
+
+
+def test_discarded_properties_only_show_when_asked_for(sort_out, tracked):
+    assert ids(tracked("discarded")) == [sort_out["discarded"]]
+    assert ids(tracked("visited", "discarded")) == [sort_out["visited"], sort_out["discarded"]]
+    assert tracked("discarded")["counts"] == dict.fromkeys(Choice, 1)
+
+
+def test_followed_properties_come_thirty_at_a_time(add, store, client):
+    homes = [add() for _ in range(31)]
+    for home in homes:
+        store.decisions.save(home, Decision(choice=Choice.VISITED, decided_at=START))
+    pages = [client.get("/api/tracked", params={"offset": n}).json() for n in (0, 30)]
+    assert [ids(page) for page in pages] == [homes[:0:-1], homes[:1]]
+    assert [page["counts"]["visited"] for page in pages] == [31, 31]
+
+
+def test_nothing_sorted_is_an_empty_list_and_not_a_failure(tracked):
+    assert tracked() == {"estates": [], "counts": dict.fromkeys(Choice, 0)}
+
+
+def test_a_property_that_the_user_follows_stays_once_withdrawn(add, store, tracked, clock):
+    home = add()
+    store.decisions.save(home, Decision(choice=Choice.VISITED, decided_at=START))
+    store.listings.withdraw([store.board.estate(home).listings[0].id], clock.now())
+    (card,) = tracked()["estates"]
+    assert (card["id"], card["online"]) == (home, False)
+
+
+def test_an_unknown_choice_is_refused(client):
+    assert client.get("/api/tracked", params={"choice": "bought"}).status_code == 422

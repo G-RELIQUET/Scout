@@ -114,6 +114,13 @@ def is_empty(path: Path) -> bool:
     return version == 0
 
 
+def is_outdated(path: Path, migrations: Path = MIGRATIONS) -> bool:
+    """Whether an earlier Scout wrote it, and ``upgrade`` has not brought it up to date."""
+    latest = max(int(file.name[:4]) for file in migrations.glob("*.sql"))
+    with _session(path) as connection:
+        return _version(connection, latest) < latest
+
+
 def _migrate(connection: sqlite3.Connection, path: Path, files: Mapping[int, Path]) -> None:
     """One transaction for all: if one fails, the previous Scout can still open the file."""
     latest = max(files)

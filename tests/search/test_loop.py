@@ -59,6 +59,7 @@ class FakeStore:
         self.controls = FakeControls(self)
         self.loop = FakeLoopState(self)
         self.runs = FakeRuns(self)
+        self.requests = FakeRequests(self)
 
     def reach(self):
         if self.failure is not None:
@@ -87,6 +88,11 @@ class FakeControls:
 
     def get(self, control_id):
         return self.all.get(control_id)
+
+    def last_answered(self, kind):
+        self._store.reach()
+        done = [c.answered_at for c in self.all.values() if c.kind is kind and c.answered_at]
+        return max(done, default=None)
 
     def forget_before(self, moment):
         self._store.reach()
@@ -153,6 +159,17 @@ class FakeRuns:
         for run_id in old:
             del self.rows[run_id]
         return len(old)
+
+
+class FakeRequests:
+    """The loop never asks a site for anything itself: it only tidies this journal."""
+
+    def __init__(self, store):
+        self._store = store
+
+    def forget_before(self, moment):
+        self._store.reach()
+        return 0
 
 
 class Reluctant:
@@ -795,9 +812,24 @@ async def test_run_now_changes_nothing_to_the_pause_of_the_user(world):
         await world.answer(ControlKind.PAUSE)
         assert "en pause" in await world.answer(ControlKind.RUN_NOW)
         assert world.state.pause_reason is PauseReason.USER
-        await world.answer(ControlKind.RESUME)
         await world.clock.advance(HOUR)
-        assert sites.starts == [START]  # nothing was asked for: the usual turn
+        assert sites.starts == [START]
+
+
+@simulated
+async def test_at_the_end_of_the_pause_of_the_user_scout_goes_and_looks(world):
+    """Without waiting for its usual turn: that is what « Reprendre » asks for."""
+    sites = world.work(every=2 * HOUR, lasts=MINUTE)
+    async with world.running(sites):
+        await world.clock.advance(MINUTE)
+        assert await world.answer(ControlKind.RESUME) == "Scout est en marche."
+        assert sites.starts == [START], "it was not in pause"
+        await world.answer(ControlKind.PAUSE)
+        await world.clock.advance(MINUTE)
+        assert "commence un passage" in await world.answer(ControlKind.RESUME)
+        assert sites.starts == [START, world.now]
+        await world.clock.advance(HOUR)
+        assert len(sites.starts) == 2
 
 
 @pytest.mark.parametrize("kind", list(ControlKind))
@@ -1065,17 +1097,17 @@ async def test_a_loop_whose_folder_is_gone_ends_and_writes_nothing(world, asked_
 async def test_the_journal_is_closed_at_start_and_tidied_once_a_day(world, monkeypatch):
     world.store.runs.start("sites", START - HOUR)
     forgotten = []
-    for shelf in (world.store.controls, world.store.runs):
+    for shelf in (world.store.controls, world.store.runs, world.store.requests):
         monkeypatch.setattr(shelf, "forget_before", forgotten.append)
     async with world.running():
         assert world.outcomes == [RunOutcome.INTERRUPTED]
         await world.clock.advance(HOUR)
-        assert forgotten == [START - KEEP_JOURNAL] * 2
+        assert forgotten == [START - KEEP_JOURNAL] * 3
         world.clock.computer_sleeps(23 * HOUR - TICK)
         await world.clock.advance()
-        assert len(forgotten) == 2
+        assert len(forgotten) == 3
         await world.clock.advance(TICK)
-        assert forgotten[2:] == [START + 24 * HOUR - KEEP_JOURNAL] * 2
+        assert forgotten[3:] == [START + 24 * HOUR - KEEP_JOURNAL] * 3
 
 
 # The end

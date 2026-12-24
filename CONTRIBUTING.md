@@ -1,6 +1,6 @@
 # Contribuer à Scout
 
-Merci de votre aide. Le [cadrage](docs/cadrage.md) est terminé et le [socle](docs/roadmap.md#jalon-1-socle) est en cours. Les avis sur les critères et les sources comptent autant que le code. Ouvrez un ticket pour en discuter avant d'écrire une fonctionnalité.
+Merci de votre aide. Le [cadrage](docs/cadrage.md) est terminé, et la [liste des jalons](docs/roadmap.md) dit où en est le code. Les avis sur les critères et les sources comptent autant que le code. Ouvrez un ticket pour en discuter avant d'écrire une fonctionnalité.
 
 ## Trois règles sans exception
 
@@ -26,7 +26,7 @@ Scout passe par la commande `claude` officielle. Le code ne lit, ne copie et ne 
 
 Chaque jalon se divise en lots qui ne touchent pas aux mêmes fichiers ([jalons](docs/roadmap.md#ordre-et-travail-en-parallèle)). Prenez un lot à la fois : une source, un lecteur d'alerte, une page du tableau de bord. Annoncez-le dans un ticket, pour que deux personnes ne modifient pas les mêmes fichiers.
 
-Ajouter une source sera la contribution la plus utile une fois le jalon 2 livré. Remplissez la [liste de contrôle](docs/sources.md#ajouter-une-source) et joignez-la à votre demande.
+Ajouter une source est la contribution la plus utile. Remplissez la [liste de contrôle](docs/sources.md#ajouter-une-source) et joignez-la à votre demande.
 
 ## Proposer un changement
 
@@ -46,6 +46,8 @@ Ajouter une source sera la contribution la plus utile une fois le jalon 2 livré
 4. Ouvrez une demande de fusion (« pull request ») vers `main`. Dites ce qui change et comment vous l'avez vérifié.
 5. Les tests se relancent seuls sur macOS, Linux et Windows. Le mainteneur relit, puis fusionne.
 
+Une partie des tests ouvre les pages dans un vrai navigateur, sans fenêtre. Il faut Chrome, Chromium ou Edge, sur macOS ou Linux ; ailleurs, ces tests sont sautés. Si vous changez une page, vérifiez qu'ils ont bien tourné.
+
 `main` est la version publique : elle doit toujours marcher, et personne n'y écrit directement. Les branches `jalon-1`, `jalon-2-3` et suivantes portent le travail en cours des mainteneurs.
 
 ## Code
@@ -53,6 +55,7 @@ Ajouter une source sera la contribution la plus utile une fois le jalon 2 livré
 - Python 3.11 ou plus récent. Code et noms en anglais, interface et documentation en français.
 - `scout/search` et `scout/dashboard` ne s'importent jamais l'un l'autre.
 - Chaque comportement a son test. Aucun test n'appelle le réseau ni Claude.
+- Une page, un bouton ou une phrase du tableau de bord suit le [guide de design](docs/design.md).
 - Une erreur se signale. Une source en panne ne doit jamais passer pour une source sans annonce.
 - Proposez du code que vous avez écrit. Scout ne reprend le code d'aucun autre projet, Sellbird et Fredy compris. Pour ajouter une bibliothèque, ouvrez d'abord un ticket.
 

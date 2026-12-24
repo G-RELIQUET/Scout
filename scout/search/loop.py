@@ -58,7 +58,7 @@ class Task:
     """
 
     name: str  # "sites": in French too, ``scout status`` and the journal show it
-    label: str  # French, for the screen: « Relevé des sites »
+    label: str  # French, for the screen: « Visite des sites »
     every: timedelta  # from the start of a pass to the start of the next
     at_most: timedelta  # beyond that, the pass is cut
     run: Callable[[], Awaitable[RunReport]]
@@ -177,7 +177,7 @@ class Loop:
         self._told = False  # that nothing is saved any more
 
     async def run(self) -> None:
-        """Work until ``request_stop``. The caller holds the ``LoopLock``.
+        """Work until ``request_stop``. The caller holds the ``FolderLock``.
 
         Every ``TICK``: save a ``LoopSnapshot``, answer the waiting requests,
         start what is due, collect what is finished.
@@ -204,14 +204,15 @@ class Loop:
         Requests
         - ``PAUSE`` cancels the running tasks and lasts until ``RESUME``, even
           across a restart: ``pause_reason`` stays ``USER`` in the saved snapshot.
+          Its end makes every task due: a search may have changed meanwhile.
         - ``RUN_NOW`` makes every task due. During a user pause it only answers
           that Scout is paused.
         - None of them lifts a ``STOP``: the answer gives the time of the resume,
           and the pass asked for happens then.
         - A kind without a handler is answered too, so that it never waits forever.
 
-        Housekeeping: rows a crash left open are closed at start; answered
-        requests and passes older than ``KEEP_JOURNAL`` are deleted once a day.
+        Housekeeping: rows a crash left open are closed at start; answered requests,
+        passes and what was asked of the sites are deleted after ``KEEP_JOURNAL``.
 
         A database that stays locked, or a failed reading, is logged and tried
         again at the next tick; when it lasts, the user is told. Only
@@ -355,6 +356,7 @@ class Loop:
     def _tidy(self, now: datetime) -> None:
         self._store.controls.forget_before(now - KEEP_JOURNAL)
         self._store.runs.forget_before(now - KEEP_JOURNAL)
+        self._store.requests.forget_before(now - KEEP_JOURNAL)
         self._tidied_at = now
 
     # What has ended.
@@ -496,8 +498,11 @@ class Loop:
                 self._user_pause = True
                 answer = "Scout est en pause. Il reprendra quand vous le lui demanderez."
             case ControlKind.RESUME:
-                self._user_pause = False
                 answer = "Scout est en marche."
+                if self._user_pause:
+                    self._turns.clear()
+                    answer += " Il vérifie votre limite Claude, puis commence un passage."
+                self._user_pause = False
                 if self._limited:
                     answer = f"Votre pause est levée, mais Scout attend encore. {self._limit(now)}."
                 elif _GUARD in self._failing:

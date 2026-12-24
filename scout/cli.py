@@ -23,12 +23,20 @@ from scout.brain.runtime import Account, Claude
 from scout.core.clock import Clock, SystemClock
 from scout.core.codec import to_plain
 from scout.core.errors import BrainError, ClaudeMissingError, ClaudeSignedOutError, ScoutError
-from scout.core.french import duration, number, percent, when
+from scout.core.french import about, duration, number, percent, when
+from scout.core.lock import is_held
 from scout.core.logs import start_logging
 from scout.core.paths import Home, find_home, prepare
 from scout.core.settings import ClaudeSettings, load_settings
-from scout.core.state import LoopSnapshot, LoopStatus, PauseReason, Run, RunOutcome, Window
-from scout.search.lock import is_held
+from scout.core.state import (
+    LoopSnapshot,
+    LoopStatus,
+    PauseReason,
+    Run,
+    RunOutcome,
+    SourceState,
+    Window,
+)
 from scout.search.service import serve
 from scout.store import Store
 
@@ -38,14 +46,17 @@ _HELP = """\
 Scout cherche votre logement à votre place, avec votre abonnement Claude.
 
   scout run        lance Scout. Pour l'arrêter : Ctrl-C
+  scout dashboard  ouvre le tableau de bord : votre recherche et vos annonces
   scout status     dit où en est Scout et ce qu'il y a à corriger
   scout login      ouvre la connexion officielle à Claude
+  scout demo       montre Scout avec des annonces inventées
   scout --version  donne la version de Scout
 
 Pour aider quelqu'un ou écrire un programme :
 
   scout run --verbose    note plus de détails dans le journal
   scout status --json    donne le même état, lisible par un programme
+  scout demo --blank     commence sans recherche, comme au premier jour
 """
 
 
@@ -58,15 +69,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     ``scout status``
         Whether the loop is alive, paused or stopped, and until when; the real
         gauge, read on the spot, with its reset times; the limits the loop obeys;
-        the last passes; what the user has to fix. Works while the loop runs, and
-        before its first run. ``--json`` prints the same for programs::
+        the sites and those in trouble; the last passes; what the user has to fix.
+        Works while the loop runs, and before its first run. ``--json`` prints the
+        same for programs::
 
             {"version", "home", "loop": {"alive", "snapshot"}, "claude": {"found",
-             "signed_in", "plan"}, "gauge", "permission", "limits", "last_runs",
-             "problems"}
+             "signed_in", "plan"}, "gauge", "permission", "limits", "sites",
+             "last_runs", "problems"}
 
     ``scout login``
         Open the official Claude sign-in, then say whether it worked.
+    ``scout dashboard``
+        Answer the pages until Ctrl-C, and open the browser. Beside the loop, or alone.
+    ``scout demo``
+        The same, with a loop that only finds invented listings. Leaves no trace.
     ``scout --version``
 
     Text is French, « vous », without jargon. Exit codes: 0 done, 1 an expected
@@ -129,6 +145,10 @@ def _parser() -> argparse.ArgumentParser:
     status.add_argument("--json", action="store_true")
     status.set_defaults(command=_status)
     commands.add_parser("login").set_defaults(command=_login)
+    commands.add_parser("dashboard").set_defaults(command=_dashboard)
+    demo = commands.add_parser("demo")
+    demo.add_argument("--blank", action="store_true")
+    demo.set_defaults(command=_demo)
     return parser
 
 
@@ -148,9 +168,36 @@ def _run(home: Home, asked: argparse.Namespace) -> int:
     return 0
 
 
+def _dashboard(home: Home, asked: argparse.Namespace) -> int:
+    from scout.dashboard import app  # heavy: the other commands do without it
+
+    prepare(home)
+    settings = load_settings(home.settings_file)
+    start_logging(home, name="dashboard.log")
+    with suppress(KeyboardInterrupt):
+        app.serve(home, settings, _show)
+    return 0
+
+
+def _demo(home: Home, asked: argparse.Namespace) -> int:
+    from scout import demo  # heavy too
+
+    with suppress(KeyboardInterrupt):
+        demo.run(_show, blank=asked.blank)
+    _show("La démonstration est finie, et ses données sont effacées.")
+    return 0
+
+
 def _say(sentence: str) -> None:
-    """At once, even into a file. A closed window is no reason to end badly."""
     logger.info("Said: %s", sentence)
+    _show(sentence)
+
+
+def _show(sentence: str) -> None:
+    """At once, even into a file. A closed window is no reason to end badly.
+
+    Not in the log: what the dashboard says holds a ticket.
+    """
     try:
         print(sentence, flush=True)
     except OSError:
@@ -200,6 +247,7 @@ class _Findings:
     now: datetime
     alive: bool | None = None
     snapshot: LoopSnapshot | None = None
+    sites: list[SourceState] | None = None
     last_runs: list[Run] | None = None
     limits: ClaudeSettings | None = None
     claude_found: bool = True
@@ -245,7 +293,7 @@ def _look_at_the_loop(findings: _Findings) -> None:
         findings.alive = is_held(findings.home.lock)
         store = Store.existing(findings.home.database)
         if store is None:  # never run, or starting for the first time at this very moment
-            findings.last_runs = []
+            findings.sites, findings.last_runs = [], []
     if store is None:
         return
     with findings.noting_problems():
@@ -256,6 +304,8 @@ def _look_at_the_loop(findings: _Findings) -> None:
                 "attendez une minute. Sinon, lisez ce que dit sa fenêtre, fermez-la, puis "
                 "relancez-le : scout run"
             )
+    with findings.noting_problems():
+        findings.sites = store.sources.all()
     with findings.noting_problems():
         findings.last_runs = store.runs.latest(5)
 
@@ -321,6 +371,7 @@ def _for_programs(findings: _Findings) -> dict[str, object]:
             "five_hour_max_percent": limits.five_hour_max_percent,
             "weekly_max_percent": limits.weekly_max_percent,
         },
+        "sites": findings.sites,
         "last_runs": findings.last_runs,
         "problems": findings.problems,
     }
@@ -336,6 +387,7 @@ def _for_people(findings: _Findings) -> Iterator[str]:
     else:
         yield "Claude : inconnu"
     yield from _describe_limits(findings)
+    yield from _describe_sites(findings)
     yield from _describe_runs(findings)
     yield f"Données : {findings.home.data}"
     for problem in findings.problems:
@@ -367,7 +419,7 @@ def _describe_loop(findings: _Findings) -> str:
         resume = f". Reprise {when(news.resume_at, now)}" if news.resume_at else ""
         return f"en pause{_PAUSES[news.pause_reason]}{resume}"
     if news.working_on:
-        return f"en marche, passage en cours : {', '.join(news.working_on)}"
+        return "en marche, recherche en cours"
     if news.next_pass_at:
         return f"en marche, prochain passage {when(news.next_pass_at, now)}"
     return "en marche"
@@ -408,6 +460,24 @@ def _describe_window(window: Window, now: datetime) -> str:
     if window.resets_at is None:
         return f"{used}, heure de remise à zéro non précisée"
     return f"{used}, remise à zéro {when(window.resets_at, now)}"
+
+
+def _describe_sites(findings: _Findings) -> Iterator[str]:
+    """How many are read, and what is wrong with the others."""
+    if findings.sites is None:
+        yield "Sites : inconnus"
+    if not findings.sites:
+        return
+    read = [site for site in findings.sites if site.enabled]
+    surveys = [site.surveyed_at for site in read if site.surveyed_at]
+    last = f", dernière visite {when(max(surveys), findings.now)}" if surveys else ""
+    yield f"Sites : {len(read)} suivi{_s(len(read))} sur {len(findings.sites)}{last}"
+    for site in read:
+        if site.problem:
+            until = site.paused_until
+            is_ahead = until is not None and until > findings.now
+            resume = f" Reprise {when(until, findings.now)}." if is_ahead else ""
+            yield f"  {about(site.info.label, site.problem)}{resume}"
 
 
 _OUTCOMES = {

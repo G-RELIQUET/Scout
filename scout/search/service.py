@@ -3,20 +3,29 @@
 import asyncio
 import logging
 import signal
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Sequence
+from contextlib import suppress
 from datetime import timedelta
+from functools import partial
 from types import FrameType
 from typing import Any
 
 from scout.brain.guard import Guard
 from scout.brain.runtime import Claude
-from scout.core.clock import SystemClock
+from scout.core.clock import Clock, SystemClock
 from scout.core.errors import StoreError
+from scout.core.geo import load_towns
+from scout.core.lock import FolderLock
 from scout.core.paths import Home
+from scout.core.scope import Scope
 from scout.core.settings import Settings
-from scout.core.state import RunReport
-from scout.search.lock import LoopLock
-from scout.search.loop import Loop, Task
+from scout.core.state import Control, ControlKind, PauseReason
+from scout.search.fetch import Web
+from scout.search.loop import Handler, Loop, Task
+from scout.search.rules import judge, nowhere, scope_of
+from scout.search.sources import SOURCES
+from scout.search.sources.base import Source
+from scout.search.steps import Doors, Kit, collect, is_welcome, judge_again
 from scout.store import Store
 
 log = logging.getLogger(__name__)
@@ -34,21 +43,13 @@ def serve(home: Home, settings: Settings, say: Callable[[str], object]) -> None:
     system's stop signal are normal ends. ``ScoutError`` for what the user can fix,
     ``AlreadyRunningError`` included.
     """
-    lock = LoopLock(home.lock)
+    lock = FolderLock(home.lock)
     with lock:
-        clock = SystemClock()
-        loop = Loop(
-            Store.open(home.database),
-            Guard(Claude(home.empty), settings.claude, clock),
-            tasks(settings),
-            clock,
-            settings=settings,
-            say=say,
-            still_ours=lock.is_in_place,
-        )
+        loop, web = assemble(home, settings, SystemClock(), say=say, still_ours=lock.is_in_place)
         _on_stop_signal(loop.request_stop)
         say("Scout est en marche tant que cette fenêtre reste ouverte. Pour l'arrêter : Ctrl-C.")
-        _run(loop.run())
+        say("Votre recherche et vos annonces, dans une autre fenêtre : scout dashboard")
+        _run(_work(loop, web))
         if not lock.is_in_place():
             raise StoreError(
                 f"Le dossier de Scout « {home.data} » a été déplacé, remplacé ou supprimé."
@@ -57,24 +58,93 @@ def serve(home: Home, settings: Settings, say: Callable[[str], object]) -> None:
             )
 
 
-def tasks(settings: Settings) -> tuple[Task, ...]:
-    """What the loop does. Milestone 2 brings the sites, milestone 5 the mailbox.
+def assemble(
+    home: Home,
+    settings: Settings,
+    clock: Clock,
+    *,
+    say: Callable[[str], object],
+    still_ours: Callable[[], bool],
+) -> tuple[Loop, Web]:
+    """All the parts that the user gets, around the database of this folder."""
+    store = Store.open(home.database)
+    store.sources.register(source.info for source in SOURCES)
+    kit = Kit(store=store, towns=load_towns(), clock=clock, judge=judge)
+    web = Web(store, home.cache, settings.search, clock)
+    loop = Loop(
+        store,
+        Guard(Claude(home.empty), settings.claude, clock),
+        tasks(settings, kit, SOURCES, web),
+        clock,
+        handlers(kit, SOURCES),
+        settings=settings,
+        say=say,
+        still_ours=still_ours,
+    )
+    return loop, web
 
-    Until then, one pass that does nothing, and whose name says so on the screen.
-    """
+
+def tasks(settings: Settings, kit: Kit, sources: Sequence[Source], web: Doors) -> tuple[Task, ...]:
+    """What the loop does. Milestone 5 adds the mailbox and what the user sends."""
     return (
         Task(
-            name="à vide",
-            label="Passage à vide",
+            name="sites",
+            label="Visite des sites",
             every=timedelta(minutes=settings.search.interval_minutes),
             at_most=timedelta(hours=2),
-            run=_nothing_yet,
+            run=partial(collect, kit, sources, web),
         ),
     )
 
 
-async def _nothing_yet() -> RunReport:
-    return RunReport()
+def handlers(kit: Kit, sources: Sequence[Source]) -> dict[ControlKind, Handler]:
+    """The requests of the dashboard that the loop doesn't know by itself."""
+    return {ControlKind.SEARCH_CHANGED: partial(_search_changed, kit, sources)}
+
+
+async def _search_changed(kit: Kit, sources: Sequence[Source], control: Control) -> str:
+    """Judge again what is known, then go and look where no site was ever asked."""
+    await judge_again(kit)
+    searches = kit.store.searches.all(active_only=True)
+    if not searches:
+        return "C'est noté. Vous n'avez plus de recherche active : Scout ne cherche rien."
+    wanted = scope_of(searches, kit.towns)
+    lost = nowhere(searches, wanted)
+    if len(lost) == len(searches):
+        return " ".join(["C'est noté, mais Scout ne trouvera rien.", *lost])
+    return " ".join([_go_and_look(kit, sources, wanted), *lost])
+
+
+def _go_and_look(kit: Kit, sources: Sequence[Source], wanted: Scope) -> str:
+    """Ask for a pass when a site was never asked about all of this. Returns what to say.
+
+    A site that refuses is not waited for: no pass would go there before its pause ends.
+    """
+    now = kit.clock.now()
+    welcome = {state.info.key for state in kit.store.sources.all() if is_welcome(state, now)}
+    asked = [source.info.key for source in sources if source.info.key in welcome]
+    if not asked:
+        return (
+            "C'est noté. Scout a revu les annonces qu'il connaît, mais aucun site ne peut être"
+            " visité pour le moment : voyez la page « Sources »."
+        )
+    if all(kit.store.sources.coverage(key).covers(wanted) for key in asked):
+        return "C'est noté. Scout a revu les annonces qu'il connaît avec vos critères."
+    snapshot = kit.store.loop.read()
+    if snapshot is not None and snapshot.pause_reason is PauseReason.USER:
+        return "C'est noté. Scout est en pause : il cherchera quand vous lui direz de reprendre."
+    kit.store.controls.ask(ControlKind.RUN_NOW, now)
+    if snapshot is not None and snapshot.pause_reason is not None:
+        return "C'est noté. Scout est en pause : il cherchera dès qu'elle finira."
+    return "C'est noté. Scout part chercher les annonces qui répondent à vos critères."
+
+
+async def _work(loop: Loop, web: Web) -> None:
+    try:
+        await loop.run()
+    finally:
+        with suppress(TimeoutError):  # a connection that hangs ends with the process
+            await asyncio.wait_for(web.close(), 5)
 
 
 def _run(work: Coroutine[Any, Any, None]) -> None:

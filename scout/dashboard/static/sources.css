@@ -1,0 +1,75 @@
+/* « Sources »: one row for each site. Its name and its switch, then how it is doing. */
+
+h1 + .text {
+  margin-block: var(--s2) var(--s1);
+}
+.sites {
+  margin-top: var(--s5);
+  border-top: 1px solid var(--line);
+}
+.site {
+  display: grid;
+  gap: var(--s2) var(--s5);
+  padding-block: var(--s4);
+  border-bottom: 1px solid var(--line);
+
+  & > .stack {
+    --gap: var(--s2);
+    max-width: 68ch;
+  }
+  & .stack .stack {
+    --gap: var(--s2);
+  }
+  & h2 {
+    font-size: var(--h3);
+  }
+}
+.name {
+  display: flex;
+  align-items: center;
+  align-self: start;
+  gap: var(--s3);
+
+  & label {
+    cursor: pointer;
+  }
+}
+.line {
+  display: flex;
+  gap: var(--s2);
+
+  & .sign {
+    margin-top: 0.125rem;
+  }
+}
+
+details h3 {
+  margin-top: var(--s3);
+}
+details > .stack {
+  padding-block: var(--s2);
+}
+/* The day, above its lines. */
+tbody th {
+  padding-top: var(--s4);
+}
+tbody th::first-letter {
+  text-transform: uppercase;
+}
+summary {
+  color: var(--soft);
+  font-size: var(--small);
+}
+summary:hover {
+  color: var(--ink);
+}
+.portals {
+  --gap: var(--s2);
+  margin-top: var(--s7);
+}
+
+@media (width >= 48rem) {
+  .site {
+    grid-template-columns: 17rem minmax(0, 1fr);
+  }
+}

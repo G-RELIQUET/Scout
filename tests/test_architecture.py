@@ -175,7 +175,7 @@ OFFLINE = "scout/core n'accède pas au réseau"
         ("cli.py", "from os import execv", BRAIN),
         ("core/geo.py", "import socket", OFFLINE),
         ("core/geo.py", "from urllib import request", OFFLINE),
-        ("core/geo.py", "import httpx", OFFLINE),
+        ("core/geo.py", "import httpx2", OFFLINE),
         ("core/clock.py", 'import asyncio\nasyncio.open_connection("x", 1)', OFFLINE),
     ],
 )
@@ -199,7 +199,7 @@ def test_what_is_allowed_is_not_reported(tmp_path):
         "core/clock.py": "import asyncio, yaml\nfrom urllib.parse import quote\nasyncio.sleep(1)",
         "store/database.py": "import os, sqlite3\nfrom ..core import clock\nos.replace(a, b)",
         "brain/runtime.py": "import subprocess\nfrom scout.store import Store",
-        "search/loop.py": "import httpx\nfrom . import lock\n__import__(name, None, None, [], 0)",
+        "search/loop.py": "import httpx2\nfrom . import lock\n__import__(name, None, None, [], 0)",
         "dashboard/app.py": "import fastapi\nfrom scout.store import Store\nsearch = Store.search",
         "prompts/read_listing.md": "import sqlite3",
         "gone/__pycache__/old.pyc": "",  # left behind by git after a change of branch

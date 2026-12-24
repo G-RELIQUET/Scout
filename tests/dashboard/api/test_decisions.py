@@ -1,0 +1,119 @@
+"""What the user decides, and the note that goes with it."""
+
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+
+import pytest
+
+from scout.core.clock import from_text
+from tests.fakes import START
+
+HOUR = timedelta(hours=1)
+
+
+@pytest.fixture
+def decide(client):
+    """Send a decision about a property. Returns the answer."""
+
+    def send(home: int, choice: str, **rest) -> dict:
+        response = client.put(f"/api/estates/{home}/decision", json={"choice": choice} | rest)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    return send
+
+
+def test_a_choice_comes_back_with_its_french_name(add, decide):
+    assert decide(add(), "discarded", reason="price", note="  Trop de bruit aussi ") == {
+        "choice": "discarded",
+        "label": "écarté",
+        "reason": "price",
+        "reason_label": "trop cher",
+        "note": "Trop de bruit aussi",
+        "decided_at": "2026-12-23T09:00:00Z",
+    }
+
+
+def test_a_choice_replaces_the_one_before(add, decide, store):
+    home = add()
+    decide(home, "discarded", reason="price")
+    after = decide(home, "to_contact")
+    assert (after["label"], after["reason"], after["reason_label"]) == ("à contacter", None, None)
+    assert store.decisions.get(home).choice == "to_contact"
+
+
+def test_two_decisions_sent_together_are_written_in_their_order(add, client, store, monkeypatch):
+    """A page that closes sends the last wish without waiting for the answer to the one before."""
+    home, save, overtaken = add(), store.decisions.save, threading.Event()
+
+    def slow(estate, decision):
+        if decision.choice == "visited":
+            overtaken.wait(0.5)
+        else:
+            overtaken.set()
+        return save(estate, decision)
+
+    monkeypatch.setattr(store.decisions, "save", slow)
+    with ThreadPoolExecutor() as pool:
+        for choice in ("visited", "given_up"):
+            pool.submit(client.put, f"/api/estates/{home}/decision", json={"choice": choice})
+            time.sleep(0.1)
+    assert store.decisions.get(home).choice == "given_up"
+
+
+def test_a_note_outlives_every_choice_until_another_one_comes(add, decide, store):
+    home = add()
+    decide(home, "to_contact", note="Rappeler lundi")
+    assert decide(home, "visit_planned")["note"] == "Rappeler lundi"
+    assert decide(home, "discarded", note=None)["note"] == "Rappeler lundi"
+    assert decide(home, "visited", note="Très lumineux")["note"] == "Très lumineux"
+    assert decide(home, "visited", note="")["note"] == ""
+    assert store.decisions.get(home).note == ""
+
+
+def test_writing_a_note_does_not_move_the_property_in_the_list(add, decide, clock):
+    home = add()
+    decide(home, "to_contact")
+    clock.computer_sleeps(HOUR)
+    after = decide(home, "to_contact", note="Rappeler lundi")
+    assert from_text(after["decided_at"]) == START
+    assert from_text(decide(home, "visited")["decided_at"]) == START + HOUR
+
+
+@pytest.mark.parametrize("choice", ["to_contact", "visit_planned", "visited", "given_up"])
+def test_a_reason_only_goes_with_a_discarded_property(add, client, store, choice):
+    home = add()
+    wanted = {"choice": choice, "reason": "price"}
+    response = client.put(f"/api/estates/{home}/decision", json=wanted)
+    assert response.status_code == 422
+    assert response.json()["message"].startswith("Un motif ne va qu'avec un bien écarté.")
+    assert store.decisions.get(home) is None
+
+
+def test_there_is_nothing_to_decide_about_an_unknown_property(client):
+    response = client.put("/api/estates/42/decision", json={"choice": "visited"})
+    assert response.status_code == 404
+    assert response.json()["message"].startswith("Ce bien n'existe plus.")
+
+
+@pytest.mark.parametrize("wrong", [{"choice": "bought"}, {"choice": "visited", "note": "a" * 5001}])
+def test_a_misshapen_decision_changes_nothing(add, client, store, wrong):
+    home = add()
+    assert client.put(f"/api/estates/{home}/decision", json=wrong).status_code == 422
+    assert store.decisions.get(home) is None
+
+
+def test_undone_a_property_is_to_sort_again(add, decide, client, search_id):
+    home = add()
+
+    def to_sort() -> list[int]:
+        inbox = client.get(f"/api/searches/{search_id}/inbox").json()
+        return [card["id"] for card in inbox["estates"]]
+
+    decide(home, "discarded")
+    assert to_sort() == []
+    assert client.delete(f"/api/estates/{home}/decision").status_code == 204
+    assert to_sort() == [home]
+    assert client.delete(f"/api/estates/{home}/decision").status_code == 204  # nothing left to undo

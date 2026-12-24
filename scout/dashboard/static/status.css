@@ -1,0 +1,181 @@
+/* « État »: the state of Scout in one sentence, then what explains it. */
+
+.page > * + * {
+  margin-top: var(--s7);
+}
+section {
+  display: grid;
+  gap: var(--s4);
+}
+:is(section, .stack, .text):empty {
+  display: none;
+}
+
+/* The sign of the trail, as large as the news it gives, and level with its first line. */
+.now {
+  --sign: 3.5rem;
+  display: grid;
+  grid-template-columns: var(--sign) minmax(0, 1fr);
+  gap: var(--s5);
+
+  & > :first-child .sign {
+    width: var(--sign);
+    height: var(--sign);
+    border-radius: calc(var(--round) * 2);
+
+    & .icon {
+      width: 65%;
+      height: 65%;
+      stroke-width: 3;
+    }
+  }
+  & h1 {
+    padding-top: calc((var(--sign) - 1.25 * var(--h1)) / 2);
+  }
+}
+/* However long the answer, the buttons do not move. */
+.asked {
+  align-items: start;
+  gap: 0 var(--s4);
+}
+.answer {
+  flex: 1 1 20rem;
+  max-width: 68ch;
+  padding-top: var(--s2);
+}
+
+/* One click selects it whole. */
+.command {
+  display: inline-block;
+  padding: var(--s2) var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--round);
+  font-size: var(--h3);
+  user-select: all;
+}
+details p {
+  margin-top: var(--s2);
+}
+
+.problems {
+  display: grid;
+  gap: var(--s3);
+  max-width: 68ch;
+
+  & li {
+    display: flex;
+    gap: var(--s3);
+  }
+  & .icon {
+    margin-top: 0.125rem;
+    color: var(--alert);
+  }
+}
+
+.gauges {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: var(--s5) var(--s7);
+}
+.limit {
+  display: grid;
+  align-content: start;
+  gap: var(--s2);
+
+  & .spread {
+    --gap: 0 var(--s4);
+    align-items: baseline;
+  }
+}
+.limit[data-over] .gauge::before {
+  opacity: 0.4;
+}
+
+.passes {
+  & th[scope="row"] {
+    font: inherit;
+    color: inherit;
+    white-space: nowrap;
+  }
+  & :is(th[scope="row"], .end span)::first-letter {
+    text-transform: uppercase;
+  }
+  & .end div {
+    display: flex;
+    gap: var(--s2);
+  }
+  & .sign {
+    margin-top: 0.125rem;
+  }
+  & .word {
+    display: none;
+  }
+  & .errors {
+    font-size: var(--small);
+  }
+  & :is(th, td):last-child {
+    padding: var(--s2) 0 var(--s2) var(--s4);
+  }
+}
+
+/* The columns become lines: when on the left, what came out of it on the right. */
+@media (width < 60rem) {
+  .passes {
+    &,
+    & tbody {
+      display: block;
+    }
+    & thead {
+      position: absolute;
+      clip-path: inset(50%);
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+    }
+    & tr {
+      display: grid;
+      grid-template-columns: 15.5rem repeat(3, auto) minmax(0, 1fr);
+      column-gap: var(--s4);
+      padding-block: var(--s3);
+      border-bottom: 1px solid var(--line);
+    }
+    & :is(th, td, td:last-child) {
+      padding: 0;
+      border: 0;
+    }
+    & th {
+      grid-row: 1 / span 3;
+    }
+    & td:empty {
+      display: none;
+    }
+    & .right {
+      text-align: left;
+    }
+    & .word {
+      display: inline;
+    }
+    & :is(.end, .errors) {
+      grid-column: 2 / -1;
+    }
+    & .errors {
+      padding-top: var(--s1);
+    }
+  }
+}
+@media (width < 36rem) {
+  .now {
+    --sign: 2.5rem;
+    gap: var(--s4);
+  }
+  .passes tr {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .passes :is(th, .end, .errors) {
+    flex-basis: 100%;
+  }
+  .passes th[scope="row"] {
+    font-weight: 600;
+  }
+}

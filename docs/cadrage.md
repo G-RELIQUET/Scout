@@ -1,10 +1,10 @@
 # Cadrage
 
-État au 23 décembre 2026 : cadrage validé. Le [jalon 1](roadmap.md#jalon-1-socle), le socle, est en cours. Scout ne relève encore aucune annonce.
+État au 23 décembre 2026 : cadrage validé. Le [jalon 1](roadmap.md#jalon-1-socle), le socle, le [jalon 2](roadmap.md#jalon-2-collecte), la collecte, et le [jalon 3](roadmap.md#jalon-3-tableau-de-bord), le tableau de bord, sont écrits et en essai.
 
 ## Ce que Scout fait
 
-Scout cherche un logement à votre place. Vous décrivez votre recherche une fois. Tant que l'ordinateur est allumé, il relève les nouvelles annonces plusieurs fois par jour, écarte celles qui ne correspondent pas, note les autres en expliquant pourquoi, puis les range dans un tableau de bord. Il tourne sur votre ordinateur, avec votre propre abonnement Claude.
+Scout cherche un logement à votre place. Vous décrivez votre recherche une fois. Tant qu'il tourne, il relève les nouvelles annonces plusieurs fois par jour, écarte celles qui ne correspondent pas, dit pourquoi il garde les autres, puis les range dans un tableau de bord. La note viendra avec la lecture par Claude, au jalon 4. Il tourne sur votre ordinateur, avec votre propre abonnement Claude.
 
 Il se compose de deux moitiés indépendantes, reliées par une base de données :
 
@@ -13,7 +13,7 @@ Il se compose de deux moitiés indépendantes, reliées par une base de données
 | Rôle | Relever, trier, noter | Montrer, régler, décider |
 | Fonctionne | En boucle, sans personne devant l'écran | Quand vous ouvrez le tableau de bord |
 | Utilise Claude | Pour lire les descriptions et noter | Pour préremplir les critères à partir d'une phrase |
-| Écrit | Annonces, prix, notes | Critères, favoris, refus |
+| Écrit | Annonces, prix, notes | Critères, biens gardés ou écartés, notes |
 
 ## Ce que Scout ne fait pas
 
@@ -42,7 +42,7 @@ Un fichier `scout.yaml` existe aussi, mais il est facultatif et ne contient que 
 - **Un serveur commun changerait la nature du projet.** Il rassemblerait les annonces pour tous les utilisateurs, comme Jinka, condamné en 2025 pour ses extractions sur SeLoger ([détails](sources.md#cadre-légal)).
 - **Les recherches restent chez vous.** Elles sont enregistrées sur votre machine, sans serveur Scout. Une partie en sort pour que Scout fonctionne : votre phrase de départ et vos souhaits vont à Claude, chez Anthropic ; l'adresse d'un trajet va au service public de l'IGN ; OpenStreetMap et les sites consultés voient la zone recherchée.
 
-En contrepartie, Scout ne travaille que si l'ordinateur est allumé, et le tableau de bord ne s'ouvre que sur cet ordinateur. À la reprise, Scout rattrape son retard : la plupart des réseaux publient la liste complète de leurs annonces, et les e-mails attendent dans la boîte. Une annonce publiée puis retirée pendant l'arrêt lui échappe, et d'autres peuvent lui échapper sur les sites sans liste complète.
+En contrepartie, Scout ne travaille que si l'ordinateur est allumé et sa fenêtre ouverte, et le tableau de bord ne s'ouvre que sur cet ordinateur. À la reprise, Scout rattrape son retard : la plupart des réseaux publient la liste complète de leurs annonces, et les e-mails attendent dans la boîte. Une annonce publiée puis retirée pendant l'arrêt lui échappe, et d'autres peuvent lui échapper sur les sites sans liste complète.
 
 ## Principes
 
@@ -76,7 +76,7 @@ En contrepartie, Scout ne travaille que si l'ordinateur est allumé, et le table
 | D18 | Couverture | La plus large possible : toutes les sources en parallèle, agences locales comprises | Validé |
 | D19 | Développement | Par lots indépendants menés en parallèle, y compris par des agents Claude ([jalons](roadmap.md#ordre-et-travail-en-parallèle)) | Validé |
 | D20 | Installation guidée | Une phrase écrite dans Claude Code suffit : il installe Scout, vérifie et guide. Première version au jalon 1, complétée à chaque jalon | Validé |
-| D21 | Critères | [Liste](criteres.md) de 39 critères pour la 1.0, trois niveaux d'exigence, règle « à vérifier » | Validé |
+| D21 | Critères | [Liste](criteres.md) de 40 critères pour la 1.0, trois niveaux d'exigence, règle « à vérifier » | Validé |
 
 Conséquence de D1 : aucun accord particulier n'est demandé aux contributeurs. Signer ses commits suffit.
 
@@ -93,7 +93,6 @@ Sans réponse, la valeur par défaut s'applique.
 | Une personne ou un foyer sur le même tableau de bord ? | Une. Les avis par personne viennent après la 1.0 |
 | À quelle fréquence relever ? | Les sites toutes les 2 heures, les alertes e-mail toutes les 10 minutes, réglable |
 | Comment être prévenu ? | Dans le tableau de bord ; notification système au jalon 8 |
-| Quelle recherche réelle pour les essais ? | À fournir, gardée hors du dépôt |
 
 ## Risques
 

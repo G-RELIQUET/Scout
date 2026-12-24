@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
+from scout.core import lock
 from scout.core.errors import AlreadyRunningError, StoreError
-from scout.search import lock
-from scout.search.lock import LoopLock, is_held
+from scout.core.lock import FolderLock, is_held
 
 ROOT = Path(__file__).parents[2]
 
@@ -19,9 +19,9 @@ ROOT = Path(__file__).parents[2]
 HOLDER = """
 import subprocess, sys
 from pathlib import Path
-from scout.search.lock import LoopLock
+from scout.core.lock import FolderLock
 
-with LoopLock(Path(sys.argv[1])):
+with FolderLock(Path(sys.argv[1])):
     child = [sys.executable, "-c", "import sys; print('ready', flush=True); sys.stdin.read()"]
     subprocess.run(child, stdin=sys.stdin, stdout=sys.stdout)
 """
@@ -33,26 +33,26 @@ def path(tmp_path):
 
 
 def test_a_second_loop_is_refused_at_once(path):
-    with LoopLock(path):
-        with pytest.raises(AlreadyRunningError, match="déjà en marche"), LoopLock(path):
+    with FolderLock(path):
+        with pytest.raises(AlreadyRunningError, match="déjà en marche"), FolderLock(path):
             pass
-        with pytest.raises(AlreadyRunningError), LoopLock(path):  # the refusal freed nothing
+        with pytest.raises(AlreadyRunningError), FolderLock(path):  # the refusal freed nothing
             pass
 
 
 def test_the_lock_is_given_back(path):
-    lock = LoopLock(path)
+    lock = FolderLock(path)
     with lock:
         pass
     with pytest.raises(KeyError), lock:
         raise KeyError
-    with LoopLock(path):
+    with FolderLock(path):
         pass
 
 
 def test_a_file_left_behind_means_nothing(path):
     path.write_text("left by a computer that lost power", encoding="utf-8")
-    with LoopLock(path):
+    with FolderLock(path):
         pass
 
 
@@ -65,7 +65,7 @@ def test_a_killed_loop_frees_the_lock(path):
     )
     with holder:
         assert holder.stdout.readline().split() == [b"ready"]
-        with pytest.raises(AlreadyRunningError), LoopLock(path):
+        with pytest.raises(AlreadyRunningError), FolderLock(path):
             pass
         holder.kill()
         holder.wait()
@@ -76,7 +76,7 @@ def take_soon(path):
     """Windows frees the locks of a dead process a moment later."""
     for _ in range(100):
         try:
-            with LoopLock(path):
+            with FolderLock(path):
                 return
         except AlreadyRunningError:
             time.sleep(0.02)
@@ -84,18 +84,21 @@ def take_soon(path):
 
 
 def test_a_folder_scout_cannot_use_is_explained(tmp_path):
-    with pytest.raises(StoreError, match="dossier"), LoopLock(tmp_path / "missing" / "scout.lock"):
+    with (
+        pytest.raises(StoreError, match="dossier"),
+        FolderLock(tmp_path / "missing" / "scout.lock"),
+    ):
         pass
 
 
 def test_anyone_can_ask_whether_a_loop_runs(path):
     assert not is_held(path)
     assert not path.exists(), "asking must create nothing"
-    with LoopLock(path):
+    with FolderLock(path):
         assert is_held(path)
         assert is_held(path)  # asking gave nothing back
     assert not is_held(path)
-    with LoopLock(path):  # nor kept anything
+    with FolderLock(path):  # nor kept anything
         pass
 
 
@@ -115,7 +118,7 @@ def test_a_disk_without_locks_is_not_a_loop_that_runs(path, monkeypatch):
     monkeypatch.setattr(lock, "_take", refuses)
     with pytest.raises(StoreError, match="disque de cet ordinateur"):
         is_held(path)
-    with pytest.raises(StoreError, match="disque de cet ordinateur"), LoopLock(path):
+    with pytest.raises(StoreError, match="disque de cet ordinateur"), FolderLock(path):
         pass
 
 
@@ -126,7 +129,7 @@ def test_a_question_does_not_prevent_a_start(path):
         lock._take(file)
         letting_go = threading.Timer(0.05, lock._give_back, [file])
         letting_go.start()
-        with LoopLock(path):
+        with FolderLock(path):
             letting_go.join()
 
 
@@ -134,7 +137,7 @@ def test_a_question_does_not_prevent_a_start(path):
 def test_a_folder_that_moves_is_noticed(tmp_path):
     data = tmp_path / "data"
     data.mkdir()
-    loop_lock = LoopLock(data / "scout.lock")
+    loop_lock = FolderLock(data / "scout.lock")
     with loop_lock:
         assert loop_lock.is_in_place()
         moved = data.rename(tmp_path / "elsewhere")
@@ -150,7 +153,7 @@ def test_a_folder_that_moves_is_noticed(tmp_path):
 
 @pytest.mark.skipif(sys.platform == "win32", reason="refused there while a file is open")
 def test_a_disk_that_does_not_answer_is_not_a_folder_that_moved(path, monkeypatch):
-    loop_lock = LoopLock(path)
+    loop_lock = FolderLock(path)
     with loop_lock:
 
         def fails(_):

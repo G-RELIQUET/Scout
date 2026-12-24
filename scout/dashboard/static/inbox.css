@@ -1,0 +1,151 @@
+/* « Nouveautés »: see inbox.js. */
+
+.head {
+  display: grid;
+  gap: var(--s2);
+  justify-items: start;
+  margin-bottom: var(--s4);
+}
+
+/* What this drawer holds, or in its place what has just arrived: the list does not move. */
+.told {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--s4);
+  padding-block: var(--s1);
+
+  & > .button {
+    margin-inline: calc(-1 * var(--s3)); /* its words are on the edge of the page */
+  }
+  & .slot {
+    display: grid;
+    align-items: center;
+    min-height: 2.5rem;
+  }
+  & .slot > * {
+    grid-area: 1 / 1;
+  }
+  & .news {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    font-weight: 600;
+  }
+}
+.told[data-news] {
+  margin-inline: calc(-1 * var(--s4));
+  padding-inline: var(--s4);
+  background: var(--blaze-tint);
+
+  & .slot > p {
+    visibility: hidden;
+  }
+}
+@media (height >= 30rem) {
+  .told[data-news] {
+    position: sticky;
+    top: var(--bar);
+    z-index: 3;
+  }
+  :root:has(.told[data-news]) {
+    scroll-padding-top: calc(var(--bar) + 4rem); /* what the keyboard reaches is below it */
+  }
+}
+@media (height >= 30rem) and (width < 44rem) {
+  :root:has(.told[data-news]) {
+    scroll-padding-top: calc(var(--bar) + 6.5rem); /* two lines there */
+  }
+}
+
+.keys {
+  display: grid;
+  gap: var(--s2);
+  padding: var(--s3) var(--s4);
+  margin-block: var(--s2);
+  border-radius: var(--round);
+  background: var(--sunken);
+
+  & ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2) var(--s5);
+  }
+}
+
+.strict {
+  display: grid;
+  gap: var(--s2);
+  padding-block: var(--s4) var(--s5);
+  border-bottom: 1px solid var(--line);
+
+  & ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2) var(--s6);
+  }
+  & li {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+  }
+}
+
+:is(.head, .strict, .band) p a {
+  padding-block: 0.1875rem; /* 24 px to aim at, and the lines stay where they are */
+}
+@media (width >= 60rem) {
+  .rows[data-tab="discarded"] .estate {
+    grid-template-columns: 16.5rem minmax(0, 1fr) max-content; /* « Garder quand même » */
+  }
+}
+.why {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.band {
+  background: var(--sunken);
+
+  & .done {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    font-size: var(--h3);
+    font-weight: 650;
+  }
+}
+/* The reasons of what was sorted by a key, when its row is out of sight. */
+.late {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  display: grid;
+  gap: var(--s2);
+  padding: var(--s3) var(--s4);
+  margin-inline: calc(-1 * var(--s4));
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  font-weight: 650;
+}
+:root:has(.late:not([hidden])) {
+  scroll-padding-bottom: var(--late); /* its height, as inbox.js measures it */
+}
+@media (height < 30rem) {
+  .late {
+    display: none; /* they would hide the next property: the row above still asks for them */
+  }
+}
+.band.kept {
+  background: var(--act-tint);
+
+  & .done {
+    color: var(--act);
+  }
+}
+/* The numbers of the reasons, only for who sorts with the keyboard. From then on they stay: when
+   they left as the mouse was pressed, the buttons moved under it, and the click was lost. */
+main > div:not([data-keys]) .why kbd {
+  display: none;
+}

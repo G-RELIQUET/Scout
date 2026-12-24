@@ -1,4 +1,4 @@
-"""The search: 39 criteria, three levels, free wishes.
+"""The search: 40 criteria, three levels, free wishes.
 
 ``CRITERIA`` is the single list behind the form, the rules, the facts Claude is
 asked for and docs/criteres.md. A test compares it with that document.
@@ -12,7 +12,7 @@ from typing import Any
 
 from scout.core import listing
 from scout.core.codec import from_plain, to_plain
-from scout.core.errors import CriteriaError
+from scout.core.errors import CriteriaError, ToFix
 
 
 class Level(StrEnum):
@@ -38,6 +38,7 @@ class Place:
     label: str
     latitude: float
     longitude: float
+    insee: str | None = None  # of the town that holds it, when it is known
 
 
 class TravelMode(StrEnum):
@@ -156,11 +157,15 @@ class CriterionSpec:
     bounds: tuple[str, ...] = ()  # which ends the form offers, for ``Between`` and ``Present``
     unit: str = ""
     judged_from: int = 2  # first milestone able to judge it
+    described: bool = True  # the description may tell. False: a field does, or nobody
 
     @property
     def options(self) -> tuple[StrEnum, ...]:
-        """What the form offers. ``OTHER`` is a fact, never something to ask for."""
-        return tuple(c for c in self.choices or () if c.name != "OTHER")
+        """What the form offers. ``OTHER`` is a fact, never something to ask for.
+
+        Rentals are for later: until then, Scout only collects sales.
+        """
+        return tuple(c for c in self.choices or () if c.name not in ("OTHER", "RENT"))
 
 
 _BOTH = ("minimum", "maximum")
@@ -179,19 +184,22 @@ _RISK = "Risques et marché"
 _AD = "Annonce"
 
 _SPECS = (
-    CriterionSpec("transaction", "Transaction", _PROJECT, OneOf, listing.Transaction),
-    CriterionSpec("kind", "Type de bien", _PROJECT, OneOf, listing.Kind),
+    CriterionSpec(
+        "transaction", "Transaction", _PROJECT, OneOf, listing.Transaction, described=False
+    ),
+    CriterionSpec("kind", "Type de bien", _PROJECT, OneOf, listing.Kind, described=False),
+    CriterionSpec("detached", "Maison individuelle", _PROJECT, Present),
     CriterionSpec("newness", "Ancien ou neuf", _PROJECT, OneOf, listing.Newness),
-    CriterionSpec("condition", "État", _PROJECT, OneOf, listing.Condition),
-    CriterionSpec("sale_forms", "À exclure", _PROJECT, NoneOf, listing.SaleForm),
-    CriterionSpec("cities", "Villes", _PLACE, Communes),
-    CriterionSpec("radius", "Rayon", _PLACE, Within, unit="km"),
-    CriterionSpec("excluded_cities", "Communes exclues", _PLACE, Communes),
+    CriterionSpec("condition", "État et travaux", _PROJECT, OneOf, listing.Condition),
+    CriterionSpec("sale_forms", "Ventes à exclure", _PROJECT, NoneOf, listing.SaleForm),
+    CriterionSpec("cities", "Villes", _PLACE, Communes, described=False),
+    CriterionSpec("radius", "Rayon", _PLACE, Within, unit="km", described=False),
+    CriterionSpec("excluded_cities", "Communes exclues", _PLACE, Communes, described=False),
     CriterionSpec("travel_time", "Temps de trajet", _PLACE, TravelTime, unit="min", judged_from=7),
-    CriterionSpec("price", "Prix", _BUDGET, Between, bounds=_BOTH, unit="€"),
+    CriterionSpec("price", "Prix", _BUDGET, Between, bounds=_BOTH, unit="€", described=False),
     CriterionSpec("price_margin", "Marge de négociation", _BUDGET, Between, bounds=_MAX, unit="%"),
     CriterionSpec("price_per_m2", "Prix au m²", _BUDGET, Between, bounds=_MAX, unit="€/m²"),
-    CriterionSpec("price_drop", "Baisse de prix", _BUDGET, Present),
+    CriterionSpec("price_drop", "Baisse de prix", _BUDGET, Present, described=False),
     CriterionSpec(
         "condo_fees", "Charges de copropriété", _BUDGET, Between, bounds=_MAX, unit="€/an"
     ),
@@ -200,18 +208,24 @@ _SPECS = (
     CriterionSpec("rooms", "Pièces", _SIZE, Between, bounds=_BOTH),
     CriterionSpec("bedrooms", "Chambres", _SIZE, Between, bounds=_BOTH),
     CriterionSpec("bathrooms", "Salles de bain ou d'eau", _SIZE, Between, bounds=_MIN),
-    CriterionSpec("single_level", "Plain-pied, ou chambre au rez-de-chaussée", _SIZE, Present),
+    CriterionSpec(
+        "single_level",
+        "Plain-pied, ou chambre au rez-de-chaussée",
+        _SIZE,
+        Present,
+        judged_from=4,  # only descriptions tell
+    ),
     CriterionSpec("garden", "Jardin", _OUTSIDE, Present, bounds=_MIN, unit="m²"),
     CriterionSpec("outdoor_spaces", "Balcon, terrasse, loggia", _OUTSIDE, Present),
     CriterionSpec("pool", "Piscine", _OUTSIDE, WantedOrRefused),
     CriterionSpec("orientations", "Exposition", _OUTSIDE, OneOf, listing.Orientation),
-    CriterionSpec("views", "Vue", _OUTSIDE, OneOf, listing.View),
-    CriterionSpec("parking", "Garage, parking, box", _ANNEXES, Between, bounds=_MIN),
+    CriterionSpec("views", "Vue", _OUTSIDE, OneOf, listing.View, judged_from=4),
+    CriterionSpec("parking", "Garage, parking, box", _ANNEXES, Present, bounds=_MIN, unit="places"),
     CriterionSpec("storage_rooms", "Cave, sous-sol, grenier", _ANNEXES, Present),
     CriterionSpec("floor", "Étage", _FLAT, FloorRange),
     CriterionSpec("lift", "Ascenseur", _FLAT, FromFloor),
-    CriterionSpec("energy_class", "DPE", _ENERGY, WorstClass, listing.EnergyClass),
-    CriterionSpec("ghg_class", "GES", _ENERGY, WorstClass, listing.EnergyClass),
+    CriterionSpec("energy_class", "Classe énergie (DPE)", _ENERGY, WorstClass, listing.EnergyClass),
+    CriterionSpec("ghg_class", "Classe climat (GES)", _ENERGY, WorstClass, listing.EnergyClass),
     CriterionSpec("heating", "Chauffage", _ENERGY, OneOf, listing.Heating),
     CriterionSpec("year_built", "Année de construction", _ENERGY, Between, bounds=_BOTH),
     CriterionSpec("risks", "Risques", _RISK, NoneOf, listing.Risk, judged_from=7),
@@ -224,10 +238,12 @@ _SPECS = (
         unit="%",
         judged_from=7,
     ),
-    CriterionSpec("seller", "Vendeur", _AD, OneOf, listing.Seller),
+    CriterionSpec("seller", "Vendeur", _AD, OneOf, listing.Seller, described=False),
     CriterionSpec("words", "Mots obligatoires ou interdits", _AD, Words),
-    CriterionSpec("with_photos", "Avec photos seulement", _AD, Present),
-    CriterionSpec("age", "Ancienneté", _AD, Between, bounds=_MAX, unit="jours"),
+    CriterionSpec("with_photos", "Avec photos seulement", _AD, Present, described=False),
+    CriterionSpec(
+        "age", "Ancienneté de l'annonce", _AD, Between, bounds=_MAX, unit="jours", described=False
+    ),
 )
 
 CRITERIA: Mapping[str, CriterionSpec] = {spec.key: spec for spec in _SPECS}
@@ -263,12 +279,14 @@ class Search:
         """The criterion if the user set it, whatever its level."""
         return next((c for c in self.criteria if c.key == key), None)
 
-    def problems(self) -> list[str]:
-        """French sentences, one per thing to fix. Empty when the search can run."""
-        found = [] if self.name.strip() else ["Donnez un nom à cette recherche."]
+    def problems(self) -> list[ToFix]:
+        """Everything to fix. Empty when the search can run."""
+        found = [] if self.name.strip() else [ToFix("name", "Donnez un nom à cette recherche.")]
         counts = Counter(c.key for c in self.criteria)
         found += [
-            f"« {CRITERIA[key].label} » est réglé deux fois." for key, n in counts.items() if n > 1
+            ToFix(key, f"« {CRITERIA[key].label} » est réglé deux fois.")
+            for key, n in counts.items()
+            if n > 1
         ]
         for criterion in self.criteria:
             if criterion.level is not Level.IGNORED:
@@ -279,12 +297,13 @@ class Search:
             return criterion.setting if criterion and criterion.level is Level.REQUIRED else None
 
         if required("kind") is None:
-            found.append("Indiquez au moins un type de bien, en « obligatoire ».")
+            found.append(ToFix("kind", "Indiquez au moins un type de bien."))
         if all(required(key) is None for key in PLACE_KEYS):
-            found.append("Indiquez une ville, un rayon ou un temps de trajet, en « obligatoire ».")
+            text = "Indiquez une ville ou un rayon, en « obligatoire »."
+            found.append(ToFix(PLACE_KEYS[0], text))
         price = required("price")
-        if not isinstance(price, Between) or price.maximum is None:
-            found.append("Indiquez un prix maximum, en « obligatoire ».")
+        if not isinstance(price, Between) or not price.maximum:  # zero buys nothing
+            found.append(ToFix("price", "Indiquez un prix maximum."))
         return found
 
     def to_plain(self) -> dict[str, Any]:
@@ -335,9 +354,9 @@ def _read_criterion(item: Mapping[str, Any]) -> Criterion:
     )
 
 
-def _setting_problems(criterion: Criterion) -> list[str]:
+def _setting_problems(criterion: Criterion) -> list[ToFix]:
     problem = _setting_problem(criterion.spec, criterion.setting)
-    return [f"« {criterion.spec.label} » : {problem}"] if problem else []
+    return [ToFix(criterion.key, f"« {criterion.spec.label} » : {problem}")] if problem else []
 
 
 def _setting_problem(spec: CriterionSpec, setting: Setting) -> str | None:

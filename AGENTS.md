@@ -42,13 +42,13 @@ Relevez en silence :
 
 Deux phrases, selon la situation. Par exemple :
 
-- **Première installation** : « Je vais installer Scout et vérifier avec vous qu'il marche. Il est en construction : pour l'instant, il ne cherche encore aucune annonce. »
+- **Première installation** : « Je vais installer Scout et vérifier avec vous qu'il marche. Il est en construction : pour l'instant, il cherche chez cinq réseaux d'agences, sans Leboncoin ni SeLoger. »
 - **Déjà installé** : « Scout est déjà installé et il répond. Voulez-vous passer à la dernière version ? »
 - **À réparer** : « Scout est installé mais ne démarre plus. Je peux le réinstaller sans toucher à vos données : d'accord ? »
 
 Pour une première installation, demandez ensuite un seul accord pour l'ensemble, sans citer ce qui est déjà là :
 
-> Il me faut deux programmes. `uv`, de l'éditeur Astral, sert à installer Scout, avec une copie de Python à part. Scout vient de sa page GitHub. Le tout occupe environ 100 Mo dans votre dossier personnel. Pour l'enlever, il suffira de me le demander. Je les installe ?
+> Il me faut deux programmes. `uv`, de l'éditeur Astral, sert à installer Scout, avec une copie de Python à part. Scout vient de sa page GitHub. Le tout occupe environ 160 Mo dans votre dossier personnel. Pour l'enlever, il suffira de me le demander. Je les installe ?
 
 ### Étape 3. Installer
 
@@ -99,6 +99,7 @@ Traduisez le résultat en langage courant, sans montrer le texte brut. Un champ 
 | `permission` | `go` : Scout peut travailler. `no_claude` : Scout tourne, mais n'appelle pas Claude. `stop` : la limite est atteinte et Scout attend la remise à zéro, ce n'est pas une panne |
 | `problems` | Ce qui reste à régler, avec le geste à faire |
 | `loop` | `alive` : Scout tourne en ce moment, même s'il ne donne plus de nouvelles. Après une installation, `false` est normal |
+| `sites` | Les sites suivis, et ceux qui posent problème. Vide avant le premier `scout run` |
 | `home` | Le dossier des données |
 
 Vérifiez aussi qu'un nouveau terminal trouvera Scout. Sur macOS et Linux, cette commande doit afficher un chemin :
@@ -123,24 +124,27 @@ Un problème à la fois, puis retour à l'étape 4.
 
 1. Dites en deux ou trois phrases ce qui marche, où en est sa consommation et ce que Scout fait aujourd'hui.
 2. Laissez-lui trois repères : `scout status` pour savoir où il en est, « Mets à jour Scout depuis https://github.com/G-RELIQUET/Scout » et « Désinstalle Scout en suivant https://github.com/G-RELIQUET/Scout ».
-3. Si elle veut le voir tourner : `scout run` dans son propre terminal, fenêtre ouverte, `Ctrl` + `C` pour l'arrêter. Ne le lancez pas depuis votre session, il s'arrêterait avec elle.
+3. Si elle veut commencer, deux fenêtres de terminal, les siennes, qui restent ouvertes : `scout run` cherche, `scout dashboard` ouvre le tableau de bord dans son navigateur, où elle décrit sa recherche. `Ctrl` + `C` arrête l'un ou l'autre. Ne les lancez pas depuis votre session, ils s'arrêteraient avec elle.
+4. Si elle préfère d'abord regarder : `scout demo`, dans son terminal aussi, montre Scout sur des annonces inventées et ne laisse aucune trace.
 
 Le reste est dans [docs/installation.md](docs/installation.md), écrit pour elle. Donnez-lui l'adresse complète : https://github.com/G-RELIQUET/Scout/blob/main/docs/installation.md
 
 ### Mettre à jour
 
-Si `loop.alive` est vrai, demandez-lui d'abord d'arrêter Scout (`Ctrl` + `C` dans sa fenêtre). Reprenez ensuite la commande de l'étape 3, puis l'étape 4. Ses données sont conservées.
+Demandez-lui d'abord d'arrêter Scout et son tableau de bord s'ils tournent (`Ctrl` + `C` dans chaque fenêtre). Reprenez ensuite la commande de l'étape 3, puis l'étape 4. Ses données sont conservées.
 
 ### Désinstaller
 
 1. Notez le dossier `home` donné par `scout status --json`. Si Scout ne répond plus, prenez l'[emplacement habituel](docs/installation.md#ce-qui-est-installé-et-où). S'il tourne, demandez-lui de l'arrêter.
 2. Lancez `uv tool uninstall scout-immo`.
-3. Posez la question à part : « Voulez-vous aussi effacer vos données ? C'est définitif. » Si oui, montrez-lui d'abord ce que contiennent `home` et son dossier `data`. N'effacez que ce qui est à Scout : `scout.yaml` dans `home` ; dans `data`, les fichiers `scout.db`, `scout.db-wal`, `scout.db-shm`, `scout.v*.db` et `scout.lock`, puis les dossiers `cache`, `empty` et `logs`. Retirez enfin `data` et `home`, seulement s'ils sont vides. Un autre fichier s'y trouve : il n'est pas à Scout, laissez-le et dites-le.
+3. Posez la question à part : « Voulez-vous aussi effacer vos données ? C'est définitif. » Si oui, montrez-lui d'abord ce que contiennent `home` et son dossier `data`. N'effacez que ce qui est à Scout : `scout.yaml` dans `home` ; dans `data`, les fichiers `scout.db`, `scout.db-wal`, `scout.db-shm`, `scout.v*.db`, `scout.lock`, `dashboard.lock` et `dashboard.json`, puis les dossiers `cache`, `empty` et `logs`. Retirez enfin `data` et `home`, seulement s'ils sont vides. Un autre fichier s'y trouve : il n'est pas à Scout, laissez-le et dites-le.
 4. Si `uv tool list` ne montre plus rien et que la personne ne se sert pas de `uv` par ailleurs, proposez de l'enlever aussi ([commandes](docs/installation.md#tout-enlever-à-la-main)).
 
 ### Ce que Scout fait aujourd'hui
 
-Il tourne à vide, et `scout status` nomme ainsi ses passages. Il lit la consommation Claude, s'arrête à 80 % de la limite de 5 heures ou de celle de la semaine, et reprend après la remise à zéro. Il ne relève aucune annonce et n'a pas encore de tableau de bord. La suite est dans [docs/roadmap.md](docs/roadmap.md), sans date : n'en donnez pas.
+Toutes les deux heures tant qu'il tourne, il relève les annonces de vente de cinq réseaux d'agences (Safti, IAD, Orpi, Foncia, Citya) et les compare aux critères de la personne. Son tableau de bord sert à régler la recherche, à trier les annonces, à suivre celles qu'elle garde, et à voir les sites en panne. Il lit la consommation Claude, s'arrête à 80 % de la limite de 5 heures ou de celle de la semaine, et reprend après la remise à zéro.
+
+Il ne fait pas encore lire les descriptions à Claude : les critères qui en dépendent, comme l'exposition ou l'état, restent « à vérifier ». Il ne connaît ni Leboncoin, ni SeLoger, ni les agences indépendantes. Il ne contacte personne. La suite est dans [docs/roadmap.md](docs/roadmap.md), sans date : n'en donnez pas.
 
 ## 2. Contribuer au code
 
@@ -168,3 +172,5 @@ uv pip install -e ".[dev]"
 ```
 
 Lancé depuis une copie du dépôt, Scout range ses données dans le dossier `data` de cette copie, ignoré par git.
+
+Pour travailler sur les pages, `.venv/bin/python -m scout demo` ouvre le tableau de bord sur des annonces inventées, sans toucher à un vrai site. Modifiez un fichier de `scout/dashboard/static/`, puis rechargez la page.

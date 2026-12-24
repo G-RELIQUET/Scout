@@ -294,10 +294,18 @@ class Claude:
     async def _start(self, *arguments: str, **options: Any) -> asyncio.subprocess.Process:
         command = (locate(),) if self._command is None else self._command
         self._folder.mkdir(exist_ok=True)
-        try:
-            return await asyncio.create_subprocess_exec(
+        starting = asyncio.ensure_future(
+            asyncio.create_subprocess_exec(
                 *command, *arguments, cwd=self._folder, env=_clean_environment(), **options
             )
+        )
+        try:
+            return await asyncio.shield(starting)
+        except asyncio.CancelledError:
+            # It may be at work already: asyncio would kill it, and forget its helpers.
+            with contextlib.suppress(OSError):
+                await _stop(await starting)
+            raise
         except OSError as error:
             log.warning("claude did not start: %s", error)
             problem = "Claude Code ne démarre pas sur cet ordinateur."
@@ -316,20 +324,22 @@ async def _finish(
             output, _ = await process.communicate(given)
             return output
     except BaseException:
-        _kill(process)
-        with contextlib.suppress(TimeoutError):
-            async with asyncio.timeout(5):  # a helper out of reach may keep the pipe open
-                await process.wait()
+        await _stop(process)
         raise
 
 
-def _kill(process: asyncio.subprocess.Process) -> None:
+async def _stop(process: asyncio.subprocess.Process) -> None:
+    """Killed with its helpers, and what it left in its pipe read, for nothing to stay open."""
     gone = contextlib.suppress(ProcessLookupError, PermissionError)
     with gone:
         process.kill()
     if sys.platform != "win32":
         with gone:  # its helpers, when it has a group of its own
             os.killpg(process.pid, signal.SIGKILL)
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(5):  # a helper out of reach may keep the pipe open
+            # Not wait(): recent Pythons come back from it before the pipe is closed.
+            await process.communicate()
 
 
 def _as_plain_text(prompt: str) -> str:

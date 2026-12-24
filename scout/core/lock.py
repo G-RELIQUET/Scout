@@ -1,4 +1,4 @@
-"""One loop per data folder."""
+"""One loop per data folder, and one dashboard. Each has its own file."""
 
 import os
 import sys
@@ -35,7 +35,7 @@ _HELD = (BlockingIOError, PermissionError)  # the second one is how Windows says
 
 
 def is_held(path: Path) -> bool:
-    """Whether a loop works on this data folder at the moment. Creates nothing.
+    """Whether a loop, or a dashboard, works on this data folder at the moment. Creates nothing.
 
     More reliable than its last sign of life: a loop that can no longer save
     anything still holds its lock. ``StoreError`` when nobody can tell.
@@ -73,8 +73,8 @@ def _unusable(path: Path) -> StoreError:
     )
 
 
-class LoopLock:
-    """Held for as long as the loop runs.
+class FolderLock:
+    """Held for as long as the loop, or the dashboard, runs.
 
     A lock of the operating system on an open file, not the mere presence of a
     file: it goes away with the process, even killed or after a power cut.
@@ -85,7 +85,7 @@ class LoopLock:
         self._file: IO[bytes] | None = None
 
     def __enter__(self) -> Self:
-        """``AlreadyRunningError`` within a second when another loop holds it."""
+        """``AlreadyRunningError`` within a second when another one holds it."""
         try:
             file = self._path.open("ab")
         except OSError as error:

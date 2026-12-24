@@ -6,13 +6,19 @@ between ``scout.search`` and ``scout.dashboard``.
 
 from pathlib import Path
 
+from scout.core.errors import StoreError
+from scout.store.board import Board
 from scout.store.brain_calls import BrainCalls
 from scout.store.controls import Controls
-from scout.store.database import Database, is_empty, upgrade
+from scout.store.database import Database, is_empty, is_outdated, upgrade
+from scout.store.decisions import Decisions
 from scout.store.listings import Listings
 from scout.store.loop_state import LoopState
+from scout.store.matches import Matches
+from scout.store.requests import Requests
 from scout.store.runs import Runs
 from scout.store.searches import Searches
+from scout.store.sources import Sources
 
 
 class Store:
@@ -20,19 +26,41 @@ class Store:
 
     def __init__(self, database: Database) -> None:
         self.searches = Searches(database)
+        self.sources = Sources(database)
+        self.requests = Requests(database)
         self.listings = Listings(database)
+        self.matches = Matches(database)
+        self.decisions = Decisions(database)
+        self.board = Board(database)
         self.controls = Controls(database)
         self.loop = LoopState(database)
         self.runs = Runs(database)
         self.brain_calls = BrainCalls(database)
 
     @classmethod
-    def open(cls, path: Path) -> "Store":
-        """Create or upgrade the database, then give access to it."""
+    def open(cls, path: Path, *, loop_is_running: bool = False) -> "Store":
+        """Create or upgrade the database, then give access to it.
+
+        For whoever opens it beside the loop, ``loop_is_running`` says whether there
+        is one: a loop of an earlier Scout can't work on a database that changes
+        under it. ``StoreError`` then says to stop it first.
+        """
+        if loop_is_running and not is_empty(path) and is_outdated(path):
+            raise StoreError(
+                "Scout a été mis à jour, mais sa version précédente tourne encore."
+                " Arrêtez-la avec Ctrl-C, relancez Scout, puis recommencez."
+            )
         upgrade(path)
         return cls(Database(path))
 
     @classmethod
     def existing(cls, path: Path) -> "Store | None":
         """For whoever only looks: creates and upgrades nothing. None when there is no data yet."""
-        return None if is_empty(path) else cls(Database(path))
+        if is_empty(path):
+            return None
+        if is_outdated(path):
+            raise StoreError(
+                "Scout a été mis à jour, mais pas encore ses données. Arrêtez-le s'il tourne encore"
+                " (Ctrl-C), puis lancez-le une fois : scout run"
+            )
+        return cls(Database(path))
