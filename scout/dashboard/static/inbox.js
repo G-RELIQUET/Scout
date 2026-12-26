@@ -465,11 +465,16 @@ async function look() {
   else if (tab === "stock" && more > 0) tell(`${count(more, "annonce")} de plus`, tab);
 }
 
+/** The link stays in place as long as it leads there: a click on it may be half done. */
 function tell(words, drawer, way = "Afficher") {
   notices.dataset.news = drawer;
-  if (news.firstChild?.textContent === words) return;
   const address = here({ tab: drawer, since: drawnAt });
-  fill(news, h("p", { class: "pill" }, h("span", {}, words), link(address, way, "small")));
+  const there = news.querySelector("a");
+  if (there?.getAttribute("href") === address && there.textContent === way) {
+    write(news.querySelector("span"), words);
+  } else {
+    fill(news, h("p", { class: "pill" }, h("span", {}, words), link(address, way, "small")));
+  }
 }
 
 /** What was told is on the screen now, or in the count of those that follow. */

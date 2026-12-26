@@ -19,19 +19,14 @@ jobs:
   code:
     name: ${{ matrix.system }}, Python ${{ matrix.python }}
     runs-on: ${{ matrix.system }}
-    timeout-minutes: 20
+    timeout-minutes: 25
     strategy:
       fail-fast: false # show every system that fails, not only the first
       matrix:
         system: [ubuntu-latest, windows-latest]
         python: ["3.11", "3.13", "3.15"] # the oldest accepted, the one users get, the latest
-        include:
-          # Only one: GitHub lends an account five macOS computers at most, often late, and a
-          # job that never gets one fails.
-          - system: macos-latest
-            python: "3.13"
     # One command per step: on Windows, only the last one of a step can fail it.
-    steps:
+    steps: &steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -41,6 +36,7 @@ jobs:
       - name: Installer Scout et ses outils
         run: python -m pip install --editable ".[dev]"
       - name: Lancer les tests
+        timeout-minutes: 20 # less than the job: a test that hangs is a failure, not a cancellation
         run: python -m pytest
       - name: Contrôler le code
         if: ${{ !cancelled() }}
@@ -48,6 +44,17 @@ jobs:
       - name: Contrôler la mise en forme
         if: ${{ !cancelled() }}
         run: ruff format --check .
+
+  # Apart, and on an Intel processor: GitHub is short of Macs until early 2027, the others above
+  # all (https://github.com/orgs/community/discussions/211885). Only one: it lends five at most.
+  macos:
+    name: macOS, Python ${{ matrix.python }}
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+    strategy:
+      matrix:
+        python: ["3.13"]
+    steps: *steps
 
   package:
     name: Paquet
@@ -85,12 +92,16 @@ jobs:
   # Without always(), a failure would skip this one, and GitHub lets a skipped check through.
   tests:
     name: tests
-    needs: [code, package]
+    needs: [code, macos, package]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # A Mac that GitHub never found is « cancelled » after a quarter of an hour, and says nothing
+      # of the code. A test that fails on one is a « failure », and stops everything.
       - name: Tous les autres travaux ont réussi
         env:
           NEEDS: ${{ toJSON(needs) }}
-        run: jq --exit-status 'all(.[]; .result == "success")' <<< "$NEEDS"
+        run: |
+          jq --exit-status 'all(to_entries[]; .value.result == "success"
+            or (.key == "macos" and .value.result == "cancelled"))' <<< "$NEEDS"

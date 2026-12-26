@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
@@ -73,11 +73,18 @@ _NAME = """(() => {
   return e.getAttribute("aria-label") ?? e.labels?.[0]?.innerText ?? e.innerText ?? "";
 })()"""
 
+# What the browser says of a question when the page changes under it.
+_CUT = ("Inspected target navigated or closed", "Execution context was destroyed")
+
 
 def find() -> str | None:
     if sys.platform == "win32":
         return None
     return next(filter(None, map(shutil.which, PROGRAMS)), None)
+
+
+class PageChangedError(AssertionError):
+    """The page has changed under the question, which has no answer."""
 
 
 def plain(text: str) -> str:
@@ -94,6 +101,7 @@ class Browser:
         self.said: list[str] = []
         self.asked: list[str] = []
         self._last, self._session, self._heard = 0, None, b""
+        self._arrived: set[str] = set()  # the pages that are there, or have been
         orders, self._orders = os.pipe()
         self._answers, answers = os.pipe()
         self._process = subprocess.Popen(
@@ -155,9 +163,22 @@ class Browser:
 
     def go(self, address: str) -> None:
         """Opens a page of Scout, and waits for all that it shows."""
-        self.ask("Page.navigate", url=address)
+        self._change(address)
         self.wait("document.readyState === 'complete' && document.querySelector('main h1')")
         self.wait("!document.querySelector('main[aria-busy]')")
+
+    def leave(self) -> None:
+        """For an empty page. The last one would go on asking a server that may have stopped."""
+        self._change("about:blank")
+
+    def _change(self, address: str) -> None:
+        """The browser answers a little before the page is there. A question asked meanwhile would
+        have no answer, and a page opened meanwhile would be lost.
+        """
+        coming = self.ask("Page.navigate", url=address).get("loaderId")  # none: the same page
+        until = time.monotonic() + 30
+        while coming and coming not in self._arrived:
+            self._note(self._next(until))
 
     def run(self, expression: str) -> Any:
         told = self.ask(
@@ -170,7 +191,10 @@ class Browser:
     def wait(self, expression: str, seconds: float = 30) -> None:
         """Until it is true. What is shown then is in the failure."""
         until = time.monotonic() + seconds
-        while not self.run(f"Promise.resolve({expression}).then(Boolean)"):
+        while True:
+            with suppress(PageChangedError):  # by itself, or after a click: asked again
+                if self.run(f"Promise.resolve({expression}).then(Boolean)"):
+                    return
             if time.monotonic() > until:
                 raise AssertionError(f"never true: {expression}\n{self.text('body')[:1500]}")
             time.sleep(0.05)
@@ -179,8 +203,11 @@ class Browser:
         return plain(self.run(f"document.querySelector({selector!r})?.innerText ?? ''"))
 
     def wait_for(self, words: str, selector: str = "main", seconds: float = 30) -> None:
-        until = time.monotonic() + seconds
-        while words not in (seen := self.text(selector)):
+        until, seen = time.monotonic() + seconds, ""
+        while True:
+            with suppress(PageChangedError):
+                if words in (seen := self.text(selector)):
+                    return
             assert time.monotonic() < until, f"« {words} » never came. Shown: {seen[:1500]}"
             time.sleep(0.05)
 
@@ -236,7 +263,9 @@ class Browser:
         while (told := self._next(until)).get("id") != mine:
             self._note(told)
         if "error" in told:
-            raise AssertionError(f"{method}: {told['error']['message']}")
+            trouble = told["error"]["message"]
+            kind = PageChangedError if trouble.startswith(_CUT) else AssertionError
+            raise kind(f"{method}: {trouble}")
         return told["result"]
 
     def _send(self, method: str, parameters: dict[str, Any]) -> int:
@@ -265,6 +294,8 @@ class Browser:
     def _note(self, event: dict[str, Any]) -> None:
         about = event.get("params", {})
         match event.get("method"):
+            case "Page.frameNavigated":
+                self._arrived.add(about["frame"]["loaderId"])
             case "Page.javascriptDialogOpening":  # nothing goes on until it is answered
                 self.asked.append(about["type"])
                 self._send("Page.handleJavaScriptDialog", {"accept": True})

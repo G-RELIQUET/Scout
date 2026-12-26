@@ -303,13 +303,30 @@ class Claude:
             return await asyncio.shield(starting)
         except asyncio.CancelledError:
             # It may be at work already: asyncio would kill it, and forget its helpers.
-            with contextlib.suppress(OSError):
-                await _stop(await starting)
+            if process := await _once_started(starting):
+                await _stop(process)
             raise
         except OSError as error:
             log.warning("claude did not start: %s", error)
             problem = "Claude Code ne démarre pas sur cet ordinateur."
             raise _missing(problem, sys.platform) from error
+
+
+async def _once_started(
+    starting: asyncio.Task[asyncio.subprocess.Process],
+) -> asyncio.subprocess.Process | None:
+    """What was being started when its caller gave up. None when nothing came of it.
+
+    A loop that ends cancels the start as well. Before Python 3.15, asyncio may then wait
+    forever for the end of a program it had not finished connecting to: only a second
+    cancellation sets it free.
+    """
+    while not starting.done():
+        with contextlib.suppress(asyncio.CancelledError):  # its caller is leaving already
+            await asyncio.wait({starting}, timeout=2)
+        if starting.cancelling():
+            starting.cancel()
+    return None if starting.cancelled() or starting.exception() else starting.result()
 
 
 async def _finish(

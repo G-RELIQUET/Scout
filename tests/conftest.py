@@ -34,6 +34,9 @@ STOPS = {
 }
 """What ends a program, and what it does by default."""
 
+IN_A_GROUP = re.compile(r"^ {4,}\| (\w[\w.]*: .+)", re.M)
+"""The errors that another one holds together: its own message only counts them."""
+
 
 def _stay_local(host: Any) -> None:
     name = host.decode() if isinstance(host, bytes) else host
@@ -112,6 +115,7 @@ def pytest_terminal_summary(terminalreporter: Any) -> None:
     for report in (*stats.get("failed", []), *stats.get("error", [])):
         crash = getattr(report.longrepr, "reprcrash", None)
         reason = crash.message if crash else report.longreprtext
+        reason = "\n".join([reason, *IN_A_GROUP.findall(report.longreprtext)])
         words = f"{report.nodeid}\n{reason[:1000]}".replace("%", "%25").replace("\r", "%0D")
         terminalreporter.write_line("::error::" + words.replace("\n", "%0A"))
 

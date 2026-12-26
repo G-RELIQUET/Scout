@@ -79,7 +79,9 @@ def test_the_folder_of_the_user_is_out_of_reach(private_home, tmp_path):
 def test_github_is_told_which_tests_fail(tmp_path, on_github):
     (tmp_path / "test_wrong.py").write_text(
         "def test_sum():\n    assert 1 + 1 == 3, '100 %\\nfaux'\n\n\n"
-        "def test_other(missing):\n    pass\n",
+        "def test_other(missing):\n    pass\n\n\n"
+        "def test_both():\n"
+        "    raise ExceptionGroup('two', [ValueError('one'), OSError('the other')])\n",
         encoding="utf-8",
     )
     done = subprocess.run(
@@ -94,8 +96,10 @@ def test_github_is_told_which_tests_fail(tmp_path, on_github):
     assert done.returncode == 1, done.stderr
     told = [line for line in done.stdout.splitlines() if line.startswith("::error::")]
     if on_github:
-        wrong, other = told
+        wrong, both, other = told
         assert "test_wrong.py::test_sum%0AAssertionError: 100 %25%0A" in wrong
+        assert "test_wrong.py::test_both%0AExceptionGroup: two (2 sub-exceptions)" in both
+        assert both.endswith("%0AValueError: one%0AOSError: the other")
         assert "test_wrong.py::test_other%0A" in other
         assert "fixture 'missing' not found" in other
     else:

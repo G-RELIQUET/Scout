@@ -72,11 +72,11 @@
 @media (height >= 30rem) {
   .news {
     position: fixed;
-    inset: auto auto var(--s5) 50%;
-    translate: -50%;
+    inset: auto 0 var(--s5);
     z-index: 5;
     width: max-content;
     max-width: calc(100vw - 2 * var(--s4));
+    margin-inline: auto; /* not a `translate`: it would come in from the side, under a click */
     animation: rise 240ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   :root:has(.news:not(:empty)) {

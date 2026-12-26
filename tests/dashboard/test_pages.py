@@ -76,6 +76,7 @@ def browser(tmp_path_factory) -> Iterator[Browser]:
 
 @pytest.fixture
 def page(browser) -> Browser:
+    browser.leave()
     browser.said.clear()
     browser.asked.clear()
     browser.size(1280)
@@ -251,7 +252,7 @@ def test_a_late_answer_does_not_stop_the_next_question(page, filled):
         };
     }""")
     page.tab_to("Ajouter une ville")
-    page.write("Nant")
+    page.write("Nant", at_once=True)  # else the list for « Nan », where Nantes is first too
     page.wait("window.release")
     page.run("""{
         document.activeElement.value = "Nantes";
@@ -325,6 +326,21 @@ def add_home(
 
 
 SAVES = "document.querySelector('.save').checkVisibility()"  # the pill that offers to save
+
+ASIDE = """
+(() => {
+    const news = document.querySelector(".news");
+    const left = () => news.getBoundingClientRect().left;
+    news.style.animation = "none";
+    const place = left();
+    news.style.animation = "";
+    const [coming] = news.getAnimations();
+    coming.pause();
+    coming.currentTime = 0;
+    return Math.round(left() - place);
+})()
+"""
+"""How far from its place a notice comes in."""
 
 
 def test_before_any_search_each_page_says_what_comes_first(page, store):
@@ -839,7 +855,8 @@ def test_what_is_done_elsewhere_leaves_the_followed_list_as_it_is(page, store):
         with page.another_tab():
             page.go(base + f"bien?id={other}#note")
             page.write("Appeler.")
-            until(lambda: store.decisions.get(other).note == "Appeler.", "never sent")
+            page.wait_for("Enregistrée à", "#note-state")  # the other tabs have been told
+            assert store.decisions.get(other).note == "Appeler."
             page.go(base + f"bien?id={new}")
             page.click(".choice button:not(.keep)")
             until(lambda: store.decisions.get(new), "never sorted")
@@ -987,6 +1004,20 @@ def test_the_last_wish_counts_even_for_who_leaves_at_once(page, store, tmp_path)
             assert (last.choice, last.note) == (Choice.GIVEN_UP, "Écrite ailleurs."), place
 
 
+def test_the_next_page_shows_what_was_just_decided(page, store, tmp_path):
+    """The list waits for the choice, which waits for the loop to stop writing."""
+    add_home(store, "écartée")
+    with served(store) as address:
+        page.go(address)
+        page.tab_to("Garder :")
+        with Database(tmp_path / "scout.db").write():
+            page.press("e")
+            page.click(".actions a[href='/suivi?choice=discarded']")
+            page.wait("location.pathname === '/suivi'")
+            time.sleep(0.5)
+        page.wait_for("écartée")
+
+
 def test_coming_back_to_the_window_does_not_move_the_list(page, store):
     """The click that brings it back would land on another property."""
     for number in range(12):
@@ -1017,6 +1048,33 @@ def test_a_list_drawn_with_other_criteria_says_so(page, store):
         page.wait_for("Vos critères ont changé Mettre à jour", ".told")
         page.click(".news a")
         page.wait("!document.querySelector('.told[data-news]')")
+
+
+def test_a_notice_can_be_clicked_while_it_is_told_again(page, store):
+    """Drawn again, or still coming in from the side, its link would slip away from the click."""
+    add_home(store, "d'avant")
+    asked = (
+        "performance.getEntriesByType('resource').filter((one) => /inbox/.test(one.name)).length"
+    )
+    with served(store) as address:
+        page.go(address)
+        page.wait("document.querySelector('.state').dataset.state")
+        change = store.controls.ask(ControlKind.SEARCH_CHANGED, START)
+        store.controls.answer(change, "C'est noté.", START)
+        page.run(NOW)
+        page.wait_for("Vos critères ont changé Mettre à jour", ".told")
+        page.run("window.shown = document.querySelector('.news a')")
+        for number in range(2):
+            before = page.run(asked)
+            add_home(store, f"n° {number}")
+            run = store.runs.start("sites", START)
+            ended = START + timedelta(minutes=number)
+            store.runs.finish(run, RunOutcome.DONE, RunReport(found=1), ended)
+            page.run(NOW)
+            page.wait(f"{asked} > {before}")
+        time.sleep(0.2)
+        assert page.run("shown === document.querySelector('.news a')")
+        assert page.run(ASIDE) == 0
 
 
 def test_a_search_saved_in_another_tab_is_not_replaced_in_silence(page, store):

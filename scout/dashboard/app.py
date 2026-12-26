@@ -1,5 +1,6 @@
 """The server of the dashboard: its pages, its API, and what protects them."""
 
+import asyncio
 import errno
 import logging
 import mimetypes
@@ -243,8 +244,12 @@ def _run(
 
 
 def _work(server: uvicorn.Server, listener: socket.socket) -> None:
+    """On the same kind of loop everywhere. With the usual one of Windows, a visitor who hangs up
+    too soon may leave the dashboard deaf for good: Python 3.13 still has this defect (gh-93821).
+    """
     try:
-        server.run(sockets=[listener])
+        with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+            runner.run(server.serve([listener]))
     except Exception:
         log.exception("The server has failed")
 

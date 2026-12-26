@@ -3,6 +3,8 @@
 The pages are stand-ins, and no browser ever opens.
 """
 
+import asyncio
+import gc
 import logging
 import os
 import re
@@ -231,6 +233,7 @@ def home(private_home) -> Iterator[Home]:
         scout.removeHandler(handler)
         handler.close()
     scout.setLevel(logging.NOTSET)
+    gc.collect()  # what a server left open is found here, not in the middle of a later test
 
 
 @pytest.fixture
@@ -329,6 +332,27 @@ def test_an_ignored_signal_stays_ignored(home, port):
     signal.signal(signal.SIGHUP, signal.SIG_IGN)
     live(home, port, lambda address: signal.raise_signal(signal.SIGHUP))
     assert signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
+
+
+def test_it_runs_on_the_same_kind_of_loop_everywhere(home, port, monkeypatch):
+    """That of Windows may stop listening for good when a visitor hangs up too soon."""
+    kinds = []
+
+    def with_its_loop(*tools: object) -> FastAPI:
+        app = create_app(*tools)
+
+        @app.get("/loop")
+        async def loop() -> None:
+            kinds.append(isinstance(asyncio.get_running_loop(), asyncio.SelectorEventLoop))
+
+        return app
+
+    def visit(address: str) -> None:
+        httpx2.get(f"{address.partition('#')[0]}loop", trust_env=False).raise_for_status()
+
+    monkeypatch.setattr(dashboard, "create_app", with_its_loop)
+    live(home, port, visit)
+    assert kinds == [True]
 
 
 def test_it_starts_again_at_once_with_the_same_key(home, port):
@@ -535,10 +559,10 @@ def test_who_sends_too_much_is_told_so(home, port):
 
 
 def test_a_server_that_breaks_down_says_so(home, port, monkeypatch, capfd):
-    def breaks(self: object, sockets: object) -> None:
+    async def breaks(self: object, sockets: object) -> None:
         raise RuntimeError("no more memory")
 
-    monkeypatch.setattr(dashboard.uvicorn.Server, "run", breaks)
+    monkeypatch.setattr(dashboard.uvicorn.Server, "serve", breaks)
     monkeypatch.setattr(dashboard, "_answers", lambda port: True)
     start_logging(home, name="dashboard.log")
     with pytest.raises(DashboardError, match=r"dashboard\.log"):

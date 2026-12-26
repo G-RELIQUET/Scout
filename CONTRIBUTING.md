@@ -44,7 +44,7 @@ Ajouter une source est la contribution la plus utile. Remplissez la [liste de co
    ```
 
 4. Ouvrez une demande de fusion (« pull request ») vers `main`. Dites ce qui change et comment vous l'avez vérifié.
-5. Les tests se relancent seuls sur macOS, Linux et Windows. Le mainteneur relit, puis fusionne.
+5. Les tests se relancent seuls sur macOS, Linux et Windows. Le mainteneur relit, puis fusionne. Une tâche macOS « annulée » ne bloque pas : GitHub manque de Mac jusqu'au début de 2027.
 
 Une partie des tests ouvre les pages dans un vrai navigateur, sans fenêtre. Il faut Chrome, Chromium ou Edge, sur macOS ou Linux ; ailleurs, ces tests sont sautés. Si vous changez une page, vérifiez qu'ils ont bien tourné.
 

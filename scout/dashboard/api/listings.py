@@ -4,7 +4,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 
 from scout.core.criteria import CRITERIA, Search
 from scout.core.decision import Choice
@@ -31,7 +31,16 @@ from scout.dashboard.schemas import (
 )
 from scout.store.board import Estate, Tab
 
-router = APIRouter()
+
+async def _after_the_decisions(tools: Using) -> None:
+    """Who decides and leaves at once is ahead of the database: their choice waits for the loop
+    to stop writing. The next page waits too, or it would not know of it.
+    """
+    async with tools.turn:
+        pass
+
+
+router = APIRouter(dependencies=[Depends(_after_the_decisions)])
 PAGE = 30
 _FOLLOWED = (Choice.TO_CONTACT, Choice.VISIT_PLANNED, Choice.VISITED, Choice.GIVEN_UP)
 _OUTCOMES = {

@@ -1,5 +1,8 @@
 """Properties to sort, one property, and those the user follows."""
 
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import timedelta
 
@@ -513,6 +516,33 @@ def test_discarded_properties_only_show_when_asked_for(sort_out, tracked):
     assert ids(tracked("discarded")) == [sort_out["discarded"]]
     assert ids(tracked("visited", "discarded")) == [sort_out["visited"], sort_out["discarded"]]
     assert tracked("discarded")["counts"] == dict.fromkeys(Choice, 1)
+
+
+@pytest.mark.parametrize(
+    ("place", "knows"),
+    [
+        ("searches/{search}/inbox", lambda answer: answer["estates"] == []),
+        ("estates/{home}", lambda answer: answer["card"]["decision"]["choice"] == "discarded"),
+        ("tracked?choice=discarded", lambda answer: len(answer["estates"]) == 1),
+    ],
+)
+def test_the_next_page_knows_what_was_just_decided(
+    add, client, store, search_id, monkeypatch, place, knows
+):
+    """The page before sent it on its way out, and the loop is still writing."""
+    home, save, waits = add(), store.decisions.save, threading.Event()
+
+    def slow(*decision) -> bool:
+        waits.set()
+        time.sleep(0.3)
+        return save(*decision)
+
+    monkeypatch.setattr(store.decisions, "save", slow)
+    with ThreadPoolExecutor(1) as pool:
+        pool.submit(client.put, f"/api/estates/{home}/decision", json={"choice": "discarded"})
+        assert waits.wait(5)
+        answer = client.get(f"/api/{place.format(search=search_id, home=home)}")
+    assert knows(answer.json())
 
 
 def test_followed_properties_come_thirty_at_a_time(add, store, client):

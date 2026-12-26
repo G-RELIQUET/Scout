@@ -1,10 +1,13 @@
 import asyncio
+import gc
 import json
 import logging
 import os
 import subprocess
 import sys
+import threading
 import time
+import warnings
 from collections.abc import Callable
 from pathlib import Path
 
@@ -341,6 +344,26 @@ def test_cancelled_while_it_starts_the_command_is_killed_too(claude, fake, monke
     asyncio.run(asyncio.wait_for(scenario(), 25))
     (run,) = fake.received("usage")
     assert all(is_gone(process) for process in run["processes"])
+
+
+@pytest.mark.parametrize("turns", range(5))
+def test_a_loop_that_ends_while_the_command_starts_does_end(claude, fake, turns):
+    """Before Python 3.15, asyncio would wait forever: Scout frozen, without a word."""
+    warnings.simplefilter("ignore", ResourceWarning)  # for the pipe that asyncio leaves behind
+    fake.hangs("usage")
+
+    async def scenario() -> None:
+        running = asyncio.create_task(claude.usage())
+        for _ in range(turns):
+            await asyncio.sleep(0)
+        assert not running.done()  # and nobody waits for it
+
+    ending = threading.Thread(target=lambda: asyncio.run(scenario()), daemon=True)
+    ending.start()
+    ending.join(20)
+    gc.collect()  # that pipe, before another test is blamed for it
+    assert not ending.is_alive()
+    assert all(is_gone(process) for run in fake.received("usage") for process in run["processes"])
 
 
 HELPER = """
