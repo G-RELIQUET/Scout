@@ -6,9 +6,11 @@ import threading
 import pytest
 
 from scout.core.criteria import Between, Criterion, Level
-from scout.core.verdict import Outcome
+from scout.core.errors import PageClosedError
+from scout.core.verdict import Finding, Opinion, Outcome, wish_key
 from scout.search.steps import judge_again, judging
 from scout.store.database import Database
+from scout.store.matches import TRIES
 from tests.fakes import START
 from tests.search.steps.world import AT_MOST_TWO_DAYS_OLD, DAY, NANTES_AND_REZE, World, judge
 
@@ -36,6 +38,65 @@ def test_a_modified_search_is_applied_without_opening_a_page(read):
     assert [read.outcomes(f"A{n}") for n in range(1, 6)] == [KEPT] + [DISCARDED] * 4
     assert asyncio.run(judge_again(read.kit)) == 0
     assert read.asked == []
+
+
+def test_each_home_gets_a_score_and_a_judgment_on_each_wish(read):
+    """From what Claude has already said: nothing is asked here."""
+    read.search(at_most(150_000), id=1, wishes=("au calme", "lumineux"))
+    quiet = read.listing("A1")
+    met = Opinion("au calme", Finding.MET, "impasse tranquille")
+    read.store.opinions.save(quiet, [met], START)
+    asyncio.run(judge_again(read.kit))
+    verdict = read.store.matches.of(quiet.property_id)[1]
+    assert [(one.key, one.finding, one.quote) for one in verdict.judgments] == [
+        ("price", Finding.MET, None),
+        (wish_key("au calme"), Finding.MET, "impasse tranquille"),
+        (wish_key("lumineux"), Finding.UNKNOWN, None),
+    ]
+    assert (verdict.outcome, verdict.score) == (Outcome.KEPT, 83.3)
+    discarded = read.store.matches.of(read.listing("A2").property_id)[1]
+    assert (discarded.outcome, discarded.score) == (Outcome.DISCARDED, None)
+
+
+def test_a_wish_that_claude_never_spoke_of_says_why(world, site):
+    """« Pas encore » would be a promise: nobody is going to look at some of these."""
+    site.sell("wordless")
+    for name in ("waiting", "unread", "unweighed"):
+        site.sell(name).description = "Maison au calme."
+    world.search(at_most(400_000), id=1, wishes=("lumineux",))
+    world.collect()
+    for _ in range(TRIES):
+        world.store.listings.not_read([world.listing("unread").id])
+        world.store.matches.not_weighed(1, [world.listing("unweighed").property_id])
+    asyncio.run(judge_again(world.kit))
+
+    def said(name: str) -> str:
+        return world.store.matches.of(world.listing(name).property_id)[1].judgments[-1].reason
+
+    assert said("wordless") == "« lumineux » : cette annonce n'a pas de description"
+    assert said("waiting") == "« lumineux » : Claude ne s'est pas encore prononcé"
+    assert said("unread") == said("unweighed")
+    assert said("unread") == "« lumineux » : Claude n'a pas réussi à se prononcer"
+
+
+def test_a_home_is_only_scored_once_its_page_is_read(world, site):
+    """Nor is a page that Scout may not read said to have no description."""
+    site.sell("closed").at_the_door = PageClosedError("Page fermée aux programmes.")
+    site.sell("open")
+    world.search(at_most(400_000), id=1, wishes=("lumineux",))
+    world.limit = 0
+    world.collect()
+
+    def said(name: str):
+        verdict = world.store.matches.of(world.listing(name).property_id)[1]
+        return verdict.score, verdict.judgments[-1].reason
+
+    not_yet = "« lumineux » : Claude ne s'est pas encore prononcé"
+    assert (said("closed"), said("open")) == ((None, not_yet), (None, not_yet))
+    world.limit = 300
+    world.collect()
+    assert said("closed") == (None, "« lumineux » : Scout n'a pas pu lire cette annonce")
+    assert said("open") == (75, "« lumineux » : cette annonce n'a pas de description")
 
 
 def test_the_age_of_a_listing_changes_by_itself(read):

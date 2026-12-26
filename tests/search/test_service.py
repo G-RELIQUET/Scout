@@ -1,31 +1,55 @@
 """The rest of ``service`` is tried with the real program, in ``tests/test_foundation.py``."""
 
 import asyncio
+import re
 import time
-from collections import defaultdict
-from dataclasses import replace
+from collections import Counter, defaultdict
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from functools import partial
 from itertools import pairwise
 from pathlib import Path
+from typing import Any
 
 import httpx2
 import pytest
 
-from scout.core.criteria import Between, Commune, Communes, Criterion, Level, OneOf
+from scout.brain.read_listing import TASK as READ
+from scout.brain.runtime import Account, Reply
+from scout.brain.schemas import reading_format
+from scout.core.criteria import (
+    Between,
+    Commune,
+    Communes,
+    Criterion,
+    Level,
+    NoneOf,
+    OneOf,
+    Search,
+)
 from scout.core.geo import load_towns
 from scout.core.listing import Kind
 from scout.core.paths import Home
-from scout.core.settings import SearchSettings, Settings
-from scout.core.state import Control, ControlKind, LoopSnapshot, LoopStatus, PauseReason, SourceInfo
-from scout.core.verdict import Outcome
+from scout.core.settings import ClaudeSettings, SearchSettings, Settings
+from scout.core.state import (
+    Control,
+    ControlKind,
+    LoopSnapshot,
+    LoopStatus,
+    PauseReason,
+    SourceInfo,
+    TaskName,
+)
+from scout.core.verdict import Outcome, Verdict
 from scout.search import service
 from scout.search.fetch import Web
 from scout.search.rules import scope_of
 from scout.search.sources import SOURCES
 from scout.search.steps import Kit
 from scout.store import Store
-from tests.fakes import NANTES, START, FakeClock, a_search
+from tests.brain.fake_claude import usage_report
+from tests.fakes import NANTES, START, FakeClock, a_listing, a_search
 
 
 def test_a_failure_nobody_waits_for_goes_to_the_log_of_scout(caplog):
@@ -50,8 +74,52 @@ def test_every_site_that_scout_reads_can_be_told_from_the_others():
 
 def test_the_sites_are_asked_at_the_pace_of_the_settings(kit):
     settings = Settings(search=SearchSettings(interval_minutes=45))
-    (task,) = service.tasks(settings, kit, SITES, web=None)
-    assert (task.name, task.every) == ("sites", timedelta(minutes=45))
+    sites, _ = service.tasks(settings, kit, SITES, web=None, reader=None)
+    assert (sites.name, sites.every, sites.wanted) == ("sites", timedelta(minutes=45), None)
+
+
+def test_only_the_reading_of_listings_waits_for_claude(kit):
+    tasks = service.tasks(Settings(), kit, SITES, web=None, reader=None)
+    assert [task.name for task in tasks if task.needs_claude] == ["reading"]
+
+
+def test_each_question_goes_to_the_model_of_the_settings(monkeypatch):
+    asked = []
+
+    async def read(brain, sheets, *, model):
+        asked.append(("read", brain, sheets, model))
+
+    async def weigh(brain, homes, wishes, *, model):
+        asked.append(("weigh", brain, homes, wishes, model))
+
+    monkeypatch.setattr(service, "read_listings", read)
+    monkeypatch.setattr(service, "weigh_listings", weigh)
+    reader = service.reader("Claude", ClaudeSettings(reading_model="small", scoring_model="large"))
+    asyncio.run(reader.read(["sheet"]))
+    asyncio.run(reader.weigh(["home"], ["au calme"]))
+    assert asked == [
+        ("read", "Claude", ["sheet"], "small"),
+        ("weigh", "Claude", ["home"], ["au calme"], "large"),
+    ]
+
+
+def test_each_start_gives_claude_one_more_try(tmp_path):
+    """It had no answer for this listing: Scout may have been updated since."""
+    home = Home(tmp_path)
+    home.data.mkdir()
+    store = Store.open(home.database)
+    search = store.searches.save(a_search(), START)
+    found = store.listings.save(a_listing(), START, whole_page=True).listing
+    store.matches.save(search.id, {found.property_id: Verdict(Outcome.KEPT, ())}, START)
+    while store.listings.unread(1):
+        store.listings.not_read([found.id])
+
+    async def start() -> None:
+        _, web = service.assemble(home, Settings(), FakeClock(), say=print, still_ours=lambda: True)
+        await web.close()
+
+    asyncio.run(start())
+    assert [one.id for one in store.listings.unread(1)] == [found.id]
 
 
 # A search that changes
@@ -213,7 +281,23 @@ def test_a_pause_for_the_limit_of_claude_only_delays_the_visit(kit, judged):
 
 FLAT = Path(__file__).parents[1] / "fixtures" / "safti" / "flat.html"
 FLATS = "/annonces/achat/appartement/angers-49000/"
-PRICES = {"9900001": 215_000, "9900002": 900_000}
+SETTINGS = Settings(search=SearchSettings(seconds_between_requests=10))
+
+
+@dataclass(frozen=True)
+class Flat:
+    price: int = 215_000
+    says: str = "Copropriété de 24 lots."
+
+
+def flats_in_angers(*criteria: Criterion, **options: Any) -> Search:
+    return a_search(
+        Criterion("kind", Level.REQUIRED, OneOf(frozenset({"apartment"}))),
+        Criterion("cities", Level.REQUIRED, Communes((Commune("49007", "Angers", "49000"),))),
+        Criterion("price", Level.REQUIRED, Between(maximum=250_000)),
+        *criteria,
+        **options,
+    )
 
 
 class QuickClock:
@@ -232,10 +316,11 @@ class QuickClock:
 
 
 class Internet(httpx2.AsyncBaseTransport):
-    """Safti sells two flats, and nothing is found on the other sites."""
+    """Safti sells these flats, and nothing is found on the other sites."""
 
-    def __init__(self, clock: QuickClock) -> None:
+    def __init__(self, clock: QuickClock, flats: Mapping[str, Flat]) -> None:
         self._clock = clock
+        self._flats = flats
         self.asked: list[str] = []
         self.moments: dict[str, list[datetime]] = defaultdict(list)
 
@@ -248,64 +333,191 @@ class Internet(httpx2.AsyncBaseTransport):
         if path.startswith("/sitemaps/"):
             kind = path.split(".")[2]
             elsewhere = f"/annonces/achat/{kind}/brest-29200/1"
-            paths = [FLATS + name for name in PRICES] if kind == "appartement" else [elsewhere]
+            paths = [FLATS + name for name in self._flats] if kind == "appartement" else [elsewhere]
             lines = "".join(f"<url><loc>https://{host}{one}</loc></url>" for one in paths)
             return httpx2.Response(200, text=f"<urlset>{lines}</urlset>")
         name = path.removeprefix(FLATS)
-        text = FLAT.read_text(encoding="utf-8").replace("9900001", name)
-        return httpx2.Response(200, html=text.replace("215000", str(PRICES[name])))
+        flat, page = self._flats[name], FLAT.read_text(encoding="utf-8")
+        for old, new in (
+            ("9900001", name),
+            ("215000", str(flat.price)),
+            ("Copropriété de 24 lots.", flat.says),
+        ):
+            page = page.replace(old, new)
+        return httpx2.Response(200, html=page)
 
 
-def test_from_a_search_to_its_verdicts(tmp_path, monkeypatch):
-    clock, home = QuickClock(), Home(tmp_path)
-    internet = Internet(clock)
+class Running:
+    """``scout run`` on a folder of its own, a hundred times faster."""
 
-    async def lookup(name: str) -> list[str]:
-        return ["93.184.216.34"]
+    def __init__(self, folder: Path, search: Search, flats: Mapping[str, Flat]) -> None:
+        self.clock = QuickClock()
+        self.internet = Internet(self.clock, flats)
+        self._home = Home(folder)
+        self._home.data.mkdir()
+        self.store = Store.open(self._home.database)
+        self.search = self.store.searches.save(search, self.clock.now())
 
-    monkeypatch.setattr(service, "Web", partial(Web, transport=internet, lookup=lookup))
-    home.data.mkdir()
-    store = Store.open(home.database)
-    search = a_search(
-        Criterion("kind", Level.REQUIRED, OneOf(frozenset({"apartment"}))),
-        Criterion("cities", Level.REQUIRED, Communes((Commune("49007", "Angers", "49000"),))),
-        Criterion("price", Level.REQUIRED, Between(maximum=250_000)),
-    )
-    search = store.searches.save(search, clock.now())
-    settings = Settings(search=SearchSettings(seconds_between_requests=10))
+    def live(self, script: Callable[[], Awaitable[None]]) -> None:
+        """From the start of the loop to its end, once ``script`` is over."""
 
-    def ended() -> int:
-        return sum(run.finished_at is not None for run in store.runs.latest())
+        async def scenario() -> None:
+            loop, web = service.assemble(
+                self._home, SETTINGS, self.clock, say=print, still_ours=lambda: True
+            )
+            running = asyncio.create_task(loop.run())
+            await script()
+            loop.request_stop()
+            await running
+            await web.close()
 
-    async def passes(count: int) -> None:
+        asyncio.run(scenario())
+
+    async def until(self, ready: Callable[[], object]) -> None:
         async with asyncio.timeout(30):
-            while ended() < count:  # noqa: ASYNC110, as the dashboard does
+            while not ready():  # noqa: ASYNC110, as the dashboard does
                 await asyncio.sleep(0.01)
 
-    async def two_passes() -> list[str]:
-        loop, web = service.assemble(home, settings, clock, say=print, still_ours=lambda: True)
-        running = asyncio.create_task(loop.run())
-        await passes(1)
-        first = list(internet.asked)
-        store.controls.ask(ControlKind.RUN_NOW, clock.now())
-        await passes(2)
-        loop.request_stop()
-        await running
-        await web.close()
-        return first
+    def ended(self, task: TaskName) -> int:
+        runs = self.store.runs.latest(100, task)
+        return sum(run.finished_at is not None for run in runs)
 
-    first = asyncio.run(two_passes())
+    def outcomes(self) -> dict[str, Outcome]:
+        return {
+            name: self.store.matches.of(found.property_id)[self.search.id].outcome
+            for name, found in self.found().items()
+        }
+
+    def found(self) -> dict[str, Any]:
+        known = self.store.listings.known("safti")
+        return {name: self.store.listings.get(one.id) for name, one in known.items()}
+
+
+@pytest.fixture
+def scout_run(tmp_path, monkeypatch) -> Callable[..., Running]:
+    def start(search: Search, flats: Mapping[str, Flat]) -> Running:
+        running = Running(tmp_path, search, flats)
+
+        async def lookup(name: str) -> list[str]:
+            return ["93.184.216.34"]
+
+        web = partial(Web, transport=running.internet, lookup=lookup)
+        monkeypatch.setattr(service, "Web", web)
+        return running
+
+    return start
+
+
+def test_from_a_search_to_its_verdicts(scout_run):
+    flats = {"9900001": Flat(), "9900002": Flat(price=900_000)}
+    scout = scout_run(flats_in_angers(), flats)
+    asked, first = scout.internet.asked, []
+
+    async def two_passes() -> None:
+        await scout.until(lambda: scout.ended(TaskName.SITES) == 1)
+        first.extend(asked)
+        scout.store.controls.ask(ControlKind.RUN_NOW, scout.clock.now())
+        await scout.until(lambda: scout.ended(TaskName.SITES) == 2)
+
+    scout.live(two_passes)
     pages = [path.removeprefix(FLATS) for path in first if path.startswith(FLATS)]
-    assert sorted(pages) == sorted(PRICES)
-    second = internet.asked[len(first) :]
+    assert sorted(pages) == sorted(flats)
+    second = asked[len(first) :]
     assert second
     assert not [path for path in second if path.startswith(FLATS)], "already read"
+    assert scout.outcomes() == {"9900001": Outcome.KEPT, "9900002": Outcome.DISCARDED}
 
-    known = store.listings.known("safti")
-    homes = {name: store.listings.get(known[name].id).property_id for name in PRICES}
-    outcomes = {name: store.matches.of(id)[search.id].outcome for name, id in homes.items()}
-    assert outcomes == {"9900001": Outcome.KEPT, "9900002": Outcome.DISCARDED}
+    moments = scout.internet.moments
+    assert set(moments) == {source.info.home.split("/")[2] for source in SOURCES}
+    for one_site in moments.values():
+        assert all(after - before >= timedelta(seconds=10) for before, after in pairwise(one_site))
 
-    assert set(internet.moments) == {source.info.home.split("/")[2] for source in SOURCES}
-    for moments in internet.moments.values():
-        assert all(after - before >= timedelta(seconds=10) for before, after in pairwise(moments))
+
+class Reader:
+    """A Claude that finds the life annuities, and a park everywhere. Answers when told to."""
+
+    def __init__(self) -> None:
+        self.questions: list[tuple[str, list[str]]] = []  # a kind, then the lots it is about
+        self.may_answer = asyncio.Event()
+
+    async def account(self) -> Account:
+        return Account(signed_in=True, plan="max")
+
+    async def usage(self) -> dict[str, Any]:
+        return usage_report(10)
+
+    async def ask(
+        self, prompt: str, *, schema: Mapping[str, Any], model: str, **others: Any
+    ) -> Reply:
+        shown = re.findall(r"^=== Annonce \d+ \(\w+\) ===$(.+?)^=== Fin", prompt, re.M | re.S)
+        lots = [re.search(r"Lot (\d+)", text)[1] for text in shown]
+        reads = schema == reading_format()
+        self.questions.append((READ if reads else "weigh", lots))
+        await self.may_answer.wait()
+        answer = [
+            {"number": number, **(self._facts(text) if reads else self._opinion())}
+            for number, text in enumerate(shown, 1)
+        ]
+        return Reply({"listings": answer}, model, 1_000, 100, 1)
+
+    def _facts(self, text: str) -> dict[str, Any]:
+        annuity = {"value": ["life_annuity"], "quote": "Vendu en viager occupé"}
+        return {"facts": {"sale_forms": annuity} if "viager" in text else {}}
+
+    def _opinion(self) -> dict[str, Any]:
+        park = {"wish": 1, "finding": "met", "quote": "s'ouvre sur un parc"}
+        return {"wishes": [park], "summary": "Au dernier étage, face à un parc."}
+
+
+def test_a_life_annuity_is_discarded_and_a_pause_midway_loses_nothing(scout_run, monkeypatch):
+    """Twelve flats, so several questions, and the user asks for a pause in the middle of one."""
+    names = [str(9900001 + place) for place in range(12)]
+    annuity, *others = names
+    flats = {name: Flat(says=f"Lot {name}.") for name in others}
+    flats[annuity] = Flat(says=f"Vendu en viager occupé. Lot {annuity}.")
+    refused = Criterion("sale_forms", Level.REQUIRED, NoneOf(frozenset({"life_annuity"})))
+    scout = scout_run(flats_in_angers(refused, wishes=("vue sur un parc",)), flats)
+    store, claude = scout.store, Reader()
+    questions = claude.questions
+    monkeypatch.setattr(service, "Claude", lambda folder: claude)
+    midway: list[str] = []
+
+    def unread() -> set[str]:
+        return {listing.external_id for listing in store.listings.unread(100)}
+
+    async def script() -> None:
+        # Held until every page is open: the question after this one is about many flats.
+        await scout.until(lambda: scout.ended(TaskName.SITES) == 1 and questions)
+        claude.may_answer.set()
+        await scout.until(lambda: questions[-1][0] != READ)
+        claude.may_answer.clear()
+        await scout.until(lambda: questions[-1][0] == READ)
+        midway.extend(questions[-1][1])
+        store.controls.ask(ControlKind.PAUSE, scout.clock.now())
+        await scout.until(lambda: store.loop.read().pause_reason is PauseReason.USER)
+        asked = len(questions)
+        claude.may_answer.set()
+        await scout.until(lambda: scout.ended(TaskName.READING) == 1)
+        await scout.clock.sleep(180)
+        assert len(questions) == asked, "nothing is asked during a pause"
+        assert unread(), "the pause came before the end"
+        assert unread().isdisjoint(midway), "the answer in progress was kept"
+        store.controls.ask(ControlKind.RESUME, scout.clock.now())
+        await scout.until(lambda: not (unread() or store.matches.unweighed(scout.search.id, 1)))
+
+    scout.live(script)
+    assert len(midway) > 1
+    lots = {kind: Counter() for kind, _ in questions}
+    for kind, about in questions:
+        lots[kind].update(about)
+    assert lots[READ] == Counter(names), "each one read, and once"
+    assert lots["weigh"] == Counter(others), "nothing is asked about a discarded one"
+
+    kept = dict.fromkeys(others, Outcome.KEPT)
+    assert scout.outcomes() == kept | {annuity: Outcome.DISCARDED}
+    found, verdicts = scout.found(), store.matches
+    discarded = verdicts.of(found[annuity].property_id)[scout.search.id]
+    (because,) = [one for one in discarded.judgments if one.key == "sale_forms"]
+    assert (because.quote, discarded.score) == ("Vendu en viager occupé", None)
+    good = verdicts.of(found[others[0]].property_id)[scout.search.id]
+    assert (good.score, good.summary) == (100, "Au dernier étage, face à un parc.")

@@ -40,6 +40,13 @@ class PauseReason(StrEnum):
     USER = "user"
 
 
+class TaskName(StrEnum):
+    """What the loop does, as the journal and the loop itself write it."""
+
+    SITES = "sites"  # looks for listings
+    READING = "reading"  # has Claude read them, and weigh them
+
+
 HEARTBEAT_LOST_AFTER = timedelta(seconds=90)
 
 
@@ -52,7 +59,7 @@ class LoopSnapshot:
     heartbeat_at: datetime
     pause_reason: PauseReason | None = None
     resume_at: datetime | None = None  # None during a user pause
-    working_on: tuple[str, ...] = ()  # names of the tasks being run
+    working_on: tuple[str, ...] = ()  # ``TaskName`` of those being run
     next_pass_at: datetime | None = None
     gauge: Gauge | None = None
     brain_problem: str | None = None  # French: why Claude isn't used at the moment
@@ -104,13 +111,15 @@ class RunReport:
     found: int = 0
     new: int = 0
     opened: int = 0
+    read: int = 0  # descriptions read by Claude
+    weighed: int = 0  # homes that got its sentence
     errors: tuple[str, ...] = ()  # French sentences
 
 
 @dataclass(frozen=True, slots=True)
 class Run:
     id: int
-    task: str
+    task: str  # ``TaskName``, or one of another version of Scout
     started_at: datetime
     finished_at: datetime | None = None
     outcome: RunOutcome | None = None

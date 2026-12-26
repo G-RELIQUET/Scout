@@ -129,9 +129,9 @@ def test_an_accent_written_apart_joins_its_letter():
     "piece", ["<", "<a", "<!--", "<p> ", "</script ", "&", "&amp;", " ", "\n ", "e\u0301\u0327"]
 )
 def test_a_text_written_to_slow_the_reading_down_does_not(piece):
-    start = time.perf_counter()
+    start = time.process_time()
     plain(piece * 100_000)
-    assert time.perf_counter() - start < 3
+    assert time.process_time() - start < 3
 
 
 # --- Dates ----------------------------------------------------------------------

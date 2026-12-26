@@ -259,6 +259,6 @@ def test_twice_is_the_same_as_once(text):
 )
 def test_a_text_written_to_slow_the_reading_down_does_not(piece):
     text = piece * (500_000 // len(piece))
-    start = time.perf_counter()
+    start = time.process_time()
     scrub(text)
-    assert time.perf_counter() - start < 3
+    assert time.process_time() - start < 3

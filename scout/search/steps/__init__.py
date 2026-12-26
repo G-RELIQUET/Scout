@@ -3,6 +3,7 @@
 Steps 1, 2, 3, 4 and 9 of docs/architecture.md. They only save what is certain, as
 soon as it is, so that a pass may be cut at any ``await``: the next one starts
 again from the database, without losing a listing nor opening a page twice.
+Steps 5 and 8, which need Claude, are a pass of their own: see ``reading``.
 """
 
 import asyncio
@@ -27,8 +28,9 @@ from scout.search.steps.discover import survey
 from scout.search.steps.judging import judge_again
 from scout.search.steps.kit import DAY, Doors, Judge, Kit, Visit, aside
 from scout.search.steps.pages import open_pages
+from scout.search.steps.reading import Reader, ReadingPass
 
-__all__ = ["Doors", "Judge", "Kit", "collect", "judge_again"]
+__all__ = ["Doors", "Judge", "Kit", "Reader", "ReadingPass", "collect", "judge_again"]
 
 log = logging.getLogger(__name__)
 

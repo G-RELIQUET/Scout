@@ -27,14 +27,24 @@ def test_whatever_a_description_may_settle_has_its_words():
         ("newness", "Construction neuve."),
         ("condition", "Toiture refaite en 2019."),
         (SaleForm.LIFE_ANNUITY, "Vente en viager occupé."),
+        (SaleForm.LIFE_ANNUITY, "Bouquet : 45 000 €, puis une rente."),
+        (SaleForm.LIFE_ANNUITY, "Rente de 450 €."),
+        (SaleForm.LIFE_ANNUITY, "Avec droit d’usage et d’habitation."),
+        (SaleForm.LIFE_ANNUITY, "Vente à terme."),
         (SaleForm.BARE_OWNERSHIP, "Vendu en nue-propriété."),
+        (SaleForm.BARE_OWNERSHIP, "Usufruit réservé."),
         (SaleForm.AUCTION, "Vente notariale interactive."),
+        (SaleForm.AUCTION, "Vente en 36h immo."),
+        (SaleForm.AUCTION, "Vente par appel d’offres."),
+        (SaleForm.AUCTION, "Première offre possible : 90 000 €."),
         (SaleForm.TENANTED, "Bail en cours."),
         (SaleForm.TENANTED, "Vendu occupé."),
         (SaleForm.TENANTED, "La maison est actuellement occupée."),
         (SaleForm.TENANTED, "Loyer de 650 € par mois."),
         (SaleForm.MANAGED_RESIDENCE, "Studio en résidence étudiante."),
         (SaleForm.MANAGED_RESIDENCE, "Résidence avec services."),
+        (SaleForm.MANAGED_RESIDENCE, "Dans une résidence hôtelière."),
+        (SaleForm.MANAGED_RESIDENCE, "Chambre en EHPAD."),
         ("condo_fees", "Charges de copropriété : 1 200 € par an."),
         ("land_area", "Sur une parcelle de 6 ares."),
         ("bathrooms", "Une salle d’eau à l’étage."),
@@ -75,6 +85,38 @@ def test_a_sentence_is_found_by_its_words(key, sentence):
 )
 def test_a_word_that_only_looks_alike_is_left_alone(key, text):
     assert mention(text, key) is None
+
+
+@pytest.mark.parametrize(
+    ("form", "text"),
+    [
+        (SaleForm.LIFE_ANNUITY, "Un bouquet de services au pied de l’immeuble."),
+        (SaleForm.LIFE_ANNUITY, "Droit d’usage d’une cour commune."),
+        (SaleForm.TENANTED, "Maison actuellement occupée par ses propriétaires."),
+        (SaleForm.TENANTED, "Le locataire est parti, plus aucun loyer."),
+        (SaleForm.MANAGED_RESIDENCE, "Vendu pour départ en maison de retraite."),
+        (SaleForm.MANAGED_RESIDENCE, "Idéale résidence de vacances."),
+        (SaleForm.MANAGED_RESIDENCE, "Résidence avec service de gardiennage."),
+        ("detached", "Maison mitoyenne."),  # not a kind of sale
+    ],
+)
+def test_outright_only_the_words_that_settle_a_sale_count(form, text):
+    """They are looked for even once Claude has read the text, and has seen no such sale."""
+    assert mention(text, form, outright=True) is None
+
+
+@pytest.mark.parametrize(
+    ("form", "text"),
+    [
+        (SaleForm.LIFE_ANNUITY, "Vente en viager."),
+        (SaleForm.BARE_OWNERSHIP, "Vente en nue-propriété."),
+        (SaleForm.AUCTION, "Vente aux enchères."),
+        (SaleForm.TENANTED, "Vendu loué."),
+        (SaleForm.MANAGED_RESIDENCE, "Résidence étudiante."),
+    ],
+)
+def test_a_sale_named_outright_is_always_heard(form, text):
+    assert mention(text, form, outright=True) == mention(text, form) == text
 
 
 def test_what_the_law_adds_does_not_hide_the_exposure():

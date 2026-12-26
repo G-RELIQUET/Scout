@@ -1,0 +1,39 @@
+{
+ "id": "propriete-familiale-sur-22-ares",
+ "title": "Propriété familiale sur 22 ares",
+ "description": "Vous cherchez de l'espace, du calme et une maison où poser vos valises pour longtemps ? Ne cherchez plus : l'agence des Trois Vallées vous ouvre les portes de cette propriété édifiée en 1994 par un artisan du pays, en retrait d'une petite route de campagne, à Bois-Renard, commune recherchée à 15 minutes de Montreval.\n\nSans aucune mitoyenneté, la maison développe 187 m² habitables. Dès l'entrée, le ton est donné : un vaste hall de 14 m² baigné de lumière, un séjour cathédrale de 56 m² ouvert sur la terrasse par trois grandes baies, une cheminée avec récupérateur de chaleur pour les soirées d'hiver. La cuisine, entièrement équipée en 2019 (plan en granit, îlot central, four vapeur), communique avec une arrière-cuisine et le garage double. Toujours à ce niveau, une suite parentale avec dressing et salle de douche, un bureau que les propriétaires actuels utilisent comme salle de musique, et des toilettes.\n\nL'étage, desservi par un escalier en chêne, propose une mezzanine-bibliothèque, quatre belles chambres de 11 à 17 m², une salle de bains avec baignoire et douche, un second cabinet de toilette et un grenier de rangement facilement accessible.\n\nDehors, le plaisir continue. Le parc de 22 ares, dessiné par un paysagiste, alterne pelouse, massifs et verger (pommiers, poiriers, deux noyers). Un chalet de 20 m² abrite le matériel de jardin. Le terrain, plat et entièrement clos, se prête à la construction d'une piscine. Un portail électrique donne sur une cour où quatre voitures stationnent sans peine. Orientation sud-est pour la terrasse et les pièces de vie.\n\nCôté confort : pompe à chaleur air-eau installée en 2021 avec plancher chauffant au rez-de-chaussée, ballon d'eau chaude solaire, aspiration centralisée, alarme, volets roulants électriques, adoucisseur. Assainissement individuel aux normes. La maison a été régulièrement entretenue et ne demande aucun travaux.\n\nLa vie à Bois-Renard : école maternelle et primaire avec cantine bio, boulangerie, médecin, club de tennis, centre équestre, ramassage scolaire devant la maison. Supermarché à 6 minutes, gare de Montreval à 14 minutes (Paris en 1 h 10). Les promeneurs rejoindront à pied l'étang communal et la forêt domaniale.\n\nPrix : 535 000 € honoraires inclus, soit 515 000 € hors honoraires. Taxe foncière : 1 940 €. DPE : B (98). GES : A (3). Montant estimé des dépenses annuelles d'énergie : entre 1 290 € et 1 790 €, prix moyens indexés sur les années 2021, 2022 et 2023. Les informations sur les risques auxquels ce bien est exposé sont disponibles sur le site Géorisques.\n\nVous vendez ? Nous recherchons pour nos clients des maisons de 4 chambres avec jardin et garage, et des appartements avec ascenseur et balcon à Montreval. Estimation gratuite et confidentielle.\n\nDocument non contractuel. Barème d'honoraires affiché en agence : 5 % TTC jusqu'à 200 000 €, 4 % au-delà, forfait de 3 500 € pour un garage, un box ou une cave vendus seuls. Carte professionnelle délivrée par la chambre de commerce, garantie financière de 120 000 €, médiateur de la consommation désigné. Vos données servent uniquement à traiter votre demande et sont effacées après trois ans.",
+ "fields": {
+  "price": 535000,
+  "city": "Bois-Renard",
+  "energy_class": "B",
+  "ghg_class": "A"
+ },
+ "says": {
+  "year_built": 1994,
+  "detached": true,
+  "living_area": 187.0,
+  "outdoor_spaces": [
+   "terrace"
+  ],
+  "single_level": true,
+  "bedrooms": 5,
+  "storage_rooms": [
+   "attic"
+  ],
+  "land_area": 2200.0,
+  "garden": true,
+  "orientations": [
+   "east",
+   "south"
+  ],
+  "condition": "good"
+ },
+ "open": [
+  "bathrooms",
+  "garden_area",
+  "heating",
+  "newness",
+  "parking_spaces"
+ ],
+ "checked": false
+}

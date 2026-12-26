@@ -35,6 +35,7 @@ from scout.core.state import (
     Run,
     RunOutcome,
     SourceState,
+    TaskName,
     Window,
 )
 from scout.search.service import serve
@@ -418,8 +419,10 @@ def _describe_loop(findings: _Findings) -> str:
     if news.status is LoopStatus.PAUSED:
         resume = f". Reprise {when(news.resume_at, now)}" if news.resume_at else ""
         return f"en pause{_PAUSES[news.pause_reason]}{resume}"
-    if news.working_on:
+    if TaskName.SITES in news.working_on:
         return "en marche, recherche en cours"
+    if news.working_on:
+        return "en marche, lecture des annonces en cours"
     if news.next_pass_at:
         return f"en marche, prochain passage {when(news.next_pass_at, now)}"
     return "en marche"

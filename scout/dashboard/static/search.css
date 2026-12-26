@@ -78,6 +78,53 @@
   margin-bottom: var(--s5);
 }
 
+/* The sentence, which may do for all that follows. */
+.sentence {
+  & .field {
+    max-width: 40rem;
+  }
+  & textarea:read-only {
+    background: var(--sunken); /* Claude is reading it */
+  }
+  & .row > .hint {
+    flex-basis: 100%;
+  }
+  & .notice {
+    max-width: 40rem;
+    margin-block: var(--s5) 0;
+  }
+  & .notice h3 {
+    margin-bottom: var(--s1);
+  }
+}
+/* What to look at again, after a sentence or a file: under the line that announces it. */
+.notice p + .reasons {
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+
+/* The wishes are words, not names: a long one takes several lines. */
+#wishes {
+  & .field {
+    max-width: 30rem;
+  }
+  & .row > input {
+    flex: 1 1 15rem; /* in a narrower place, the button goes under it */
+    min-width: 0;
+  }
+  & .chips li {
+    border-radius: 1.25rem;
+  }
+  & .chips span {
+    padding-block: 0.5rem;
+    line-height: 1.35;
+    overflow-wrap: anywhere; /* a word as long as the line too */
+  }
+  & .chips button {
+    flex: none;
+  }
+}
+
 /* A criterion: its name, its level, then its fields. */
 .criterion {
   display: grid;

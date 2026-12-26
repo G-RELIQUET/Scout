@@ -1,14 +1,17 @@
 /** « Ma recherche »: what Scout looks for, criterion by criterion.
  *
  * Everything that can be asked comes from `GET /criteria`. This page only knows which four
- * come first, and what to add for those whose name is not enough.
+ * come first, and what to add for those whose name is not enough. A new search may also start
+ * from a sentence: Claude fills the form, and the user has the last word.
  */
 
 import {
-  answerTo, api, asked, attempt, button, confirmed, count, fill, h, icon, link, notice, path,
-  Refusal, reload, say, start,
+  answerTo, api, asked, attempt, button, confirmed, count, fill, h, icon, link, notice, number,
+  path, problem as failure, Refusal, reload, say, start,
 } from "/static/base.js";
-import { bare, capital, control, levels, same, searchName, tell } from "/static/search-fields.js";
+import {
+  bare, capital, control, errorLine, levels, same, searchName, tell, wishes,
+} from "/static/search-fields.js";
 
 /** What Scout can't do without. The rest is folded. */
 const QUESTIONS = [
@@ -24,7 +27,12 @@ const QUESTIONS = [
   },
 ];
 const FIRST = QUESTIONS.flatMap(({ keys }) => keys);
-const ALWAYS = ["kind", "price"]; // the only level that Scout accepts for them is the strongest
+/** The only level that Scout accepts for them is « Obligatoire ». What to do for whoever hoped
+ *  for less. */
+const ALWAYS = {
+  kind: "toujours obligatoire. Cochez aussi les autres types de bien qui vous iraient.",
+  price: "toujours obligatoire. Augmentez le maximum si vous pouvez aller au-delà.",
+};
 
 /** Without them, the server refuses a search: how to name each one, and whether it is there, from
  *  what is asked for as « Obligatoire ». */
@@ -44,7 +52,7 @@ function criterion(spec) {
   const strict = h("input", { type: "checkbox" });
   const silence =
     h("label", { class: "check small" }, strict, "Écarter si l'annonce n'en dit rien");
-  const fixed = ALWAYS.includes(spec.key) && h("p", { class: "tag new" }, "Obligatoire");
+  const fixed = spec.key in ALWAYS && h("p", { class: "tag new" }, "Obligatoire");
   const side = h("div", { class: "side stack" }, fixed || level.element, silence);
   const later = !spec.ready && "Scout ne sait pas encore vérifier ce critère.";
   const hints = [fields.hint, later].filter(Boolean).map((hint) => h("p", { class: "hint" }, hint));
@@ -114,8 +122,7 @@ function criterion(spec) {
     element.toggleAttribute("data-kept", kept);
     element.disabled = !spec.ready && !isSet() && !kept;
     side.hidden = FIRST.includes(spec.key) && !isSet() && !kept;
-    // Until Claude reads the descriptions, it would change nothing for those they may settle.
-    silence.hidden = !spec.strict || level.read() !== "required";
+    silence.hidden = level.read() !== "required";
   }
   const value = () => filled && isSet() && !fields.problem() && fields.words();
   const words = () => [spec.label, value()].filter(Boolean).join(" : ");
@@ -139,7 +146,9 @@ function group(title, criteria) {
     fill(told, (set.length ? set : criteria).map((one) => one.words()).join(" · "));
   };
   const summary = h("summary", {}, h("h3", {}, title), total, told);
-  return { element: h("details", {}, summary, criteria.map((one) => one.element)), refresh };
+  const element = h("details", {}, summary, criteria.map((one) => one.element));
+  const unfold = () => { element.open = criteria.some((one) => one.isSet()); };
+  return { element, refresh, unfold };
 }
 
 /** The question on the left, the answers on the right. */
@@ -171,6 +180,7 @@ function searchForm(specs, search) {
     "Proposé d'après vos réglages. Changez-le si besoin.");
   const about = { id: "active", "aria-describedby": "active-hint" };
   const active = h("input", { ...about, type: "checkbox", role: "switch", class: "switch" });
+  const hopes = wishes();
   const end = h("div", { class: "row" });
   const element = h("form", { novalidate: true, autocomplete: "off" },
     questions,
@@ -179,6 +189,11 @@ function searchForm(specs, search) {
       "pas, un critère souhaité compte en plus, un critère indifférent ne change rien. Si une " +
       "annonce n'en dit rien, Scout vous la montre, « à vérifier ».",
       [...folded.keys()].map((title) => fold(title, title)),
+    ),
+    part("Vos souhaits",
+      "Ce qu'aucun critère ne dit. Claude les cherche dans chaque annonce : ils comptent en plus " +
+      "et n'écartent jamais un bien.",
+      hopes.element,
     ),
     part("Cette recherche", null,
       h("div", { class: "field" }, h("label", { for: "name" }, "Nom"), name, proposed),
@@ -197,11 +212,10 @@ function searchForm(specs, search) {
     end,
     named: Boolean(search),
     apart: given.get(false) ?? [], // what the form does not show goes back as it came
-    wishes: search?.wishes ?? [], // the same, until milestone 4
     read: () => ({
       name: name.value.trim(),
       active: active.checked,
-      wishes: form.wishes,
+      wishes: hopes.read(),
       criteria: [...form.apart, ...criteria.map((one) => one.read()).filter(Boolean)],
     }),
     refresh(typed = null) {
@@ -212,10 +226,12 @@ function searchForm(specs, search) {
       if (form.named || typed === name) return; // it may be empty for a while
       name.value = searchName(names("kind"), names("cities"), names("radius")[0]);
     },
-    settle: () => Promise.all(criteria.map((one) => one.fields.settle())),
-    problems: () => criteria.map((one) => one.problem()).filter(Boolean),
+    unfold: () => groups.forEach((one) => one.unfold()), // those where something is set
+    settle: () => Promise.all([hopes.settle(), ...criteria.map((one) => one.fields.settle())]),
+    problems: () => [...criteria, hopes].map((one) => one.problem()).filter(Boolean),
     blame: (key, text) => byKey.get(key)?.blame(text),
     begun: (key) => byKey.get(key).begun(),
+    hoping: () => hopes.begun(),
     lacks() {
       const required = criteria.map((one) => one.read()).filter((one) => one?.level === "required");
       const asked = Object.fromEntries(required.map(({ key, setting }) => [key, setting]));
@@ -235,9 +251,142 @@ function searchForm(specs, search) {
   });
   name.value = String(search?.name ?? "");
   active.checked = search?.active ?? true;
+  hopes.write(search?.wishes ?? []);
   for (const one of given.get(true) ?? []) byKey.get(one.key).write(one);
   form.refresh();
   return form;
+}
+
+/** The form of a search that was not made here. The page has no level to show for the kind and
+ *  the price: one that is only wished could not be mended. What it `raised` is to be said. */
+function formOf(specs, search) {
+  const raised = [];
+  for (const one of search.criteria.filter(({ key }) => key in ALWAYS)) {
+    const { label } = specs.find(({ key }) => key === one.key);
+    if (one.level === "wished") raised.push(`« ${label} » : ${ALWAYS[one.key]}`);
+    one.level = "required";
+  }
+  return Object.assign(searchForm(specs, search), { raised });
+}
+
+const lines = (texts) =>
+  texts.length > 0 && h("ul", { class: "reasons" }, texts.map((one) => h("li", {}, one)));
+
+// --- A sentence --------------------------------------------------------------------------------
+
+const LONGEST = 1000; // characters, as `SentenceReceived`
+
+/** For a new search, the shortest way: the user says it, and Claude fills the form. It comes
+ *  first, and nothing is lost by going past it.
+ *
+ * - `said` is what the form on the screen comes from, if any: the `text`, and what was left aside,
+ *   `unclear`;
+ * - `mayGo()`, a promise: whether that form may be replaced;
+ * - `use(search, said)` replaces it.
+ */
+function sentence(said, mayGo, use) {
+  const field = h("textarea", {
+    id: "sentence", value: said?.text, "aria-describedby": "sentence-hint",
+  });
+  const { element: wrong, blame } = errorLine(field);
+  const note = h("p", { class: "hint", id: "sentence-note" },
+    "Cette phrase est envoyée à Claude, sur votre abonnement. Rien n'est enregistré avant votre " +
+    "accord.");
+  const kind = said ? null : "main"; // once the form is filled, the next thing to do is to save
+  const sender = button(kind, "Remplir le formulaire", () => attempt(sender, send),
+    { "aria-describedby": note.id });
+  const waiting = h("p", { class: "text", role: "status" });
+  const outcome = h("div", {}, said && result(true, said.unclear));
+  let sent = said?.text ?? ""; // what Claude was asked, whether it answers or not
+  let known = sent; // what it has read
+
+  async function send() {
+    const text = field.value.trim();
+    const long = `Votre texte fait ${number(text.length)} caractères. Claude en lit ` +
+      `${number(LONGEST)} au plus : raccourcissez-le.`;
+    blame(text ? text.length > LONGEST && long : "Écrivez d'abord ce que vous cherchez.");
+    if (!text || text.length > LONGEST) return field.focus();
+    if (!(await mayGo())) return;
+    sent = text;
+    fill(outcome);
+    fill(waiting, "Claude lit votre phrase. Comptez quelques secondes, une minute au plus. " +
+      "Vous pouvez remplir le formulaire vous-même sans attendre.");
+    field.readOnly = true;
+    try {
+      const { search, unclear } =
+        await api("/searches/understand", { method: "POST", body: { text } });
+      if (!field.isConnected) return; // meanwhile, the user has saved, or opened a file
+      const found = search.criteria.length > 0 || search.wishes.length > 0;
+      const agreed = !found || (await mayGo());
+      if (!field.isConnected) return;
+      if (!agreed) {
+        return say("Le formulaire n'a pas changé : la réponse de Claude n'est pas utilisée.");
+      }
+      known = text;
+      if (found) return use(search, { text, unclear });
+      fill(outcome, result(false, unclear));
+      // Who has gone on to the form stays there.
+      if (!document.activeElement.closest("form")) return land(outcome);
+      say("Claude n'a rien trouvé à remplir dans votre phrase.");
+    } catch (error) {
+      if (!field.isConnected) return;
+      // Who has gone on to the form is told at the bottom of the window, by `attempt`.
+      if (document.activeElement.closest("form")) throw error;
+      fill(outcome, failure(error, () => { sender.focus(); attempt(sender, send); }));
+      outcome.scrollIntoView({ block: "nearest" });
+    } finally {
+      fill(waiting);
+      field.readOnly = false;
+    }
+  }
+  /** Whether something is written here that Claude has not read: it would be lost in silence. */
+  const unread = () => field.isConnected && !["", known].includes(field.value.trim());
+  /** Whoever forgets to send it is told. When it was sent in vain, the form is filled by hand. */
+  function problem() {
+    if (!unread() || field.value.trim() === sent) return null;
+    const text = "Claude n'a pas lu cette phrase. Cliquez sur « Remplir le formulaire », ou " +
+      "effacez-la.";
+    blame(text);
+    return { key: field.id, text };
+  }
+
+  const element = part("Avec vos mots",
+    "Claude remplit le formulaire à votre place, et vous le corrigez. Vous préférez le remplir " +
+    "vous-même ? Il est juste en dessous.",
+    h("div", { class: "field" },
+      h("label", { for: field.id }, "Que cherchez-vous ?"),
+      field,
+      wrong,
+      h("p", { class: "hint", id: "sentence-hint" },
+        "Par exemple : « Maison avec 3 chambres à moins de 20 km d'Angers, 300 000 € maximum. Si " +
+        "possible un jardin d'au moins 300 m², au calme. »"),
+    ),
+    h("div", { class: "row" }, sender, waiting, note),
+    outcome,
+  );
+  element.classList.add("sentence");
+  return { element, unread, problem };
+}
+
+/** What came of a sentence. Then `land` there. */
+function result(filled, unclear) {
+  const left = unclear.length ? `, ${count(unclear.length, "point")} à revoir` : "";
+  const next = filled
+    ? "Vérifiez-le ci-dessous, puis enregistrez-le."
+    : "Dites par exemple quel bien vous cherchez, où et à quel prix.";
+  return notice("info", [
+    h("h3", { id: "said", tabindex: -1 },
+      filled ? `Le formulaire est rempli${left}` : "Claude n'a rien trouvé à remplir"),
+    h("p", {}, next),
+    lines(unclear),
+  ]);
+}
+
+/** The focus goes to the title of what came of it, and all of it is on the screen. */
+function land(place) {
+  const title = place.querySelector("#said");
+  title.focus({ preventScroll: true });
+  title.closest(".notice").scrollIntoView({ block: "nearest" });
 }
 
 // --- Files -------------------------------------------------------------------------------------
@@ -247,10 +396,9 @@ async function readFile(file, specs) {
   try {
     const text = file.size < 500_000 ? await file.text() : "";
     const { id, summary, ...search } = JSON.parse(text); // two that the API adds, and never reads
-    for (const one of search.criteria) if (ALWAYS.includes(one.key)) one.level = "required";
-    const form = searchForm(specs, search);
+    const form = formOf(specs, search);
     const known = form.apart.every((one) => one.key === "transaction");
-    const readable = form.wishes.every((one) => typeof one === "string");
+    const readable = form.read().wishes.every((one) => typeof one === "string");
     const shown = same(form.read(), { active: true, ...search });
     if (search.criteria.length && known && readable && shown) return form;
   } catch {} // not even a search
@@ -277,7 +425,7 @@ addEventListener("hashchange", () => reveal(location.hash.slice(1)));
  *  goes to what is wrong there, or still empty. */
 function reveal(id, { mend = false } = {}) {
   const target = document.getElementById(id);
-  if (!target?.closest("form")) return;
+  if (!target?.closest(".part")) return;
   const folded = target.closest("details");
   if (folded) folded.open = true;
   target.scrollIntoView({ block: "center" });
@@ -305,9 +453,12 @@ async function render(main) {
 }
 
 /** `page` is what is on the screen: every criterion, the searches, the current one or null
- *  when it is new, its form, what Scout holds of it (`saved`), and the `file` it came from. */
+ *  when it is new, its form, what Scout holds of it (`saved`), and the `file` or the sentence
+ *  (`said`) that it came from. */
 function draw(main, page) {
   const { specs, form } = page;
+  const given = form.read(); // before the user touches it
+  const phrase = page.current || page.file ? null : sentence(page.said, mayGo, use);
   const head = h("div", { class: "head stack" });
   const complaints = h("div");
   const told = h("span");
@@ -320,10 +471,11 @@ function draw(main, page) {
   const picker = h("input", { type: "file", accept: ".json,application/json", hidden: true });
   const importer = button(null, [icon("import"), "Importer un fichier"], () => picker.click());
   let turn = 0; // what the loop answers no longer counts once something else has changed
+  let agreed = 0; // the turn when the user let go of what they had typed
 
   /** The names of what is not saved yet. What is only begun is not saved either. */
-  function changes() {
-    const [before, after] = [page.saved, form.read()];
+  function changes(before = page.saved) {
+    const after = form.read();
     const differs = ({ key }) =>
       form.begun(key) ||
       !same(...[before, after].map(({ criteria }) => criteria.find((one) => one.key === key)));
@@ -331,6 +483,7 @@ function draw(main, page) {
       before.name !== after.name && "Nom",
       before.active !== after.active && (after.active ? "Recherche active" : "Recherche arrêtée"),
       ...specs.filter(differs).map((spec) => spec.label),
+      (form.hoping() || !same(before.wishes ?? [], after.wishes)) && "Souhaits",
     ].filter(Boolean);
   }
 
@@ -366,7 +519,10 @@ function draw(main, page) {
         picker,
       ),
       tabs.length > 1 && h("nav", { class: "tabs", "aria-label": "Vos recherches" }, tabs),
-      file && notice("info", `Voici « ${file} ». Vérifiez cette recherche, puis enregistrez-la.`),
+      file && notice("info", [
+        h("p", {}, `Voici « ${file} ». Vérifiez cette recherche, puis enregistrez-la.`),
+        lines(form.raised),
+      ]),
       !file && !searches.length && h("p", { class: "prose" },
         "Dites à Scout ce que vous cherchez. Un type de bien, un endroit et un prix maximum " +
         "suffisent pour commencer. Vous pourrez tout changer ensuite."),
@@ -381,12 +537,12 @@ function draw(main, page) {
   /** Everything to fix, in one place, each with the way there. See `ToFix`. */
   function complain(problems) {
     for (const { key, text } of problems) form.blame(key, text);
-    const lines = problems.map(({ key, text }) => {
+    const found = problems.map(({ key, text }) => {
       const go = (event) => { event.preventDefault(); reveal(key, { mend: true }); };
       return h("li", {}, key ? h("a", { href: `#${key}`, onclick: go }, text) : text);
     });
     const title = h("h2", { tabindex: -1 }, `${count(problems.length, "chose")} à corriger`);
-    const box = notice("alert", [title, h("ul", { class: "reasons" }, lines)]);
+    const box = notice("alert", [title, h("ul", { class: "reasons" }, found)]);
     box.removeAttribute("role"); // the focus goes there, and it would be said twice
     fill(complaints, box);
     title.focus();
@@ -395,9 +551,29 @@ function draw(main, page) {
   /** False when what is typed can't be sent, once it is said. */
   async function ready() {
     await form.settle().catch(() => null); // no answer: the text stays, and is a problem
-    const problems = form.problems();
+    const problems = [phrase?.problem(), ...form.problems()].filter(Boolean);
     if (problems.length) complain(problems);
     return !problems.length;
+  }
+
+  /** Whether what the user has put in the form may go. Said once, until they add to it. */
+  async function mayGo() {
+    const why = "Claude va remplir tout le formulaire. Ce que vous y avez mis sera perdu.";
+    const theirs = turn !== agreed && changes(given).length > 0;
+    if (theirs && !(await confirmed("Remplacer votre saisie ?", why, "Remplacer"))) return false;
+    agreed = turn;
+    return true;
+  }
+
+  /** What Claude understood of a sentence takes the place of this form. Nothing is saved. */
+  function use(search, said) {
+    const next = formOf(specs, search);
+    next.named = false; // Scout proposes a name, as for any new search
+    next.refresh();
+    next.unfold();
+    const unclear = [...said.unclear, ...next.raised];
+    draw(main, { ...page, form: next, said: { ...said, unclear } });
+    land(main);
   }
 
   /** False when another tab has saved this search since, and the user would rather look first. */
@@ -412,6 +588,7 @@ function draw(main, page) {
 
   function hold(news) {
     Object.assign(page, news);
+    if (page.current) phrase?.element.remove(); // from now on, it is changed where it is
     fill(complaints);
     form.refresh();
     introduce();
@@ -423,7 +600,7 @@ function draw(main, page) {
     const { current, searches: list } = page;
     const [method, address] = current ? ["PUT", `/searches/${current.id}`] : ["POST", "/searches"];
     const wanted = form.read();
-    if (current && !unsaved()) return say("Tout est déjà enregistré.");
+    if (current && !changes().length) return say("Tout est déjà enregistré.");
     if (current && !(await mayReplace(current))) return;
     try {
       const { search, control } = await api(address, { method, body: wanted });
@@ -431,7 +608,7 @@ function draw(main, page) {
       form.named = true;
       hold({ current: search, searches: all, saved: wanted, file: null });
       history.replaceState(null, "", path("/recherche", { id: all.length > 1 ? search.id : null }));
-      if (unsaved()) return; // typed since: the pill says so
+      if (changes().length) return; // typed since: the pill says so
       // The pill stays for the answer. The way to go on is one key further.
       fill(told, "C'est enregistré.");
       bar.hidden = false;
@@ -503,16 +680,18 @@ function draw(main, page) {
     event.preventDefault();
     attempt(saver, save);
   });
-  unsaved = () => changes().length > 0;
+  unsaved = () => changes().length > 0 || Boolean(phrase?.unread());
   const { style } = document.documentElement;
   new ResizeObserver(() => { // the pill grows with what it says
     const comes = bar.offsetHeight > 0 && !parseFloat(style.getPropertyValue("--save"));
     style.setProperty("--save", `${bar.offsetHeight}px`);
     // It must not hide the field that has just called it.
     const field = document.activeElement;
-    if (comes && field.matches("form :focus-visible")) field.scrollIntoView({ block: "nearest" });
+    if (comes && field.matches("form :focus-visible, #said")) {
+      (field.closest(".notice") ?? field).scrollIntoView({ block: "nearest" });
+    }
   }).observe(bar);
-  fill(main, head, complaints, form.element);
+  fill(main, head, phrase?.element, complaints, form.element);
   hold({});
 }
 

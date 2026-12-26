@@ -1,0 +1,32 @@
+{
+ "id": "appartement-a-louer",
+ "title": "Location appartement 2 pièces 46 m²",
+ "description": "Régie des Tanneurs\nLouer Acheter Syndic Espace locataire\nAccueil / Location / Appartement / Marcheville\n\nLocation appartement 2 pièces 46 m²\nMarcheville (49997) - Quartier des Tanneurs\n780 € / mois charges comprises\ndont 90 € de provision pour charges (régularisation annuelle)\nDépôt de garantie : 690 €\nHonoraires à la charge du locataire : 420 €\n\nDisponible le 1er avril\n\nAu premier étage d'un petit immeuble de caractère, joli deux-pièces entièrement repeint : entrée avec placard, séjour de 21 m² sur parquet, cuisine meublée, chambre donnant sur cour, salle d'eau. Chauffage individuel électrique. Pas d'ascenseur. Local à vélos fermé. Animaux acceptés. Le marché, les écoles et le tram sont au bout de la rue.\n\nÉtiquette énergie : D\nÉtiquette climat : B\n\nDéposer un dossier\nPièces à fournir : pièce d'identité, trois bulletins de salaire, avis d'imposition\nSimuler mes aides au logement\n\nCes locations peuvent vous plaire\nAppartement 3 pièces 63 m² - 920 € / mois\nStudio 24 m² - 510 € / mois\n\nRégie des Tanneurs, 4 place du Puits, Marcheville\nMentions légales - Données personnelles",
+ "fields": {},
+ "says": {
+  "transaction": "rent",
+  "kind": "apartment",
+  "city": "Marcheville",
+  "postcode": "49997",
+  "living_area": 46.0,
+  "rooms": 2,
+  "bedrooms": 1,
+  "bathrooms": 1,
+  "floor": 1,
+  "lift": false,
+  "heating": [
+   "electric"
+  ],
+  "energy_class": "D",
+  "ghg_class": "B",
+  "seller": "professional"
+ },
+ "open": [
+  "condition",
+  "condo_fees",
+  "newness",
+  "price",
+  "single_level"
+ ],
+ "checked": false
+}

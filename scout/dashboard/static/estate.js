@@ -1,6 +1,8 @@
 /** What the pages about properties share: how one looks, how the user sorts it, and the way from
  *  a list to one of them and back. */
-import { area, count, dated, drawing, euros, h, icon, path, shape } from "/static/base.js";
+import {
+  area, count, dated, drawing, euros, h, icon, path, percent, shape,
+} from "/static/base.js";
 
 // --- A property ---------------------------------------------------------------------------------
 
@@ -11,8 +13,9 @@ export const named = ({ title, city, price }) =>
   [title, city, price && euros(price)].filter(Boolean).join(", ");
 
 /** Its photo, from its own site, which isn't told where the visit comes from. Else a drawing.
- *  `href` makes it a link, for the mouse only: the title beside it must lead there too. */
-export function photo(address, kind, { href = null, total = 0, eager = false } = {}) {
+ *  `href` makes it a link, for the mouse only: the title beside it must lead there too. What it
+ *  shows of the `score` and of the `total` is only seen: to be said elsewhere. */
+export function photo(address, kind, { href, score = null, total = 0, eager = false } = {}) {
   const image = address && h("img", {
     src: address,
     alt: "",
@@ -25,9 +28,13 @@ export function photo(address, kind, { href = null, total = 0, eager = false } =
   return h(href ? "a" : "div", { class: "photo", ...link },
     drawing(kind),
     image,
+    score !== null && h("span", { class: "score", "aria-hidden": "true" }, percent(score)),
     total > 1 && h("span", { class: "number", "aria-hidden": "true" }, icon("photo"), total),
   );
 }
+
+/** What the score of a verdict means. Never called « note »: the user writes one too. */
+export const meets = (score) => ["Répond à ", h("b", {}, percent(score)), " de votre recherche."];
 
 /** « 289 000 € », what it lost or gained, and the price of a m². */
 export function price(card) {
@@ -101,6 +108,29 @@ export function reasonList(reasons) {
   );
 }
 
+/** « Étage » becomes « étage », and « DPE » stays as it is. */
+export const lowered = (label) =>
+  label.replace(/^\p{Lu}(?!\p{Lu})/u, (letter) => letter.toLowerCase());
+
+/** What Claude thinks of it in one sentence, then what is still to check. As long as it has not
+ *  read the listing, the reasons that count the most: and always when Scout discards it, for they
+ *  say why. */
+function opinion(verdict) {
+  if (!verdict.summary || verdict.outcome === "discarded") return reasonList(mainReasons(verdict));
+  const missing = verdict.reasons
+    .filter((one) => one.level === "required" && one.finding === "unknown")
+    .map((one) => lowered(one.label));
+  return [
+    h("p", { class: "summary" }, verdict.summary),
+    missing.length > 0 && h("ul", { class: "reasons" },
+      h("li", {},
+        h("span", { class: "sign", data: { finding: "unknown" }, "aria-hidden": "true" },
+          icon("unknown")),
+        h("span", {}, `À vérifier : ${missing.join(", ")}`),
+      )),
+  ];
+}
+
 /** The way to its page. The town is for those who only hear the links. */
 export const titleLink = (card) =>
   h("a", { href: estateAddress(card.id) },
@@ -114,13 +144,15 @@ export function estateRow(card, ...actions) {
   const data = { id: card.id, gone: !card.online };
   const many = card.photo_count > 1 && ` · ${count(card.photo_count, "photo")}`;
   const photos = many && h("span", { class: "hidden-text" }, many); // those who see have a badge
+  const score = card.verdict?.score ?? null;
   return h("article", { class: "estate", data, "aria-label": named(card) },
-    photo(card.photo, card.kind, { href, total: card.photo_count }),
+    photo(card.photo, card.kind, { href, score, total: card.photo_count }),
     h("div", { class: "facts" },
       h("h2", {}, titleLink(card)),
       price(card), // shown first, see base.css: from title to title, it would go with the next one
       figures(card),
-      card.verdict && reasonList(mainReasons(card.verdict)),
+      score !== null && h("p", { class: "hidden-text" }, meets(score)),
+      card.verdict && opinion(card.verdict),
       h("p", { class: "small soft" }, origin(card), photos),
     ),
     actions.some(Boolean) && h("div", { class: "actions" }, actions),
@@ -134,6 +166,7 @@ export function origin(card) {
     [...new Set(card.links.map((link) => link.source))].join(", "),
     card.published_at ? `publiée ${dated(card.published_at)}` : seen,
     !card.opened && "page pas encore lue",
+    card.unreadable && "page que Scout n'a pas pu lire",
     !card.online && "plus disponible",
   ]
     .filter(Boolean)

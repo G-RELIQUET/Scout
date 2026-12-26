@@ -201,6 +201,10 @@ def test_status_uses_the_folder_kept_for_claude_once_it_is_there(world, home, ra
             "en marche, recherche en cours",
         ),
         (
+            replace(RUNNING, next_pass_at=SOON, working_on=("reading",)),
+            "en marche, lecture des annonces en cours",
+        ),
+        (
             replace(
                 RUNNING,
                 status=LoopStatus.PAUSED,
@@ -501,7 +505,8 @@ def test_status_shows_the_limits_the_loop_obeys(world, home, ran_before, capsys,
 @pytest.mark.parametrize(
     ("reached", "used", "other"), [("Sonnet", 85, "Haiku"), ("Haiku", 80, "Sonnet")]
 )
-def test_status_shows_which_limit_is_reached(world, capsys, reached, used, other):
+def test_status_shows_which_limit_is_reached(world, home, capsys, reached, used, other):
+    write_settings(home, "claude:\n  scoring_model: sonnet\n")
     gauge = replace(
         GAUGE,
         five_hour=Window(0),

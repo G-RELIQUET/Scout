@@ -10,7 +10,7 @@ Le dépôt est public. Ne mettez jamais dans un commit, un test, un ticket ou un
 
 - une vraie annonce, sa description, ses photos ou son adresse ;
 - le nom, le téléphone ou l'e-mail d'un vendeur, d'un agent ou d'une agence ;
-- votre propre recherche, votre budget ou votre base `data/`.
+- votre propre recherche, votre budget ou votre base `data/`. [Un test vous avertit](tests/fixtures/README.md), si vous lui dites quoi chercher.
 
 Pour un test, écrivez une annonce inventée qui reproduit la structure de la page. Les vraies pages utiles à la mise au point vont dans `tests/fixtures/private/`, ignoré par git. Les noms de sites et de réseaux peuvent être cités.
 
@@ -55,6 +55,8 @@ Une partie des tests ouvre les pages dans un vrai navigateur, sans fenêtre. Il 
 - Python 3.11 ou plus récent. Code et noms en anglais, interface et documentation en français.
 - `scout/search` et `scout/dashboard` ne s'importent jamais l'un l'autre.
 - Chaque comportement a son test. Aucun test n'appelle le réseau ni Claude.
+- Un test de lenteur compte le temps de calcul (`time.process_time`), avec une marge de dix, jamais l'heure : sur un ordinateur chargé, un programme attend son tour.
+- Une consigne envoyée à Claude se mesure avant et après le changement ([comment](scout/prompts/README.md#modifier-une-consigne)).
 - Une page, un bouton ou une phrase du tableau de bord suit le [guide de design](docs/design.md).
 - Une erreur se signale. Une source en panne ne doit jamais passer pour une source sans annonce.
 - Proposez du code que vous avez écrit. Scout ne reprend le code d'aucun autre projet, Sellbird et Fredy compris. Pour ajouter une bibliothèque, ouvrez d'abord un ticket.

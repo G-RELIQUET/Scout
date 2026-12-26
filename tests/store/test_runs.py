@@ -33,6 +33,10 @@ def test_the_latest_come_first(runs):
     ids = [runs.start("sites", minutes(n)) for n in range(4)]
     assert [run.id for run in runs.latest()] == ids[::-1]
     assert [run.id for run in runs.latest(limit=2)] == [ids[3], ids[2]]
+    reading = runs.start("reading", minutes(60))
+    assert [run.id for run in runs.latest(3, "sites")] == [ids[3], ids[2], ids[1]]
+    assert [run.id for run in runs.latest(3, "reading")] == [reading]
+    assert runs.latest(3, "mailbox") == []
 
 
 def test_the_last_one_done_is_known_for_each_task(runs):

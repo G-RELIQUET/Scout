@@ -19,7 +19,8 @@ class ClaudeSettings:
     five_hour_max_percent: int = 80  # 10 to 95
     weekly_max_percent: int = 80  # 10 to 95
     reading_model: str = "haiku"  # short names follow Claude's updates
-    scoring_model: str = "sonnet"
+    scoring_model: str = "haiku"
+    sentence_model: str = "sonnet"  # quicker, for someone who waits in front of the page
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,0 +1,28 @@
+{
+ "id": "nue-propriete-t2-neuf-a-marcheville",
+ "title": "Nue-propriété - T2 neuf à Marcheville",
+ "description": "Investissez en nue-propriété au cœur de Marcheville : décote de 38 % sur le prix en pleine propriété, aucun loyer à percevoir, aucune gestion, aucune fiscalité. Vous récupérez la pleine propriété dans 16 ans, sans formalité. Pendant ce temps, l'usufruitier, un bailleur social, loue, entretient et paie les charges.\n\nT2 de 43 m² au 2e étage d'une résidence neuve de 5 niveaux (livraison 4e trimestre 2027) : séjour-cuisine de 24 m², chambre, salle d'eau, balcon de 6 m² donnant sur le jardin partagé. Ascenseur. Une place de parking en sous-sol. Chauffage collectif biomasse. Programme labellisé, RE2020 seuil 2025.\n\nÀ partir de 129 000 €. Autres lots disponibles du T1 au T4.\n\nUn projet ne s'improvise pas : notre courtier partenaire étudie gratuitement votre financement et vous répond sous 48 heures. À titre d'exemple, pour un emprunt de 200 000 € sur 20 ans au taux de 3,20 %, la mensualité est d'environ 1 130 € hors assurance. Un crédit vous engage et doit être remboursé. Vérifiez vos capacités de remboursement avant de vous engager. Frais de notaire estimés à 7,5 % du prix dans l'ancien.\n\nDocument non contractuel. Barème d'honoraires affiché en agence : 5 % TTC jusqu'à 200 000 €, 4 % au-delà, forfait de 3 500 € pour un garage, un box ou une cave vendus seuls. Carte professionnelle délivrée par la chambre de commerce, garantie financière de 120 000 €, médiateur de la consommation désigné. Vos données servent uniquement à traiter votre demande et sont effacées après trois ans.",
+ "fields": {},
+ "says": {
+  "sale_forms": [
+   "bare_ownership"
+  ],
+  "newness": "new",
+  "rooms": 2,
+  "living_area": 43.0,
+  "floor": 2,
+  "bedrooms": 1,
+  "bathrooms": 1,
+  "outdoor_spaces": [
+   "balcony"
+  ],
+  "lift": true,
+  "parking_spaces": 1
+ },
+ "open": [
+  "heating",
+  "top_floor",
+  "year_built"
+ ],
+ "checked": false
+}

@@ -143,7 +143,7 @@ def judge(search: Search, listing: Listing, towns: Towns, now: datetime) -> Verd
     - ``strict`` is passed on only once Scout has looked everywhere: the page was read,
       and its description too (``read_at``) when the criterion may be settled there.
       Before that, silence proves nothing. A page that could not be read proves nothing
-      either: see ``_Case.page_read``.
+      either: see ``Listing.page_read``.
     - A rental is always discarded: until rentals are supported, Scout only looks for
       homes to buy, and the form does not ask.
     - Every choice of a list ticked, for something that a home always is, old or new for
@@ -175,7 +175,10 @@ def judge(search: Search, listing: Listing, towns: Towns, now: datetime) -> Verd
       nothing of « collectif », nor the reverse. ``sale_forms`` and ``risks``: one value in
       common is too much, and another one leaves the question open. An empty set is a
       known « none ». An agency always names a sale that isn't ordinary: a description
-      without a word of what is excluded meets ``sale_forms``.
+      without a word of what is excluded meets ``sale_forms``. So does one that Claude has
+      read without finding any, unless « viager » or « enchères » is written there: unknown.
+      Unknown too when Claude sees one in words that don't settle it (``sale_unsure``).
+      « Sans vis-à-vis » says nothing of a « vue dégagée », nor the reverse: unknown.
     - ``words``: whole words, without case nor accents (``bare``), in the title and the
       description. No forbidden one, and every required one, in the singular or in the
       plural. Without a description to read, only a forbidden word in the title settles
@@ -235,29 +238,21 @@ class _Case:
         insee = self.known.insee
         return ("insee",) if insee and self.towns.get(insee) else ("city", "postcode")
 
-    @property
-    def page_read(self) -> bool:
-        """False too for a page that is closed to Scout, or that it could not read.
-
-        ``opened_at`` is set all the same, so that it isn't asked for at every pass, but
-        nothing is known of the listing beyond its address.
-        """
-        beyond = (fact.origin is not Origin.ADDRESS for fact in self.listing.facts)
-        return self.listing.opened_at is not None and any(beyond)
-
     def looked_everywhere(self, key: str) -> bool:
         """Nothing is left to read: what isn't stated by now never will be.
 
         A missing description is not a silent one: Scout may have failed to find it.
         """
         read = self.listing.read_at is not None
-        return self.page_read and (read or not CRITERIA[key].described)
+        return self.listing.page_read and (read or not CRITERIA[key].described)
+
+    @property
+    def text(self) -> str:
+        return f"{self.listing.title}\n{self.listing.description}"
 
     def mention(self, *of: str) -> str | None:
         """The sentence that speaks of it. What Claude did not find there is not there."""
-        listing = self.listing
-        text = f"{listing.title}\n{listing.description}"
-        return None if listing.read_at else mention(text, *of)
+        return None if self.listing.read_at else mention(self.text, *of)
 
 
 class _Answer(NamedTuple):
@@ -513,11 +508,25 @@ def _sale_forms(asked: NoneOf, case: _Case) -> _Answer | None:
     if held is not None:
         stated = _Answer(*_none_of(asked, held, reasons.SALE_FORMS), ("sale_forms",))
     settled = stated is not None and stated.met is not None
-    if settled or listing.read_at or not listing.description.strip():
+    refused = settled and not stated.met
+    if not refused and asked.values & (case.known.sale_unsure or frozenset()):
+        return _Answer(None, reasons.to_read("sale_forms"), ("sale_unsure",))
+    if (settled and held) or not listing.description.strip():
         return stated
-    if said := case.mention(*asked.values):
+    # Once read, Claude's silence settles it, but against « viager » or « vendu loué ».
+    if said := mention(case.text, *asked.values, outright=listing.read_at is not None):
         return _Answer(None, reasons.to_read("sale_forms"), quote=said)
-    return _Answer(True, reasons.NOT_A_WORD)
+    return stated if settled else _Answer(True, reasons.NOT_A_WORD)
+
+
+def _views(asked: OneOf, case: _Case) -> _Answer | None:
+    held = case.known.views
+    if held is None:
+        return None
+    met, reason = _one_of(asked, held, reasons.VIEWS)
+    if held and not met:
+        met, reason = None, f"{reasons.VIEWS.say(held)}, {reasons.VIEWS.leave_open(asked.values)}"
+    return _Answer(met, reason, ("views",))
 
 
 def _parking(asked: Present, case: _Case) -> _Answer | None:
@@ -578,7 +587,7 @@ def _floor(asked: FloorRange, case: _Case) -> _Answer | None:
     said = f"{rank(floor)} et dernier étage" if top and floor > 0 else storey(floor)
     by = ("floor", "top_floor") if top else ("floor",)
     if asked.not_ground_floor and floor <= 0:
-        return _Answer(False, f"{said}, que vous excluez", by)
+        return _Answer(False, f"{said}, étage demandé", by)
     met, reason = _between(Between(asked.minimum, asked.maximum), floor, reasons.FLOOR, said)
     if met and asked.top_floor and not top:
         if top is None:
@@ -613,7 +622,7 @@ def _words(asked: Words, case: _Case) -> _Answer | None:
     if unwanted := [w for w in asked.forbidden if bare(w) and f" {bare(w)} " in text]:
         s = "s" if len(unwanted) > 1 else ""
         return _Answer(False, f"contient {quoted(unwanted, 'et')}, mot{s} interdit{s}")
-    if not case.page_read:
+    if not listing.page_read:
         return None
     text = _singular(text)
     missing = [w for w in asked.required if bare(w) and f" {_singular(bare(w))} " not in text]
@@ -635,7 +644,7 @@ def _singular(text: str) -> str:
 
 def _with_photos(asked: Present, case: _Case) -> _Answer | None:
     count = max(case.known.photo_count or 0, len(case.listing.photos))
-    if not count and not case.page_read:
+    if not count and not case.listing.page_read:
         return None
     return _Answer(count > 0, reasons.PHOTOS.say(count), ("photo_count",))
 
@@ -712,7 +721,7 @@ _RULES: Mapping[str, _Rule] = {
     "outdoor_spaces": _from("outdoor_spaces", _some, reasons.OUTDOOR_SPACES),
     "pool": _from("pool", _yes_no, reasons.POOL),
     "orientations": _from("orientations", _one_of, reasons.ORIENTATIONS),
-    "views": _from("views", _one_of, reasons.VIEWS),
+    "views": _views,
     "parking": _parking,
     "storage_rooms": _from("storage_rooms", _some, reasons.STORAGE_ROOMS),
     "floor": _floor,

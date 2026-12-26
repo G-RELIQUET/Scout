@@ -1,0 +1,30 @@
+{
+ "id": "maison-familiale-proche-commodites",
+ "title": "Maison familiale proche commodités",
+ "description": "Fermez les yeux et imaginez : un café au soleil du matin, les enfants qui partent à l'école à vélo, les amis qui restent dîner, un livre près de la fenêtre quand il pleut. C'est cette vie-là que nous vendons, bien plus que des murs. Les propriétaires y ont passé dix-sept années heureuses et cherchent aujourd'hui, avec un peu de nostalgie, des acquéreurs qui l'aimeront autant qu'eux. Ils vous raconteront volontiers les petites histoires du lieu.\n\nMaison de 2006 située dans un quartier prisé de Montreval, à deux pas de la piscine olympique, du parc des Buttes et de ses terrasses de café. 4 chambres à l'étage, dont une suite avec salle d'eau, plus une salle de bains. Au rez-de-chaussée, séjour lumineux de 45 m², cuisine US, cellier, WC. Terrain clos de 610 m² arboré et piscinable, sans vis-à-vis. Garage avec porte motorisée. Chaudière gaz condensation, poêle à bois dans le séjour. Aucun travaux. Possibilité d'agrandir au-dessus du garage (plans dispo).\n\nDPE : C ; GES : C. Surface habitable 141 m². Prix en baisse !\n\nUn projet ne s'improvise pas : notre courtier partenaire étudie gratuitement votre financement et vous répond sous 48 heures. À titre d'exemple, pour un emprunt de 200 000 € sur 20 ans au taux de 3,20 %, la mensualité est d'environ 1 130 € hors assurance. Un crédit vous engage et doit être remboursé. Vérifiez vos capacités de remboursement avant de vous engager. Frais de notaire estimés à 7,5 % du prix dans l'ancien.\n\nCe bien ne correspond pas tout à fait à votre recherche ? Notre portefeuille est large : maison de plain-pied avec piscine et garage double à Brévigny, appartement neuf avec terrasse et ascenseur à Marcheville, terrain de 1 200 m² viabilisé à Bois-Renard, immeuble de trois logements loués à Montreval. Passez nous voir, le café est toujours prêt, ou déposez votre recherche : nous vous prévenons avant la mise en ligne.",
+ "fields": {},
+ "says": {
+  "year_built": 2006,
+  "bedrooms": 4,
+  "bathrooms": 2,
+  "single_level": false,
+  "land_area": 610.0,
+  "views": [
+   "not_overlooked"
+  ],
+  "parking_spaces": 1,
+  "heating": [
+   "gas",
+   "wood"
+  ],
+  "condition": "good",
+  "energy_class": "C",
+  "ghg_class": "C",
+  "living_area": 141.0
+ },
+ "open": [
+  "garden",
+  "newness"
+ ],
+ "checked": false
+}

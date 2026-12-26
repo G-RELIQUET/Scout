@@ -1,0 +1,34 @@
+{
+ "id": "t3-avec-loggia-residence-les-tilleuls",
+ "title": "T3 avec loggia, résidence Les Tilleuls",
+ "description": "Dans la résidence Les Tilleuls, au 3ème étage avec ascenseur, appartement de type 3 d'une superficie de 66,80 m² loi Carrez comprenant : entrée avec placards, séjour double de 28 m² prolongé par une loggia vitrée orientée ouest, cuisine séparée équipée, une chambre (possibilité d'en créer une seconde en recloisonnant le séjour), salle de bains, WC. Une cave complète ce lot. Stationnement privatif en sus : 9 000 €.\nChauffage urbain et eau chaude compris dans les charges : 1 050 € par semestre. Gardien, interphone, fibre. Immeuble de 1972, façade isolée en 2021.\nClasse énergie D, classe climat B.\nLa résidence compte 144 lots dont 72 logements. Aucune procédure en cours.\nNos honoraires sont consultables en agence. Vous avez un bien à vendre dans le secteur ? Estimation offerte sous 48 h.\n\nBien soumis au statut de la copropriété. Conformément à la loi, l'acquéreur reçoit avant toute signature le règlement, les trois derniers procès-verbaux d'assemblée générale, le carnet d'entretien et l'état des impayés. Aucune procédure n'est en cours au titre des articles 29-1 A et 29-1 de la loi du 10 juillet 1965. Le diagnostic technique global a été présenté à l'assemblée ; le plan pluriannuel de travaux est consultable chez le syndic.\n\nLe secteur se transforme : la ville aménage une piste cyclable sécurisée, une halle gourmande et un groupe scolaire de 12 classes, dont l'ouverture est prévue à la rentrée 2028. Un programme neuf de 60 logements, avec balcons, jardins et parking en sous-sol, sortira de terre de l'autre côté du boulevard. De quoi soutenir la valeur des biens voisins : le prix au mètre carré a progressé de 14 % en cinq ans.",
+ "fields": {},
+ "says": {
+  "floor": 3,
+  "lift": true,
+  "rooms": 3,
+  "living_area": 66.8,
+  "outdoor_spaces": [
+   "loggia"
+  ],
+  "orientations": [
+   "west"
+  ],
+  "bedrooms": 1,
+  "bathrooms": 1,
+  "storage_rooms": [
+   "cellar"
+  ],
+  "heating": [
+   "collective"
+  ],
+  "condo_fees": 2100,
+  "year_built": 1972,
+  "energy_class": "D",
+  "ghg_class": "B"
+ },
+ "open": [
+  "newness"
+ ],
+ "checked": false
+}

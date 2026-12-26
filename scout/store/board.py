@@ -51,11 +51,6 @@ class Drawer:
     refusals: Mapping[str, int] = field(default_factory=dict)  # by criterion, for ``DISCARDED``
 
 
-_WISHES_MET = """
-    SELECT count(*) FROM json_each(judgments) AS j
-    WHERE json_extract(j.value, '$.level') = 'wished' AND json_extract(j.value, '$.finding') = 'met'
-"""
-
 # One line per property still online, whatever the number of its listings.
 _INBOX = f"""
     WITH online AS (
@@ -83,9 +78,9 @@ class Board:
         limit: int = 30,
         offset: int = 0,
     ) -> Drawer:
-        """One drawer of a search: the last day ahead, and in each day what suits best: the
-        best score, else nothing left to check, then the most wishes met. A day is the one
-        of this computer's clock, as on the pages.
+        """One drawer of a search: the last day ahead, and in each day what suits best:
+        nothing left to check, then the best score. A day is the one of this computer's
+        clock, as on the pages.
 
         ``refusals`` counts, for each criterion, the properties that it alone
         discarded: that is how a criterion too strict shows. ``because`` keeps only
@@ -108,8 +103,8 @@ class Board:
             rows = connection.execute(
                 f"SELECT id FROM ({_INBOX})"  # noqa: S608
                 f" WHERE tab = ? AND (? IS NULL OR ({ALONE_AGAINST}) = ?)"
-                " ORDER BY date(arrived_at, 'localtime') DESC, score DESC NULLS LAST,"
-                f" outcome <> 'kept', ({_WISHES_MET}) DESC, arrived_at DESC, id DESC"
+                f" ORDER BY date(arrived_at, 'localtime') DESC, outcome <> '{Outcome.KEPT}',"
+                " score DESC NULLS LAST, arrived_at DESC, id DESC"
                 " LIMIT ? OFFSET ?",
                 (search_id, tab, because, because, limit, offset),
             ).fetchall()

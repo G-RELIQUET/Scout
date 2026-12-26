@@ -160,6 +160,16 @@ class CriterionSpec:
     described: bool = True  # the description may tell. False: a field does, or nobody
 
     @property
+    def private(self) -> bool:
+        """Whether its limits, and the reasons that quote them, stay on this computer."""
+        return self.group in (_PLACE, _BUDGET)
+
+    @property
+    def passing(self) -> bool:
+        """Whether its finding may change from one day to the next, for a listing that doesn't."""
+        return self.key in ("price_drop", "age")
+
+    @property
     def options(self) -> tuple[StrEnum, ...]:
         """What the form offers. ``OTHER`` is a fact, never something to ask for.
 

@@ -16,7 +16,7 @@ from typing import Any, Protocol
 from scout.brain.guard import Permission, Ruling
 from scout.core import french
 from scout.core.clock import Clock
-from scout.core.errors import ScoutError
+from scout.core.errors import NotNowError, ScoutError
 from scout.core.settings import Settings
 from scout.core.state import (
     HEARTBEAT_LOST_AFTER,
@@ -37,10 +37,13 @@ GAUGE_WHILE_WORKING = timedelta(minutes=5)
 GAUGE_WHILE_WAITING = timedelta(minutes=15)
 STOP_WITHIN = timedelta(seconds=20)
 KEEP_JOURNAL = timedelta(days=30)
+REST_AFTER_A_FAILURE = timedelta(minutes=15)
+"""At least: a task that is due every minute must not fail every minute."""
 
 # Beyond that, something hangs: it is cancelled, and the loop goes on.
 _READING_AT_MOST = timedelta(minutes=2)
 _ANSWER_AT_MOST = timedelta(minutes=5)
+_WINDING_DOWN_AT_MOST = timedelta(minutes=3)
 
 _GUARD = "the reading of the gauge"
 _UNCHECKED = (
@@ -57,11 +60,15 @@ class Task:
     pass: the loop does not repeat what the task has already saved.
     """
 
-    name: str  # "sites": in French too, ``scout status`` and the journal show it
+    name: str  # one of ``TaskName``
     label: str  # French, for the screen: « Visite des sites »
     every: timedelta  # from the start of a pass to the start of the next
     at_most: timedelta  # beyond that, the pass is cut
     run: Callable[[], Awaitable[RunReport]]
+    needs_claude: bool = False  # waits for as long as Claude can't be used
+    wanted: Callable[[], bool] | None = None  # is there anything to do? Cheap. None: always
+    wind_down: Callable[[], None] | None = None
+    """Asks a pass to end by itself, once what it has begun is saved. None: it is cancelled."""
 
 
 class Checks(Protocol):
@@ -87,9 +94,10 @@ class _Job:
         self.work = asyncio.ensure_future(_call(action))
         self.started_at = now
         self.row = row  # of the run or of the request it belongs to
-        self.cut: RunOutcome | None = None  # why the loop cancelled it
+        self.cut: RunOutcome | None = None  # why the loop cancelled it, or had it end early
         self._at_most = at_most
         self._beats = 0
+        self._ending_since: datetime | None = None
         self._cancelled_at: datetime | None = None
 
     def beat(self, now: datetime) -> None:
@@ -97,6 +105,17 @@ class _Job:
         self._beats += 1
         if self._beats * TICK >= self._at_most:
             self.cancel(RunOutcome.TOO_LONG, now)
+
+    def interrupt(self, wind_down: Callable[[], None] | None, now: datetime) -> None:
+        """For a pause. A question that Claude is answering is paid for: better have its answer."""
+        if wind_down is None or (
+            self._ending_since is not None
+            and _elapsed(self._ending_since, _WINDING_DOWN_AT_MOST, now)
+        ):
+            self.cancel(RunOutcome.INTERRUPTED, now)
+        elif self._ending_since is None:
+            self._ending_since, self.cut = now, self.cut or RunOutcome.INTERRUPTED
+            wind_down()
 
     def cancel(self, why: RunOutcome, now: datetime) -> None:
         """May be repeated: code that swallows a cancellation gets another one."""
@@ -170,6 +189,7 @@ class Loop:
         self._reading: _Job | None = None
 
         self._turns: dict[str, datetime] = {}  # last start of each task. Without one, it is due
+        self._failed: set[str] = set()  # tasks whose last pass failed
         self._obeyed: set[int] = set()  # requests whose answer isn't saved yet
         self._unsaved: list[tuple[Any, ...]] = []  # writes, repeated until they succeed
         self._failing: dict[str, BaseException] = {}  # what fails at the moment, and how
@@ -189,21 +209,29 @@ class Loop:
           restart included. After the computer slept, one pass catches up, not
           one per missed turn.
         - Every pass is a row of ``store.runs``, with its outcome. A task that
-          raises is ``FAILED``: the loop goes on and tries again at its next turn.
+          raises is ``FAILED``: the loop goes on and tries again at its next turn,
+          ``REST_AFTER_A_FAILURE`` later at least.
           The report shows the message of a ``ScoutError``, and a plain French
           sentence for any other error, whose detail goes to the log.
+        - One that has a ``wanted`` is due when it says so. Its passes come and go
+          with the work: neither ``next_pass_at`` nor ``RUN_NOW`` speaks of them.
 
         Guard
         - Read before every pass, every ``GAUGE_WHILE_WORKING`` while a task runs,
           every ``GAUGE_WHILE_WAITING`` otherwise, and at ``resume_at``.
-        - ``STOP`` cancels the running tasks and starts nothing until a new
+        - ``STOP`` interrupts the running tasks and starts nothing until a new
           reading says otherwise. ``NO_CLAUDE`` stops nothing: the problem is
-          shown, and the gauge read again every ``GAUGE_WHILE_WORKING``. Nor does
-          it lift a ``STOP`` before ``resume_at``: unreadable isn't below 80 %.
+          shown, and the gauge read again every ``GAUGE_WHILE_WORKING``. Only a task
+          that ``needs_claude`` waits. Nor does it lift a ``STOP`` before
+          ``resume_at``: unreadable isn't below 80 %.
+        - A task whose question is turned down (``NotNowError``) is interrupted, not
+          failed: the limit was reached meanwhile, or the gauge can't be read for a
+          moment. It is due again, so the gauge is read at the next tick.
 
         Requests
-        - ``PAUSE`` cancels the running tasks and lasts until ``RESUME``, even
+        - ``PAUSE`` interrupts the running tasks and lasts until ``RESUME``, even
           across a restart: ``pause_reason`` stays ``USER`` in the saved snapshot.
+          Interrupted: cancelled, or asked to ``wind_down`` when the task can.
           Its end makes every task due: a search may have changed meanwhile.
         - ``RUN_NOW`` makes every task due. During a user pause it only answers
           that Scout is paused.
@@ -386,6 +414,8 @@ class Loop:
         report, outcome = RunReport(), RunOutcome.DONE
         try:
             report = job.work.result()
+        except NotNowError:  # its guard knew before the loop, which reads the gauge next
+            outcome = RunOutcome.INTERRUPTED
         except (Exception, asyncio.CancelledError) as error:
             outcome = RunOutcome.FAILED
             if job.cut is None or not isinstance(error, asyncio.CancelledError):
@@ -398,6 +428,10 @@ class Loop:
         outcome = job.cut or outcome
         if outcome is RunOutcome.INTERRUPTED:  # picked up as soon as Scout may work again
             self._turns.pop(task.name, None)
+        if outcome in (RunOutcome.FAILED, RunOutcome.TOO_LONG):
+            self._failed.add(task.name)
+        else:
+            self._failed.discard(task.name)
         self._unsaved.append((self._store.runs.finish, job.row, outcome, report, now))
 
     def _note_answer(self, job: _Job, now: datetime) -> None:
@@ -439,21 +473,46 @@ class Loop:
         return self._user_pause or self._limited
 
     def _hold_back(self, now: datetime, ticking: bool) -> None:
-        """Cancel what takes too long and, during a pause, every pass."""
+        """Cancel what takes too long and, during a pause, have every pass end."""
         if ticking:
             for job in self._jobs():
                 job.beat(now)
         if self._paused:
-            for job in self._passes.values():
-                job.cancel(RunOutcome.INTERRUPTED, now)
+            for task in self._tasks:
+                if job := self._passes.get(task.name):
+                    job.interrupt(task.wind_down, now)
 
     def _due(self, now: datetime) -> list[Task]:
         return [
             task
             for task in self._tasks
             if task.name not in self._passes
-            and _elapsed(self._turns.get(task.name), task.every, now)
+            and _elapsed(self._turns.get(task.name), self._pace(task), now)
+            and not (task.needs_claude and self._without_claude)
+            and self._is_wanted(task)
         ]
+
+    def _pace(self, task: Task) -> timedelta:
+        failed = task.name in self._failed
+        return max(task.every, REST_AFTER_A_FAILURE) if failed else task.every
+
+    @property
+    def _without_claude(self) -> bool:
+        return self._ruling is not None and self._ruling.permission is Permission.NO_CLAUDE
+
+    def _is_wanted(self, task: Task) -> bool:
+        """False when nobody can tell: the question is asked again at the next beat."""
+        if task.wanted is None:
+            return True
+        name = _name(task.wanted)
+        try:
+            wanted = task.wanted()
+        except Exception as error:
+            if self._is_news(name, error):
+                log.exception("%s failed, tried again every %s", name, TICK)
+            return False
+        self._works(name)
+        return wanted
 
     def _start_due(self, now: datetime) -> None:
         if self._paused:
@@ -532,7 +591,7 @@ class Loop:
             return f"Scout est en pause. {self._limit(now)} et fera alors le passage demandé."
         if _GUARD in self._failing:
             return f"C'est noté. {_UNCHECKED}"
-        if not self._due(now):
+        if all(task.wanted for task in self._due(now)):
             return "Un passage est déjà en cours. Scout en fera un autre juste après."
         return "C'est noté. Scout vérifie votre limite Claude, puis commence un passage."
 
@@ -557,9 +616,10 @@ class Loop:
         """None when nobody knows: nothing to do, or something in the way without a known end."""
         resume_at = self._resume_at(now)
         endless = self._user_pause or _GUARD in self._failing or (self._limited and not resume_at)
-        if endless or not self._tasks:
+        steady = [task for task in self._tasks if task.wanted is None]
+        if endless or not steady:
             return None
-        turns = [(self._turns.get(task.name), task.every) for task in self._tasks]
+        turns = [(self._turns.get(task.name), self._pace(task)) for task in steady]
         first = min(now if _elapsed(turn, every, now) else turn + every for turn, every in turns)
         return max(first, resume_at or now)
 

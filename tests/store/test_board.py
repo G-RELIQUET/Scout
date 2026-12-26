@@ -70,12 +70,12 @@ def test_a_conclusion_moves_only_when_it_changes(store, search_id, add):
     assert store.matches.of(home) == {search_id: TOO_DEAR}
 
 
-def test_a_new_conclusion_leaves_the_score(store, search_id, add):
-    home = add(replace(KEPT, score=82.5, summary="Dans le budget."))
-    store.matches.save(search_id, {home: TO_CHECK}, LATER)
-    assert store.matches.of(home)[search_id] == replace(
-        TO_CHECK, score=82.5, summary="Dans le budget."
-    )
+def test_the_score_is_part_of_the_conclusion(store, search_id, add):
+    """An older Scout gave none: a home judged the same way gets its own."""
+    home = add(KEPT)
+    assert store.matches.save(search_id, {home: replace(KEPT, score=82.5)}, LATER) == 1
+    assert store.matches.save(search_id, {home: replace(KEPT, score=82.5)}, LATER) == 0
+    assert store.matches.of(home)[search_id].score == 82.5
 
 
 def test_a_property_that_is_no_concern_of_the_search_has_no_conclusion(store, search_id, add):
@@ -104,31 +104,16 @@ def test_each_drawer_holds_its_own_properties(store, search_id, add):
 
 
 def test_the_best_come_first_then_the_most_recent(store, search_id, add):
-    old = add()
-    recent = add(moment=LATER)
-    doubtful = add(TO_CHECK, moment=LATER)
-    scored = add(replace(KEPT, score=60))
-    best = add(replace(TO_CHECK, score=90))
-    assert shown(store, search_id, Tab.NEW) == [best, scored, recent, old, doubtful]
+    old = add(replace(KEPT, score=60))
+    recent = add(replace(KEPT, score=60), moment=LATER)
+    not_scored = add(KEPT, moment=LATER)  # by an older Scout
+    doubtful = add(replace(TO_CHECK, score=90), moment=LATER)  # maybe not one that suits
+    best = add(replace(KEPT, score=80))
+    assert shown(store, search_id, Tab.NEW) == [best, recent, old, not_scored, doubtful]
     page = store.board.inbox(search_id, Tab.NEW, limit=2, offset=1)
-    assert ([home.id for home in page.estates], page.total) == ([scored, recent], 5)
+    assert ([home.id for home in page.estates], page.total) == ([recent, old], 5)
     beyond = store.board.inbox(search_id, Tab.NEW, limit=2, offset=6)
     assert (beyond.estates, beyond.total) == ((), 5)
-
-
-def test_each_wish_that_comes_true_brings_a_home_forward(store, search_id, add):
-    def wishes(verdict: Verdict, *findings: Finding) -> Verdict:
-        keys = ("garden", "pool", "parking")
-        wished = (Judgment(k, Level.WISHED, f, "?") for k, f in zip(keys, findings, strict=False))
-        return replace(verdict, judgments=(*verdict.judgments, *wished))
-
-    met, not_met, unknown = Finding.MET, Finding.NOT_MET, Finding.UNKNOWN
-    both = add(wishes(KEPT, met, met))
-    none = add(wishes(KEPT, not_met, unknown), moment=LATER)
-    one = add(wishes(KEPT, unknown, met), moment=LATER)
-    doubtful = add(wishes(TO_CHECK, met, met, met), moment=LATER)  # maybe not one that suits
-    scored = add(replace(wishes(KEPT, not_met), score=12))
-    assert shown(store, search_id, Tab.NEW) == [scored, both, one, none, doubtful]
 
 
 def test_a_home_knows_which_drawer_is_its_own(store, search_id, add):

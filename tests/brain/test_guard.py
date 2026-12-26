@@ -44,7 +44,9 @@ def check(usage: dict | Exception, account: Account | Exception = SUBSCRIBER, **
     "window", ["session", "week", "sonnet", "haiku", "sonnet 5.6", "claude sonnet 5.6"]
 )
 def test_scout_stops_at_80_percent_of_any_limit_it_uses(window):
-    below, reached = check(usage_report(**{window: 79})), check(usage_report(**{window: 80}))
+    below, reached = (
+        check(usage_report(**{window: percent}), scoring_model="sonnet") for percent in (79, 80)
+    )
     assert (below.permission, below.pause_reason, below.resume_at) == (GO, None, None)
     assert reached.permission is STOP
     assert reached.pause_reason is (FIVE_HOUR if window == "session" else WEEKLY)
@@ -76,6 +78,15 @@ def test_the_week_of_a_model_counts_only_when_scout_uses_it(model, permission):
         check(usage_report(sonnet=100), reading_model=model, scoring_model="haiku").permission
         is permission
     )
+
+
+def test_a_guard_looks_at_the_models_it_was_given():
+    """The dashboard asks another one than the loop: neither stops the other."""
+    settings = ClaudeSettings(reading_model="haiku", scoring_model="haiku", sentence_model="sonnet")
+    claude, clock = StubClaude(usage_report(sonnet=100), SUBSCRIBER), FakeClock()
+    assert asyncio.run(Guard(claude, settings, clock).check()).permission is GO
+    ruling = asyncio.run(Guard(claude, settings, clock, [settings.sentence_model]).check())
+    assert (ruling.permission, ruling.pause_reason) == (STOP, WEEKLY)
 
 
 def test_scout_resumes_after_the_last_reset_of_the_limits_reached():

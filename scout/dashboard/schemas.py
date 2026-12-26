@@ -11,6 +11,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from scout.brain.understand_search import LONGEST
 from scout.core.criteria import Level
 from scout.core.decision import Choice, Refusal
 from scout.core.errors import ToFix
@@ -48,10 +49,10 @@ class Option(Sent):
 
 
 class Reason(Sent):
-    """One criterion held against the property."""
+    """One criterion, or one free wish, held against the property."""
 
     key: str
-    label: str  # « Prix »
+    label: str  # « Prix », or the wish as the user wrote it
     level: Level
     finding: Finding
     strict: bool
@@ -64,9 +65,9 @@ class SearchVerdict(Sent):
     search: str  # its name
     outcome: Outcome
     label: str  # « retenue », « à vérifier », « écartée »
-    score: int | None  # 0 to 100. None until milestone 4
-    summary: str | None
-    reasons: list[Reason]  # in the order of the criteria
+    score: int | None  # 0 to 100. None when it is discarded, or known by its address only
+    summary: str | None  # one sentence by Claude. None as long as it has not read the listing
+    reasons: list[Reason]  # in the order of the criteria, then the wishes
 
 
 class DecisionSent(Sent):
@@ -116,6 +117,7 @@ class EstateCard(Sent):
     links: list[Link]  # one per listing, online first
     online: bool  # at least one of them
     opened: bool  # False: known by its address only, its page has not been read yet
+    unreadable: bool  # known by its address only too: Scout could not read its page
     first_seen_at: datetime
     published_at: datetime | None
     drawer: Place | None  # where it waits, or would without its decision. None: nowhere
@@ -168,6 +170,7 @@ class ListingSent(Sent):
     description: str
     online: bool
     opened: bool
+    unreadable: bool
     published_at: datetime | None
     first_seen_at: datetime
     last_seen_at: datetime
@@ -245,7 +248,6 @@ class CriterionForm(Sent):
     bounds: list[Literal["minimum", "maximum"]]
     unit: str  # « m² », « places », or empty
     ready: bool  # False: this version of Scout can't judge it yet, and the form says so
-    strict: bool  # False: it can't discard what a listing leaves out until texts are read
 
 
 ShortText = Annotated[str, StringConstraints(min_length=1, max_length=300)]
@@ -279,6 +281,19 @@ class SearchSent(Sent):
 class SearchSaved(Sent):
     search: SearchSent
     control: int  # what was asked of the loop. ``GET /api/controls/{id}`` gives its answer
+
+
+class SentenceReceived(Received):
+    """What the user looks for, in their own words. Claude turns it into a search."""
+
+    text: str = Field(min_length=1, max_length=LONGEST)
+
+
+class UnderstoodSent(Sent):
+    """A form to check, then to save: nothing is saved yet."""
+
+    search: dict[str, Any]  # as ``SearchReceived``. It may lack what every search needs
+    unclear: list[str]  # what was left aside or guessed: the words of the user, and why
 
 
 class TownSent(Sent):
@@ -346,8 +361,15 @@ class GaugeSent(Sent):
     read_at: datetime
 
 
+class UsageSent(Sent):
+    """What Claude did for Scout in the last seven days."""
+
+    read: int  # listings
+    questions: int
+    tokens: int  # those of the questions and of the answers together
+
+
 class RunSent(Sent):
-    task: str
     started_at: datetime
     finished_at: datetime | None
     outcome: RunOutcome | None  # None: going on
@@ -367,20 +389,22 @@ class StatusSent(Sent):
     pause_reason: PauseReason | None
     resume_at: datetime | None
     lacks: Literal["search", "site"] | None  # none is left, so it does nothing: see ``sentence``
-    working_on: list[str]
+    searching: bool  # a pass over the sites goes on
+    reading: bool  # Claude reads what was found, or says what it thinks of it
     starting: bool  # a pass is about to begin: something was asked, or none was ever made
     looked: bool  # a pass went to its end since there is a search. Else a list is empty for now
     judged_at: datetime | None  # when Scout last judged again, for criteria had changed
     next_pass_at: datetime | None
     seen_at: datetime | None  # last sign of life
     gauge: GaugeSent | None  # as the loop last read it
+    usage: UsageSent
     five_hour_max_percent: int
     weekly_max_percent: int
     problems: list[str]  # French: what goes wrong, sources in trouble included, not said above
     sites: list[str]  # the names of those that the user left on
     unread: list[str]  # the names of those that Scout could not read the last time
     resting: list[str]  # among them, those that refused: left alone, there is nothing to mend
-    runs: list[RunSent]  # the last ten, most recent first
+    runs: list[RunSent]  # the last ten over the sites, most recent first
 
 
 class ControlReceived(Received):

@@ -1,0 +1,37 @@
+{
+ "id": "pavillon-4-chambres-sur-sous-sol",
+ "title": "Pavillon 4 chambres sur sous-sol",
+ "description": "Cette annonce vous est présentée par un conseiller indépendant du réseau Les Clés du Nord, agent commercial immatriculé au registre spécial des agents commerciaux, sans détention de fonds. Créé en 1994, le réseau compte aujourd'hui 320 conseillers et 14 000 clients accompagnés. Notre engagement : un seul interlocuteur, du premier appel à la remise des clés, un suivi chaque semaine et une photographe professionnelle offerte à tous nos vendeurs.\n\nIdéalement situé au calme du hameau de La Ronce, pavillon traditionnel de 1988 à quatre façades, élevé sur sous-sol complet (garage 3 voitures, cave, atelier, buanderie). Le rez-de-chaussée surélevé comprend une entrée, un séjour-salon de 42 m², une cuisine meublée, deux chambres, une salle de bains, un WC. L'étage aménagé : deux chambres, une pièce palière, une salle d'eau avec WC. Chauffage au sol par géothermie, chauffe-eau solaire de 300 L. Fenêtres triple vitrage. Terrain de 14 ares 20 avec potager, poulailler et petit verger. Vue dégagée à l'arrière sur les pâtures. Bon état général, seule la salle de bains date.\n\nHameau sans commerces, bourg à 3 km. Un second terrain de 9 ares, non constructible, peut être vendu en plus. Surface habitable : 134 m². Classe énergie : B / Classe climat : A. Réf. 77-204.\n\nIci, on vit au rythme des saisons. La commune, 1 900 habitants, a gardé son école, sa boulangerie, sa pharmacie et une maison médicale ouverte en 2022. Les sentiers partent vers les étangs et la forêt ; les cavaliers trouveront deux centres équestres, les golfeurs un 18 trous à dix minutes. L'autoroute est à 9 km et la première gare à 7 km, avec un train direct toutes les heures.\n\nBon à savoir : taxe d'enlèvement des ordures ménagères comprise dans la taxe foncière, collecte sélective le mardi, déchetterie à 4 km. La fibre optique est déployée dans la commune depuis 2021. Assurance habitation, déménageurs, serruriers, nous tenons à votre disposition une liste de professionnels de confiance. Et parce que vendre et acheter en même temps se prépare, nous calons ensemble les dates des deux signatures.",
+ "fields": {
+  "price": 268000,
+  "city": "Brévigny",
+  "bedrooms": 4,
+  "land_area": 1420.0
+ },
+ "says": {
+  "year_built": 1988,
+  "detached": true,
+  "storage_rooms": [
+   "basement",
+   "cellar"
+  ],
+  "parking_spaces": 3,
+  "bathrooms": 2,
+  "single_level": true,
+  "heating": [
+   "heat_pump"
+  ],
+  "views": [
+   "open"
+  ],
+  "condition": "good",
+  "living_area": 134.0,
+  "energy_class": "B",
+  "ghg_class": "A"
+ },
+ "open": [
+  "garden",
+  "newness"
+ ],
+ "checked": false
+}

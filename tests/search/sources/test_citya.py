@@ -153,6 +153,25 @@ def test_the_description_is_the_whole_one_of_the_screen():
     ]
 
 
+def test_an_agency_that_wrote_nothing_leaves_no_description():
+    """« ... » and the notice of the law, on the screen and in the structured data."""
+    notice = (
+        "Les informations sur les risques auxquels ce bien est exposé sont disponibles sur le"
+        " site Géorisques : www.georisques.gouv.fr"
+    )
+    flat = "Appartement inventé au dernier étage."
+    nothing = (
+        (flat, f"...<br/><br/>{notice}"),
+        ("Cette suite est derrière « Voir plus ».<br/>\nElle tient sur deux lignes.", ""),
+        ("Voir plus\n", ""),
+        ("Texte des moteurs de recherche.", f"...\\n\\n{notice}"),
+    )
+    assert read(FLAT, "flat.html", *nothing).description == ""
+    with_a_text = read(FLAT, "flat.html", (flat, f"{flat}<br/>{notice}"))
+    assert with_a_text.description.startswith(flat)
+    assert notice in with_a_text.description
+
+
 def test_a_plot_is_read_without_structured_data():
     draft = read(PLOT, "plot.html")
     assert draft.known == Facts(
@@ -209,10 +228,10 @@ def test_a_price_on_request_is_left_out():
 def test_a_page_of_figures_is_read_at_once():
     """They could be an area, from each of them to the end."""
     figures = "1" * 300_000
-    start = time.perf_counter()
+    start = time.process_time()
     known = read(FLAT, "flat.html", ("Séjour 24m²", figures), ("3 niveaux", "123 " * 80_000)).known
     assert (known.living_area, known.land_area) == (68.5, None)
-    assert time.perf_counter() - start < 5
+    assert time.process_time() - start < 5
 
 
 @pytest.mark.parametrize("status", ["SoldOut", "OutOfStock", "Discontinued"])

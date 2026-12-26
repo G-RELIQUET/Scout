@@ -182,6 +182,7 @@ class Facts:
     newness: Newness | None = None
     condition: Condition | None = None
     sale_forms: frozenset[SaleForm] | None = None
+    sale_unsure: frozenset[SaleForm] | None = None  # Claude thinks so, its proof is thin
     city: str | None = None
     postcode: str | None = None
     insee: str | None = None
@@ -215,6 +216,37 @@ class Facts:
 
 
 FACT_NAMES: frozenset[str] = frozenset(f.name for f in fields(Facts))
+
+READ_FACTS = (
+    "detached",
+    "newness",
+    "condition",
+    "sale_forms",
+    "condo_fees",
+    "living_area",
+    "land_area",
+    "rooms",
+    "bedrooms",
+    "bathrooms",
+    "single_level",
+    "garden",
+    "garden_area",
+    "outdoor_spaces",
+    "pool",
+    "orientations",
+    "views",
+    "parking_spaces",
+    "storage_rooms",
+    "floor",
+    "top_floor",
+    "lift",
+    "energy_class",
+    "ghg_class",
+    "heating",
+    "year_built",
+)
+"""What a description may tell. All of them are looked for, whatever the search asks: a
+criterion added later needs no second reading."""
 
 
 @cache
@@ -310,3 +342,13 @@ class Listing(ListingDraft):
     withdrawn_at: datetime | None = None
     starting_stock: bool = False  # already online on the first pass: not news
     prices: tuple[PricePoint, ...] = ()  # one per change, oldest first
+
+    @property
+    def page_read(self) -> bool:
+        """Its page told more than its address.
+
+        False too for a page that is closed to Scout, or that it could not read: ``opened_at``
+        is set all the same, for it not to be asked for at every pass.
+        """
+        beyond = (fact.origin is not Origin.ADDRESS for fact in self.facts)
+        return self.opened_at is not None and any(beyond)

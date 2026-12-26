@@ -34,6 +34,8 @@ class Town:
 class Towns:
     def __init__(self, towns: Iterable[Town]) -> None:
         towns = list(towns)
+        self.names = frozenset(town.name for town in towns)
+        """As they are written on a map, former ones included."""
         # A town that changed its name has a second line: same code, former name.
         self._by_insee = {t.insee: t for t in towns if t.insee != t.part_of}
         self._parts: dict[str, list[Town]] = defaultdict(list)

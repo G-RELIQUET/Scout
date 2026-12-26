@@ -1,7 +1,10 @@
 """« Ma recherche »: its form, what is accepted, and what the loop is told."""
 
+import logging
+
 import pytest
 
+from scout.brain.understand_search import TASK
 from scout.core.criteria import (
     CRITERIA,
     Between,
@@ -11,11 +14,20 @@ from scout.core.criteria import (
     Level,
     OneOf,
     Place,
+    Present,
     TravelMode,
     TravelTime,
     Within,
 )
 from scout.core.decision import Choice, Decision
+from scout.core.errors import (
+    TRIES_AGAIN,
+    BrainReplyError,
+    BudgetReachedError,
+    ClaudeMissingError,
+    ClaudeSignedOutError,
+    NotNowError,
+)
 from tests.fakes import NANTES, START, a_search
 
 NBSP = "\u202f"
@@ -86,7 +98,6 @@ def test_the_form_says_how_to_ask_each_criterion(form):
         "bounds": [],
         "unit": "",
         "ready": True,
-        "strict": True,
     }
     garden = form["garden"]
     assert (garden["setting"], garden["bounds"], garden["unit"]) == ("present", ["minimum"], "m²")
@@ -96,16 +107,7 @@ def test_the_form_says_how_to_ask_each_criterion(form):
 
 def test_the_form_says_what_scout_cannot_judge_yet(form):
     later = {key for key, criterion in form.items() if not criterion["ready"]}
-    # Only the descriptions tell the first two.
-    assert later == {"single_level", "views", "travel_time", "risks", "market_gap"}
-
-
-def test_the_form_offers_to_be_strict_only_where_it_changes_something(form):
-    """Until Claude reads the descriptions, one that may settle it is never held against it."""
-    assert {key for key, criterion in form.items() if criterion["strict"]} == {
-        *("kind", "cities", "radius", "excluded_cities"),
-        *("price", "price_drop", "seller", "with_photos", "age"),
-    }
+    assert later == {"travel_time", "risks", "market_gap"}
 
 
 @pytest.mark.parametrize("key", OFFERED)
@@ -293,3 +295,102 @@ def within(label: str) -> Within:
 def test_a_search_is_summed_up_by_what_it_requires(client, store, criteria, summary):
     store.searches.save(a_search(*criteria), START)
     assert [search["summary"] for search in client.get("/api/searches").json()] == [summary]
+
+
+# --- A sentence turned into a form ----------------------------------------------
+
+SENTENCE = "Maison à Nantes, 350 000 € maximum, si possible un jardin, au calme, avant juin"
+ANSWER = {
+    "criteria": {
+        "kind": {"level": "required", "setting": {"values": ["house"]}},
+        "cities": {"level": "required", "setting": {"towns": [{"name": "Nantes"}]}},
+        "price": {"level": "required", "setting": {"maximum": 350_000}},
+        "garden": {"level": "wished", "setting": {}},
+    },
+    "wishes": ["au calme"],
+    "unclear": ["avant juin"],
+}
+
+
+def test_a_sentence_fills_a_form_that_the_user_can_then_save(client, outside, send, store):
+    outside.brain.answers.append(ANSWER)
+    response = client.post("/api/searches/understand", json={"text": f"  {SENTENCE}\n"})
+    assert response.status_code == 200, response.text
+    form = a_search(
+        Criterion("garden", WISHED, Present()), name="", wishes=("au calme",)
+    ).to_plain()
+    assert response.json() == {
+        "search": form,
+        "unclear": ["« avant juin » : aucun critère ne correspond."],
+    }
+    (question,) = outside.brain.asked
+    assert (question["task"], question["prompt"]) == (TASK, SENTENCE)
+    assert question["model"] == "sonnet"  # of ``scout.yaml``, for what needs some judgment
+    # Nothing is saved, and the loop is not told, before the user has checked it.
+    assert store.searches.all() == store.controls.waiting() == []
+    assert send(response.json()["search"] | {"name": "Maison à Nantes"})["search"]["id"] == 1
+
+
+def test_a_sentence_that_says_nothing_gives_an_empty_form(client, outside):
+    outside.brain.answers.append({"criteria": {}, "wishes": [], "unclear": ["bla bla"]})
+    answer = client.post("/api/searches/understand", json={"text": "bla bla"}).json()
+    assert answer["search"] == {"name": "", "active": True, "wishes": [], "criteria": []}
+    assert answer["unclear"] == ["« bla bla » : aucun critère ne correspond."]
+
+
+@pytest.mark.parametrize("sent", [{"text": ""}, {"text": " \n "}, {"text": "a" * 1_001}, {}])
+def test_a_sentence_is_neither_empty_nor_endless(client, outside, sent):
+    response = client.post("/api/searches/understand", json=sent)
+    assert response.status_code == 422
+    assert response.json()["message"].startswith("Scout n'a pas compris")
+    assert outside.brain.asked == []
+
+
+def test_the_longest_sentence_is_read(client, outside):
+    outside.brain.answers.append({"criteria": {}, "wishes": [], "unclear": []})
+    response = client.post("/api/searches/understand", json={"text": "é" * 1_000})
+    assert (response.status_code, len(outside.brain.asked[0]["prompt"])) == (200, 1_000)
+
+
+@pytest.mark.parametrize(
+    ("error", "said"),
+    [
+        (
+            BudgetReachedError("Limite atteinte. Il reprendra tout seul après la remise à zéro."),
+            "Votre consommation Claude a atteint la limite fixée pour Scout, qui vous laisse le"
+            " reste. Remplissez le formulaire vous-même, ou réessayez après la remise à zéro.",
+        ),
+        (
+            ClaudeMissingError("Claude Code est introuvable sur cet ordinateur."),
+            "Claude Code est introuvable sur cet ordinateur.",
+        ),
+        (
+            ClaudeSignedOutError("Claude Code n'est relié à aucun compte."),
+            "Claude Code n'est relié à aucun compte.",
+        ),
+        (
+            NotNowError(f"Jauge illisible. {TRIES_AGAIN} Vérifiez votre connexion Internet."),
+            "Jauge illisible. Vérifiez votre connexion Internet.",
+        ),
+        (
+            BrainReplyError(f"Claude n'a pas répondu à temps. {TRIES_AGAIN}"),
+            "Claude n'a pas répondu à temps.",
+        ),
+    ],
+)
+def test_the_reason_why_claude_can_not_read_is_given(client, outside, error, said):
+    """And nothing is promised: the loop tries again by itself, a sentence waits for its user."""
+    outside.brain.answers.append(error)
+    response = client.post("/api/searches/understand", json={"text": SENTENCE})
+    assert response.status_code == 400
+    assert response.json() == {"message": said, "problems": []}
+
+
+def test_the_sentence_stays_out_of_the_log(client, outside, caplog):
+    """Where someone wants to live is their own business."""
+    caplog.set_level(logging.DEBUG)
+    outside.brain.answers += [ANSWER, BudgetReachedError("La limite est atteinte.")]
+    for text in (SENTENCE, SENTENCE, "Nantes " * 200):
+        client.post("/api/searches/understand", json={"text": text})
+    assert "La limite est atteinte." in caplog.text
+    assert "Nantes" not in caplog.text and "avant juin" not in caplog.text

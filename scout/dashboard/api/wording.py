@@ -76,7 +76,8 @@ FACTS: Mapping[str, tuple[str, Callable[[Any], str]]] = {
 
 Left out on purpose: the town and its postcode, for the page starts with them, the transaction,
 for Scout only follows sales, and ``insee``, ``latitude`` and ``longitude``. These only help Scout
-to place the property, often in the middle of its town, and would pass for its address.
+to place the property, often in the middle of its town, and would pass for its address. So is
+``sale_unsure``: it is a doubt, that the criterion on the kind of sale tells.
 """
 
 

@@ -74,6 +74,11 @@ _DISGUISED = re.compile(
     """,
     re.I | re.X,
 )
+UNSEEN = re.compile(
+    "[\0-\x08\x0e-\x1b\x7f-\x84\x86-\x9f\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f"
+    "\ufeff\ufff9-\ufffb\U000e0000-\U000e0fff]"
+)
+"""What no screen draws, or what turns the words around. « vi\u200bager » must read « viager »."""
 _OTHER_FIGURES = re.compile(r"[^\D0-9]")  # « ０６ », and the bold ones of social networks
 _OTHER_SIGNS = str.maketrans("＠﹫．", "@@.")
 
@@ -90,9 +95,11 @@ def scrub(text: str) -> str:
       « nom @ agence . fr », « prenom point nom at agence point fr », « nom＠agence.fr ».
     - Prices, areas, dates, postcodes, references, and lists of numbers are left alone:
       « 1 250 000 € », « 0,50 », « 2026-04-21 », « réf. 0612345 », « 44000 ».
+    - Signs that no one sees are gone: no word is cut by one, and none holds a hidden message.
     - Twice is the same as once, and a long text takes no more than a moment, even one
       written to slow it down.
     """
+    text = UNSEEN.sub("", text)
     text = _OTHER_FIGURES.sub(lambda figure: str(decimal(figure[0])), text)
     text = text.translate(_OTHER_SIGNS)
     text = _CONTACT.sub(

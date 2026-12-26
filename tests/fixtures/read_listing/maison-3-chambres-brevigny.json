@@ -1,0 +1,31 @@
+{
+ "id": "maison-3-chambres-brevigny",
+ "title": "Maison 3 chambres, Brévigny",
+ "description": "Cette annonce vous est présentée par un conseiller indépendant du réseau Les Clés du Nord, agent commercial immatriculé au registre spécial des agents commerciaux, sans détention de fonds. Créé en 1994, le réseau compte aujourd'hui 320 conseillers et 14 000 clients accompagnés. Notre engagement : un seul interlocuteur, du premier appel à la remise des clés, un suivi chaque semaine et une photographe professionnelle offerte à tous nos vendeurs.\n\nExclusivité Cabinet Ferrand ! Dans une impasse résidentielle de Brévigny, maison de 1979 jumelée uniquement par le garage, élevée sur vide sanitaire. Rez-de-chaussée : entrée, séjour de 33 m² avec poêle à granulés récent, cuisine à moderniser, WC. Étage : 3 chambres avec parquet, salle d'eau. Combles perdus isolés. Garage 1 voiture avec grenier au-dessus, place devant. Jardin d'environ 320 m² à l'arrière, exposé plein ouest, avec cabanon. Radiateurs électriques récents dans les chambres. Terrain 438 m².\n\nLes plus : école au bout de l'impasse, piste cyclable, bus. Les moins : un seul WC, pas de cave. Prix ferme, hors frais de notaire. DPE : D. GES : B.\n\nLe quartier a tout pour plaire : marché couvert le jeudi et le dimanche, trois écoles, collège à 600 m, médiathèque, piscine municipale et terrain de football. Un grand parc de 4 hectares avec étang et parcours de santé se trouve à cinq minutes à pied. Le bus 12 rejoint la gare en un quart d'heure, et l'accès à la rocade est immédiat. Un parking relais gratuit de 200 places facilite la vie de ceux qui travaillent en ville.",
+ "fields": {},
+ "says": {
+  "year_built": 1979,
+  "detached": false,
+  "bedrooms": 3,
+  "bathrooms": 1,
+  "single_level": false,
+  "heating": [
+   "electric",
+   "wood"
+  ],
+  "parking_spaces": 2,
+  "garden": true,
+  "garden_area": 320.0,
+  "orientations": [
+   "west"
+  ],
+  "land_area": 438.0,
+  "energy_class": "D",
+  "ghg_class": "B"
+ },
+ "open": [
+  "newness",
+  "storage_rooms"
+ ],
+ "checked": false
+}

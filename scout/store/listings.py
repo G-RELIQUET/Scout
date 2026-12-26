@@ -2,32 +2,30 @@
 
 import json
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 
 from scout.core.clock import to_text
 from scout.core.codec import to_plain
-from scout.core.decision import KEPT_CHOICES
-from scout.core.listing import Listing, ListingDraft, Origin
+from scout.core.listing import READ_FACTS, Fact, Listing, ListingDraft, Origin
 from scout.core.privacy import scrub
 from scout.core.verdict import Outcome
 from scout.store.database import Database, decode
-from scout.store.matches import ALONE_AGAINST
+from scout.store.matches import ALONE_AGAINST, KEPT, TRIES, same_text
 
 CLOSED_FOR = timedelta(days=7)
 """How long a page that says « sold » is believed, against the list of its own site."""
 
 _BY_ID = "SELECT * FROM listings WHERE id = ?"
 _BY_SOURCE = "SELECT * FROM listings WHERE source = ? AND external_id = ?"
-_KEPT = ", ".join(f"'{choice}'" for choice in KEPT_CHOICES)
 _STILL_ONLINE = f"""
     UPDATE listings SET last_seen_at = ?, withdrawn_at = NULL, closed_at = NULL,
         opened_at = iif(closed_at IS NULL, opened_at, NULL)
     WHERE id = ? AND (
         closed_at IS NULL OR closed_at < ? AND property_id NOT IN (
-            SELECT property_id FROM decisions WHERE choice NOT IN ({_KEPT})
+            SELECT property_id FROM decisions WHERE choice NOT IN ({KEPT})
         )
     )
 """  # noqa: S608, only names from this program
@@ -35,7 +33,7 @@ _TO_FOLLOW = f"""
     SELECT * FROM listings
     WHERE source = ? AND withdrawn_at IS NULL AND opened_at < ? AND (
         property_id IN (
-            SELECT property_id FROM decisions WHERE choice IN ({_KEPT})
+            SELECT property_id FROM decisions WHERE choice IN ({KEPT})
         )
         OR property_id IN (
             SELECT matches.property_id FROM matches JOIN searches ON searches.id = search_id
@@ -47,6 +45,20 @@ _TO_FOLLOW = f"""
         AND property_id NOT IN (SELECT property_id FROM decisions)
     )
     ORDER BY opened_at, id
+"""  # noqa: S608, only names from this program
+_UNREAD = f"""
+    SELECT * FROM listings
+    WHERE withdrawn_at IS NULL AND opened_at IS NOT NULL AND read_at IS NULL
+        AND description <> '' AND read_tries < {TRIES}
+        AND (
+            property_id IN (SELECT property_id FROM decisions WHERE choice IN ({KEPT}))
+            OR property_id IN (
+                SELECT matches.property_id FROM matches JOIN searches ON searches.id = search_id
+                WHERE searches.active AND outcome <> '{Outcome.DISCARDED}'
+            )
+            AND property_id NOT IN (SELECT property_id FROM decisions)
+        )
+    ORDER BY read_tries, starting_stock, first_seen_at DESC, id DESC LIMIT ?
 """  # noqa: S608, only names from this program
 _TOO_DEAR = f"""
     SELECT * FROM listings
@@ -98,15 +110,18 @@ class Listings:
         - the channel, address, title, description, photos and publication date
           change only when the draft carries one, so a bare address erases nothing;
         - a fact replaces the one with the same name and origin;
-        - a different description drops the facts read in the old one (``Origin.TEXT``
-          and ``WORDS``). ``read_at`` is cleared too, unless the draft brings a reading
-          of the new one by Claude;
+        - a different title or description drops what Claude read in the old one, and what it
+          made of it for the user's wishes. ``read_at`` is cleared too, unless the draft brings
+          a reading of the new one by Claude. The expressions found in a description
+          (``Origin.WORDS``) go with it;
         - a price different from the last one adds a row to the history.
 
         ``whole_page`` means that the draft holds all the page states, not just an
         address or an alert. ``opened_at`` is set, and the facts of the same origins
         that the page no longer states are dropped. Those read in a title or a
-        description stay with it, when the page shows none this time.
+        description stay with it, when the page shows none this time. When a field is gone
+        that a description may stand for, ``read_at`` is cleared: Claude was told not to look
+        for what this field said.
 
         Phone numbers and e-mail addresses are taken out of every text, and half an emoji
         too, that no answer of the dashboard could hold: no reader has to think of it, and
@@ -130,7 +145,9 @@ class Listings:
                     origins.add(Origin.WORDS)
                 for origin in origins:
                     _drop_facts(connection, listing_id, origin)
-            _add_facts(connection, listing_id, draft, moment)
+            _add_facts(connection, listing_id, draft.facts, moment)
+            if before is not None and not _is_read(draft) and _a_field_is_gone(connection, before):
+                _to_be_read(connection, listing_id)
             _follow_price(connection, listing_id, moment)
             listing = _read(connection, _BY_ID, listing_id)
         return Saved(listing, is_new=before is None)
@@ -205,6 +222,51 @@ class Listings:
         """Those that an active search would keep but for their price, read before then."""
         return self._all(_TOO_DEAR, source, to_text(opened_before))
 
+    def unread(self, limit: int) -> list[Listing]:
+        """Those that Claude has yet to read, the news first, and last those already asked
+        about in vain: they must not hold the others up.
+
+        Online, opened, with a description, and of interest: kept by the user, or not
+        discarded by an active search nor by the user. One that Claude left without an
+        answer ``TRIES`` times is left alone, until its page changes.
+        """
+        return self._all(_UNREAD, limit)
+
+    def read(self, listing: Listing, facts: Sequence[Fact], now: datetime) -> Listing | None:
+        """Keep what Claude found in this listing, beside what it had found in the same text: a
+        second reading is for what the page no longer says.
+
+        ``facts`` are all ``Origin.TEXT``, and never a price. None, and nothing is kept, when
+        its text is no longer the one that Claude was shown: it is still to be read. So is one
+        that has lost a field meanwhile, but what was found is kept.
+        """
+        moment = to_text(now)
+        with self._database.write() as connection:
+            if not same_text(connection, listing):
+                return None
+            _add_facts(connection, listing.id, map(_clean_fact, facts), moment)
+            again = _a_field_is_gone(connection, listing)
+            connection.execute(
+                "UPDATE listings SET read_at = ?, read_tries = 0 WHERE id = ?",
+                (None if again else moment, listing.id),
+            )
+            return _read(connection, _BY_ID, listing.id)
+
+    def not_read(self, ids: Iterable[int]) -> None:
+        """Claude was asked about these, and gave nothing back."""
+        with self._database.write() as connection:
+            connection.executemany(
+                "UPDATE listings SET read_tries = read_tries + 1 WHERE id = ?",
+                [(listing_id,) for listing_id in ids],
+            )
+
+    def read_since(self, moment: datetime) -> int:
+        """How many Claude has read since then."""
+        with self._database.read() as connection:
+            query = "SELECT count(*) FROM listings WHERE read_at >= ?"
+            (count,) = connection.execute(query, (to_text(moment),)).fetchone()
+        return count
+
     def online(self, after: int = 0, limit: int = 500) -> list[Listing]:
         """All sources together, by id. For the next batch, ``after`` is the last id."""
         return self._all(
@@ -228,6 +290,9 @@ class Listings:
             return [read_listing(connection, row) for row in rows]
 
 
+_NOT_SHOWN = ("closed_at", "read_tries")  # columns that only the store needs
+
+
 def read_listing(connection: sqlite3.Connection, row: sqlite3.Row) -> Listing:
     """A row of ``listings`` with its facts and its prices."""
     facts = connection.execute(
@@ -240,7 +305,7 @@ def read_listing(connection: sqlite3.Connection, row: sqlite3.Row) -> Listing:
     return decode(
         Listing,
         {
-            **{name: row[name] for name in row.keys() if name != "closed_at"},  # noqa: SIM118
+            **{name: row[name] for name in row.keys() if name not in _NOT_SHOWN},  # noqa: SIM118
             "starting_stock": bool(row["starting_stock"]),
             "photos": json.loads(row["photos"]),
             "facts": [{**fact, "value": json.loads(fact["value"])} for fact in facts],
@@ -260,11 +325,12 @@ def _cleaned(draft: ListingDraft) -> ListingDraft:
         title=_clean(draft.title),
         description=_clean(draft.description),
         photos=tuple(map(_whole, draft.photos)),
-        facts=tuple(
-            replace(fact, value=_clean(fact.value), quote=_clean(fact.quote))
-            for fact in draft.facts
-        ),
+        facts=tuple(map(_clean_fact, draft.facts)),
     )
+
+
+def _clean_fact(fact: Fact) -> Fact:
+    return replace(fact, value=_clean(fact.value), quote=_clean(fact.quote))
 
 
 def _clean(value: Any) -> Any:
@@ -312,11 +378,19 @@ def _complete(
     moment: str,
     whole_page: bool,
 ) -> None:
-    if draft.description not in ("", before.description):
-        _drop_facts(connection, before.id, Origin.TEXT)
+    title, description = draft.title or before.title, draft.description or before.description
+    if description != before.description:
         _drop_facts(connection, before.id, Origin.WORDS)
-        if not any(fact.origin is Origin.TEXT for fact in draft.facts):
-            connection.execute("UPDATE listings SET read_at = NULL WHERE id = ?", (before.id,))
+    if (title, description) != (before.title, before.description):
+        _drop_facts(connection, before.id, Origin.TEXT)
+        if not _is_read(draft):
+            _to_be_read(connection, before.id)
+        connection.execute("DELETE FROM opinions WHERE listing_id = ?", (before.id,))
+        connection.execute(
+            "UPDATE matches SET summary = NULL, weighed_at = NULL, weigh_tries = 0"
+            " WHERE property_id = ?",
+            (before.property_id,),
+        )
     connection.execute(
         "UPDATE listings SET channel = ?, url = ?, title = ?, description = ?, published_at = ?,"
         " photos = ?, last_seen_at = ?,"
@@ -325,8 +399,8 @@ def _complete(
         (
             draft.channel,
             draft.url or before.url,
-            draft.title or before.title,
-            draft.description or before.description,
+            title,
+            description,
             to_plain(draft.published_at or before.published_at),
             json.dumps(draft.photos or before.photos),
             moment,
@@ -337,8 +411,27 @@ def _complete(
     )
 
 
+def _is_read(draft: ListingDraft) -> bool:
+    """It comes with what Claude read in it."""
+    return any(fact.origin is Origin.TEXT for fact in draft.facts)
+
+
+def _a_field_is_gone(connection: sqlite3.Connection, before: Listing) -> bool:
+    """Whether nothing says any more what a field said, and a description may."""
+    rows = connection.execute("SELECT name FROM facts WHERE listing_id = ?", (before.id,))
+    left = {row["name"] for row in rows}
+    given = {fact.name for fact in before.facts if fact.origin is Origin.FIELD}
+    return not (given - left).isdisjoint(READ_FACTS)
+
+
+def _to_be_read(connection: sqlite3.Connection, listing_id: int) -> None:
+    connection.execute(
+        "UPDATE listings SET read_at = NULL, read_tries = 0 WHERE id = ?", (listing_id,)
+    )
+
+
 def _add_facts(
-    connection: sqlite3.Connection, listing_id: int, draft: ListingDraft, moment: str
+    connection: sqlite3.Connection, listing_id: int, facts: Iterable[Fact], moment: str
 ) -> None:
     # A fact given twice keeps its last value, as in ``merge``.
     connection.executemany(
@@ -353,7 +446,7 @@ def _add_facts(
                 fact.quote,
                 moment,
             )
-            for fact in draft.facts
+            for fact in facts
         ],
     )
 

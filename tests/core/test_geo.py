@@ -26,8 +26,8 @@ def codes(found: tuple[Town, ...]) -> set[str]:
         ("l-hay-les-roses", "94240", {"94038"}),
         ("st-herblain", None, {SAINT_HERBLAIN}),
         ("la-baule", "44500", {"44055"}),  # La Baule-Escoublac, found by its postcode
-        ("bruille-lez-marchiennes", "59490", {"59113"}),
-        ("villeneuve-dascq", "59009", {"59009"}),  # the site wrote the INSEE code
+        ("villy-lez-falaise", "14700", {"14759"}),
+        ("saint-barthelemy-danjou", "49267", {"49267"}),  # the site wrote the INSEE code
         ("vand-uvre-les-nancy", None, {"54547"}),  # the site lost the « œ »
         ("Ancenis", None, {"44003"}),  # now Ancenis-Saint-Géréon
         ("Herblay", "95220", {"95306"}),  # now Herblay-sur-Seine: same code, two names
@@ -107,6 +107,12 @@ def test_suggestions_put_the_exact_name_then_the_largest_town_first(towns: Towns
     assert SAINT_HERBLAIN in codes(tuple(towns.suggest("4480")))
     assert towns.suggest("lens")[0].name == "Lens"
     assert towns.suggest(" - ") == []
+
+
+def test_every_name_is_there_as_it_is_written_on_a_map(towns: Towns) -> None:
+    """« À Rodez » and « à Morez », a former town, are no orders: see ``presentable``."""
+    assert {"Rodez", "Villy-lez-Falaise", "Morez", "Hauts de Bienne"} <= towns.names
+    assert not {"rodez", "Appelez", ""} & towns.names
 
 
 def test_distances_are_right() -> None:

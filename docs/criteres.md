@@ -12,23 +12,43 @@ Liste validée le 23 décembre 2026. Tous les critères sont facultatifs, sauf l
 
 Un jardin peut ainsi être obligatoire pour l'un et simplement apprécié par l'autre.
 
-Parmi les annonces du même jour, celles qui remplissent tous les critères obligatoires viennent avant celles qui sont « à vérifier ». Puis celle qui remplit le plus de souhaits vient en premier. À partir du jalon 4, la note calculée après lecture passe avant.
+Parmi les annonces du même jour, celles qui remplissent tous les critères obligatoires viennent avant celles qui sont « à vérifier ». Puis la mieux notée vient en premier.
+
+## Décrire sa recherche avec ses mots
+
+Pour une nouvelle recherche, vous pouvez écrire ce que vous cherchez : « Maison avec 3 chambres à moins de 20 km d'Angers, 300 000 € maximum. Si possible un jardin d'au moins 300 m², au calme. » Claude remplit le formulaire à votre place.
+
+- Ce que vous demandez devient obligatoire. Ce que vous espérez (« si possible », « idéalement ») devient souhaité.
+- Le type de bien et le prix sont toujours obligatoires. Si vous les espériez seulement, Scout vous le signale, pour que vous élargissiez votre choix.
+- Ce qu'aucun critère ne dit, comme « au calme », devient un souhait libre.
+- Ce qui n'entre pas dans le formulaire, comme « à 30 minutes en train », est affiché avec la raison. Rien n'est laissé de côté en silence.
+- Un critère dont vous ne parlez pas reste indifférent. Claude ne devine rien.
+
+Rien n'est enregistré avant votre accord : relisez le formulaire, corrigez-le, puis enregistrez-le.
+
+## La note
+
+Chaque annonce affiche un pourcentage, sa note : la part de votre recherche qu'elle remplit. Chaque critère et chaque souhait libre compte autant, en entier s'il est rempli, à moitié s'il reste à vérifier, pour rien sinon. Ce n'est pas un avis sur le bien.
+
+Scout la calcule lui-même. Claude ne note pas : il dit si l'annonce répond à vos souhaits libres, mots de l'annonce à l'appui, et résume le bien en une phrase.
+
+Une annonce écartée n'a pas de note. Celle dont Scout n'a pas lu la page non plus : son adresse ne dit presque rien.
 
 ## Quand l'annonce ne dit rien
 
 Beaucoup d'annonces oublient l'étage, l'exposition ou le balcon. Si un critère obligatoire n'est pas renseigné, Scout garde l'annonce avec l'étiquette « à vérifier ». Un réglage « strict », critère par critère, permet d'écarter aussi ces annonces.
 
-Une réponse partielle laisse aussi la question ouverte. « Chauffage collectif » ne dit pas quelle énergie, et « bien loué » ne dit pas s'il y a un viager : l'annonce est « à vérifier ».
+Une réponse partielle laisse aussi la question ouverte. « Chauffage collectif » ne dit pas quelle énergie : l'annonce est « à vérifier ».
 
 Le réglage « strict » attend que Scout ait tout lu : la fiche, puis la description quand le critère en dépend. Avant cela, une information absente est seulement « pas encore lue », et l'annonce reste « à vérifier ». Une annonce dont Scout n'a pas pu ouvrir la fiche reste dans ce cas.
 
-Quand aucun champ ne répond mais que la description en parle, Scout montre la phrase : « Stationnement à vérifier, le texte dit : … ». Il ne conclut pas tout seul, car « garage » peut être là pour dire qu'il n'y en a pas. Dès le jalon 4, Claude lira la phrase.
+Quand aucun champ ne répond mais que la description en parle, Scout montre la phrase : « Stationnement à vérifier, le texte dit : … ». Il ne conclut pas tout seul, car « garage » peut être là pour dire qu'il n'y en a pas. Claude lit ensuite la description et tranche, si elle le permet.
 
-Jusque-là, le réglage « strict » n'aurait aucun effet sur les critères que la description peut préciser. « Ma recherche » ne le propose donc que pour les autres, comme le prix ou les photos.
+Scout vérifie chaque réponse de Claude avec des mots français. Une annonce écrite dans une autre langue reste donc « à vérifier » pour presque tout.
 
 ## Liste
 
-Origine de l'information : **champ** (donnée structurée de l'annonce), **texte** (description lue par Claude, à partir du jalon 4), **calcul**, **public** (données ouvertes de l'État).
+Origine de l'information : **champ** (donnée structurée de l'annonce), **texte** (description lue par Claude), **calcul**, **public** (données ouvertes de l'État).
 
 ### Projet
 
@@ -45,7 +65,7 @@ Une maison « semi-individuelle » partage un mur avec sa voisine : elle ne comp
 
 Un bien construit il y a plus de cinq ans est ancien, même si l'annonce ne le dit pas.
 
-Une vente ordinaire va sans dire. Si la description ne contient aucun mot de ce que vous excluez, l'annonce convient. Si elle en contient un, l'annonce est « à vérifier », avec la phrase.
+Une vente ordinaire va sans dire. Si la description ne contient aucun mot de ce que vous excluez, l'annonce convient. Si elle en contient un, l'annonce est « à vérifier », avec la phrase. Claude la lit ensuite. S'il confirme, mots de l'annonce à l'appui, elle est écartée. Si ces mots ne suffisent pas, elle reste « à vérifier ».
 
 ### Localisation
 
@@ -150,7 +170,7 @@ Un mot obligatoire est reconnu au singulier comme au pluriel. Un mot interdit n'
 
 ### Souhaits libres
 
-Un champ de texte : « lumineux, au calme, charme de l'ancien, pas de lotissement ». Claude évalue chaque souhait et cite le passage qui justifie sa réponse. Prévu pour la 1.0.
+Une liste, un souhait par ligne : « au calme », « charme de l'ancien », « pas de lotissement ». Vingt au plus. Pour chacun, Claude cherche dans l'annonce ce qui y répond et cite le passage. Un souhait n'écarte jamais une annonce.
 
 ## Exemple de recherche
 
@@ -166,4 +186,4 @@ Recherche fictive, pour montrer comment les niveaux se combinent.
 | Classe énergie (DPE) | D ou mieux | Souhaité |
 | Garage, parking, box | Oui | Souhaité |
 | Exposition | Sud | Souhaité |
-| Souhaits libres | « au calme, pas de lotissement » | Souhaité |
+| Souhaits libres | « au calme », « pas de lotissement » | Souhaité |

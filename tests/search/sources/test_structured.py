@@ -126,10 +126,10 @@ def test_a_page_is_read_even_badly_written():
 def test_a_page_written_to_be_read_for_hours_is_given_up(piece, monkeypatch):
     """Some of them are read at once by the latest versions of Python: that is fine too."""
     monkeypatch.setattr(structured, "_LONGEST_READING", 0.2)
-    start = time.perf_counter()
+    start = time.process_time()
     with suppress(SiteChangedError):
         read_html(piece * (400_000 // len(piece)))
-    assert time.perf_counter() - start < 5
+    assert time.process_time() - start < 5
 
 
 def test_the_time_of_a_page_is_watched_from_one_end_to_the_other(monkeypatch):

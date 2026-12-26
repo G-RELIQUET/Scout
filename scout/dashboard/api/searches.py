@@ -6,6 +6,7 @@ from datetime import timedelta
 
 from fastapi import APIRouter
 
+from scout.brain import understand_search
 from scout.core.criteria import (
     CRITERIA,
     Between,
@@ -27,7 +28,13 @@ from scout.core.criteria import (
     Words,
     WorstClass,
 )
-from scout.core.errors import CriteriaError, ToFix
+from scout.core.errors import (
+    TRIES_AGAIN,
+    BrainError,
+    BudgetReachedError,
+    CriteriaError,
+    ToFix,
+)
 from scout.core.french import duration, euros, measure, number
 from scout.core.geo import Towns
 from scout.core.listing import LABELS, Kind
@@ -40,13 +47,18 @@ from scout.dashboard.schemas import (
     SearchReceived,
     SearchSaved,
     SearchSent,
+    SentenceReceived,
+    UnderstoodSent,
 )
 
 router = APIRouter()
-_LAST_MILESTONE = 3  # finished. What later ones judge is shown as not ready
-_READING = 4  # the one in which Claude reads the descriptions
+_LAST_MILESTONE = 4  # finished. What later ones judge is shown as not ready
 _BY = {TravelMode.CAR: "en voiture", TravelMode.WALK: "à pied"}
 _MAIN = ("kind", "cities", "radius", "travel_time", "price")
+_LIMIT_REACHED = (
+    "Votre consommation Claude a atteint la limite fixée pour Scout, qui vous laisse le reste."
+    " Remplissez le formulaire vous-même, ou réessayez après la remise à zéro."
+)
 
 
 @router.get("/criteria")
@@ -75,6 +87,26 @@ def create(tools: Using, wanted: SearchReceived) -> SearchSaved:
     return _save(tools, wanted)
 
 
+@router.post("/searches/understand")
+async def understand(tools: Using, wanted: SentenceReceived) -> UnderstoodSent:
+    """A sentence of the user, as a form for them to check. Nothing is saved.
+
+    Claude reads it, on their subscription, and takes a few seconds: no thread waits for it.
+    When it can't, 400 with the reason, as for any ``ScoutError``, and without what only the
+    loop does by itself.
+    """
+    model = tools.settings.claude.sentence_model
+    try:
+        found = await understand_search.understand(
+            tools.brain, wanted.text, tools.towns, model=model
+        )
+    except BudgetReachedError as error:
+        raise BudgetReachedError(_LIMIT_REACHED) from error
+    except BrainError as error:
+        raise BrainError(str(error).replace(f" {TRIES_AGAIN}", "")) from error
+    return UnderstoodSent(search=found.search.to_plain(), unclear=list(found.unclear))
+
+
 @router.put("/searches/{search_id}")
 def replace(tools: Using, search_id: Id, wanted: SearchReceived) -> SearchSaved:
     """Same rules as ``create``. 404 when there is no such search."""
@@ -99,7 +131,6 @@ def _form(spec: CriterionSpec) -> CriterionForm:
         bounds=list(spec.bounds),
         unit=spec.unit,
         ready=spec.judged_from <= _LAST_MILESTONE,
-        strict=not spec.described or _LAST_MILESTONE >= _READING,
     )
 
 

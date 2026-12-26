@@ -51,4 +51,5 @@ def test_the_essential_is_found_in_a_real_page(source, url, towns):
     assert known.land_area if known.kind is Kind.LAND else known.living_area
     assert bool(draft.title) is (source.info.key in {"iad", "safti"})  # who has a real one
     assert "(" not in draft.title  # nor a postcode
-    assert len(scrub(draft.description)) > 100
+    nothing_written = "<div>...<br" in text  # what Citya shows for an agency that wrote nothing
+    assert (len(scrub(draft.description)) > 100) is not nothing_written

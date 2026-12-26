@@ -14,7 +14,7 @@ from scout.dashboard.api import install
 from scout.dashboard.api.tools import Tools, Unable
 from scout.dashboard.schemas import SearchReceived
 from scout.store import Store
-from tests.fakes import START, FakeClock
+from tests.fakes import START, FakeBrain, FakeClock
 
 
 @pytest.fixture
@@ -27,6 +27,7 @@ def app(tmp_path) -> FastAPI:
         settings=Settings(),
         loop_is_running=lambda: False,
         web=httpx2.Client(transport=httpx2.MockTransport(lambda request: httpx2.Response(500))),
+        brain=FakeBrain(),
     )
     install(app, tools)
     return app

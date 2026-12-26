@@ -136,6 +136,9 @@ def test_the_description_is_the_whole_one():
         "Au quatrième et dernier étage, cet appartement s’ouvre sur un parc."
     )
     assert "Copropriété de 24 lots." in description.splitlines()
+    # The page has it twice, for the printer then for the screen, and buttons below.
+    assert description.count("Copropriété") == 1
+    assert description.endswith("camille@safti.example")
 
 
 def test_the_area_of_a_plot_is_not_one_to_live_in():

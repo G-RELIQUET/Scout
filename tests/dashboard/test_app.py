@@ -26,6 +26,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from scout.brain.runtime import Reply
 from scout.core.errors import DashboardError, StoreError
 from scout.core.geo import Towns
 from scout.core.lock import FolderLock, is_held
@@ -39,7 +40,8 @@ from scout.dashboard.auth import Keys
 from scout.search import service
 from scout.store import Store
 from scout.store.database import MIGRATIONS, upgrade
-from tests.fakes import FakeClock
+from tests.brain.fake_claude import usage_report
+from tests.fakes import FakeBrain, FakeClock
 
 HERE = "http://127.0.0.1:5757"
 WINDOWS = sys.platform == "win32"
@@ -74,6 +76,7 @@ def app(keys, tmp_path) -> FastAPI:
         settings=Settings(),
         loop_is_running=lambda: False,
         web=httpx2.Client(transport=httpx2.MockTransport(lambda request: httpx2.Response(500))),
+        brain=FakeBrain(),
     )
     return create_app(tools, keys, 5757)
 
@@ -255,7 +258,7 @@ def live(
     port: int,
     visit: Callable[[str], object] = str,
     how: str = "SIGTERM",
-    **options: bool,
+    **options: object,
 ) -> list[str]:
     """Run the server, visit the address that the browser is given, and stop. What was said."""
     said, visits = [], []
@@ -335,15 +338,22 @@ def test_an_ignored_signal_stays_ignored(home, port):
 
 
 def test_it_runs_on_the_same_kind_of_loop_everywhere(home, port, monkeypatch):
-    """That of Windows may stop listening for good when a visitor hangs up too soon."""
-    kinds = []
+    """That of Windows may stop listening for good when a visitor hangs up too soon. But there,
+    it is the only one that can start a program: Claude keeps it.
+    """
+    loops = []
 
-    def with_its_loop(*tools: object) -> FastAPI:
-        app = create_app(*tools)
+    class Watched:
+        async def ask(self) -> None:
+            loops.append(asyncio.get_running_loop())
+
+    def with_its_loop(tools: Tools, *others: object) -> FastAPI:
+        app = create_app(tools, *others)
 
         @app.get("/loop")
         async def loop() -> None:
-            kinds.append(isinstance(asyncio.get_running_loop(), asyncio.SelectorEventLoop))
+            loops.append(asyncio.get_running_loop())
+            await tools.brain.ask()
 
         return app
 
@@ -351,8 +361,41 @@ def test_it_runs_on_the_same_kind_of_loop_everywhere(home, port, monkeypatch):
         httpx2.get(f"{address.partition('#')[0]}loop", trust_env=False).raise_for_status()
 
     monkeypatch.setattr(dashboard, "create_app", with_its_loop)
+    live(home, port, visit, brain=Watched())
+    pages, claude = loops
+    assert isinstance(pages, asyncio.SelectorEventLoop)
+    assert claude is not pages
+    assert claude.is_closed(), "nothing goes on once it has stopped"
+    if WINDOWS:
+        assert isinstance(claude, asyncio.ProactorEventLoop)
+
+
+@pytest.mark.parametrize(("spent", "answered"), [("haiku", True), ("sonnet", False)])
+def test_a_sentence_waits_for_the_limits_of_its_own_model(home, port, monkeypatch, spent, answered):
+    """The loop asks other models: when their week is over, the user may still write a search."""
+
+    class SpentClaude:
+        def __init__(self, folder: Path) -> None:
+            assert folder == home.empty
+
+        async def usage(self) -> dict[str, object]:
+            return usage_report(**{spent: 100})
+
+        async def ask(self, prompt: str, *, model: str, **_: object) -> Reply:
+            return Reply({"criteria": {}, "wishes": [], "unclear": []}, model, 1, 1, 1)
+
+    answers = []
+
+    def visit(address: str) -> None:
+        with visitor(address) as browser:
+            browser.headers["authorization"] = f"Bearer {exchange(address)}"
+            answers.append(browser.post("api/searches/understand", json={"text": "Une maison"}))
+
+    monkeypatch.setattr(dashboard, "Claude", SpentClaude)
     live(home, port, visit)
-    assert kinds == [True]
+    (answer,) = answers
+    assert answer.is_success is answered, answer.text
+    assert answered or "limite" in answer.json()["message"]
 
 
 def test_it_starts_again_at_once_with_the_same_key(home, port):

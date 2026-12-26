@@ -1,11 +1,11 @@
 """Fixed expressions of a description, in sentences invented for the tests."""
 
-from time import perf_counter
+from time import process_time
 
 import pytest
 
 from scout.core.listing import Channel, Fact, Kind, ListingDraft, Origin
-from scout.search.words import with_words
+from scout.search.words import says_sold, with_words
 
 
 def said(
@@ -110,6 +110,89 @@ def test_the_title_counts_too_and_only_for_a_house():
 
 def test_a_text_written_to_slow_scout_down_takes_a_moment():
     text = "maison " * 20_000 + "a" * 100_000 + " " * 100_000 + "maison de " * 20_000
-    started = perf_counter()
+    started = process_time()
     assert said(text) is None
-    assert perf_counter() - started < 2
+    assert process_time() - started < 2
+
+
+def announced(description: str, title: str = "", site: str = "Exemple") -> bool:
+    draft = ListingDraft(
+        source="exemple",
+        external_id="A1",
+        channel=Channel.SITE,
+        title=title,
+        description=description,
+    )
+    return says_sold(draft, site)
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "_ VENDU avec EXEMPLE BREVIGNY _. Cette jolie maison offre trois chambres.",
+        "VENDU AVEC EXEMPLE BREVIGNY-SUR-LOIRE_. Cette jolie maison",
+        "Vendu avec notre agence. Maison de trois chambres.",
+        "_ SOUS COMPROMIS _ Maison de trois chambres",
+        "*** Sous compromis avec Exemple ***. Maison de trois chambres",
+        "SOUS COMPROMIS BREVIGNY – À deux pas de la gare",
+        "Sous compromis.\nMaison de trois chambres",
+        "Compromis signé avec Exemple. Maison de trois chambres",
+        "Promesse de vente signée. Maison de trois chambres",
+        "Maison au calme. !!!! TROP TARD, SOUS COMPROMIS !!!! Trois chambres.",
+        "🔴 SOUS OFFRE 🔴 Maison de trois chambres",
+        "SOUS OFFRE - MAISON BOURGEOISE",
+        "Offre acceptée ! Maison de trois chambres",
+        "Déjà vendu ! Maison de trois chambres",
+        "VENDU\n\nMaison de trois chambres",
+        "Maison vendue. Ce bien a été vendu par notre équipe.",
+        "Ce bien a été vendu par notre équipe. Vous vendez ? Appelez-nous.",
+        "Vendu",
+    ],
+)
+def test_a_listing_may_announce_that_the_home_is_sold(description):
+    assert announced(description)
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "",
+        "Maison de trois chambres avec jardin.",
+        "Vendu loué, 650 € par mois.",
+        "VENDUE LOUÉE - Maison de trois chambres",
+        "Maison vendue, louée 650 € par mois.",
+        "Maison vendue\nlouée 650 € par mois",
+        "*** Vendue entièrement meublée ***",
+        "Vendu avec deux garages.",
+        "Vendu avec un exemple de plan.",
+        "Bien vendu par notre agence en exclusivité.",  # it is the one that sells it
+        "Appartement vendu occupé",
+        "Maison vendue en l'état.",
+        "Bien vendu en viager.",
+        "Une maison saine, sans aucun compromis.",
+        "Le parfait compromis entre la ville et la campagne.",
+        "Compromis idéal entre la ville et la campagne.",
+        "Vous pouvez signer le compromis dès maintenant.",
+        "Trois lots, dont un sous compromis.",  # the others are for sale
+        "Le garage a été vendu. La maison reste disponible.",
+        "Offre de prêt refusée : la maison est de nouveau disponible.",
+        "Vendeurs pressés ! Maison de trois chambres",
+        "Sous comble, une chambre.",
+    ],
+)
+def test_a_home_is_never_said_to_be_sold_in_doubt(description):
+    assert not announced(description)
+
+
+def test_the_title_may_announce_it_too_and_each_network_has_its_name():
+    assert announced("Maison de trois chambres.", "Sous compromis - Maison à Angers")
+    assert not announced("Maison de trois chambres.", "Maison à Angers")
+    assert announced("Vendu avec Century 21 Brevigny", site="Century 21")
+    assert not announced("Vendu avec Century 21 Brevigny", site="Exemple")
+
+
+def test_marks_by_the_thousand_do_not_slow_scout_down():
+    text = "!*" * 50_000 + "- " * 50_000 + "ce bien " * 20_000 + "sous\u00a0" * 20_000
+    started = process_time()
+    assert not announced(text, text)
+    assert process_time() - started < 2

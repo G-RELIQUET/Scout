@@ -16,6 +16,7 @@ import {
   link,
   number,
   onStatus,
+  percent,
   refill,
   refreshStatus,
   start,
@@ -28,7 +29,6 @@ const OLD = 30 * MINUTE; // it reads the gauge every quarter of an hour at least
 
 const since = (iso) => Date.now() - Date.parse(iso);
 const today = () => new Date().toDateString(); // « demain à 9 h 00 » is only true for a day
-const percent = (value) => `${value}\u202f%`;
 
 /** An element that `draw(values)` fills each time that `read(status)` gives other values. What had
  *  the focus there keeps it, or gives it to the first sentence of the page. */
@@ -57,11 +57,11 @@ function sentences({ silent, sentence }) {
 }
 
 /** A check, it works. A cross, stopped. A question, nobody knows yet. */
-function signOf({ silent, alive, status, lacks, next_pass_at, working_on }) {
+function signOf({ silent, alive, status, lacks, next_pass_at, searching, reading }) {
   if (silent) return "unknown";
   if (!alive) return "not_met";
   if (status === "paused" || lacks) return "pause";
-  return next_pass_at || working_on.length ? "met" : "unknown";
+  return next_pass_at || searching || reading ? "met" : "unknown";
 }
 
 const signed = (finding, picture = finding) =>
@@ -139,7 +139,7 @@ function showButtons(status) {
   }
   // Already looking: this one waits in its place, and keeps the focus.
   const search = buttons.querySelector("[data-kind=run_now]");
-  if (search) search.ariaDisabled = status.working_on.length ? "true" : null;
+  if (search) search.ariaDisabled = status.searching ? "true" : null;
 }
 
 function button(kind) {
@@ -216,15 +216,16 @@ function tell(status) {
 
 const plan = part(
   h("section"),
-  ({ gauge, five_hour_max_percent, weekly_max_percent }) => ({
+  ({ gauge, usage, five_hour_max_percent, weekly_max_percent }) => ({
     today: today(),
+    usage,
     fiveHours: gauge && { ...gauge.five_hour, over: since(gauge.five_hour.resets_at) > 0 },
     week: gauge && { ...gauge.weekly, over: since(gauge.weekly.resets_at) > 0 },
     stops: [five_hour_max_percent, weekly_max_percent],
     readAt: gauge?.read_at,
     old: gauge && since(gauge.read_at) > OLD,
   }),
-  ({ fiveHours, week, stops, readAt, old }) => [
+  ({ usage, fiveHours, week, stops, readAt, old }) => [
     h("h2", {}, "Votre abonnement Claude"),
     h("p", { class: "text" }, whyItStops(...stops)),
     readAt ? [
@@ -237,8 +238,18 @@ const plan = part(
     ] : h("p", { class: "text" },
       "Scout ne connaît pas votre consommation pour l'instant. Tant qu'il ne la connaît pas, il" +
       " ne demande rien à Claude."),
+    h("p", { class: "text" }, whatItTook(usage)),
   ],
 );
+
+/** Scout's own share. The gauges above count everything. */
+function whatItTook({ read, questions, tokens }) {
+  if (!questions) return "Depuis sept jours, Scout n'a rien demandé à Claude.";
+  const listings = read > 0 ? `, qui a lu ${count(read, "annonce")}` : "";
+  return `Depuis sept jours, Scout a posé ${count(questions, "question")} à Claude${listings}.` +
+    ` Cela représente ${count(tokens, "token")}, l'unité dans laquelle Claude compte ce qu'il lit` +
+    " et ce qu'il écrit.";
+}
 
 function whyItStops(fiveHours, week) {
   const where = fiveHours === week

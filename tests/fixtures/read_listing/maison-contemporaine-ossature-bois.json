@@ -1,0 +1,30 @@
+{
+ "id": "maison-contemporaine-ossature-bois",
+ "title": "Maison contemporaine ossature bois",
+ "description": "Cette annonce vous est présentée par un conseiller indépendant du réseau Les Clés du Nord, agent commercial immatriculé au registre spécial des agents commerciaux, sans détention de fonds. Créé en 1994, le réseau compte aujourd'hui 320 conseillers et 14 000 clients accompagnés. Notre engagement : un seul interlocuteur, du premier appel à la remise des clés, un suivi chaque semaine et une photographe professionnelle offerte à tous nos vendeurs.\n\nMaison contemporaine à ossature bois de 2017, basse consommation. 156 m² de surface utile dont 128 m² habitables. De plain-pied : séjour-cuisine de 52 m², trois chambres, bureau, salle de bains, salle d'eau, buanderie. À l'étage : une grande pièce de 28 m² sous combles à finir (chambre, salle de jeux…). Poêle à granulés étanche canalisé, radiateurs électriques d'appoint dans les salles d'eau, chauffe-eau thermodynamique, VMC double flux.\n\nGarage double + carport. Terrain de 9 a 80 ca, arboré, avec terrasse de 40 m² exposée sud-ouest et potager. Cuve de récupération d'eau de pluie. Lotissement calme de 12 maisons, toutes différentes. Vendue avec ou sans le mobilier.\n\nDPE A. GES A. Contact : Agence Nouvel Horizon, Aubergris.\n\nBon à savoir : taxe d'enlèvement des ordures ménagères comprise dans la taxe foncière, collecte sélective le mardi, déchetterie à 4 km. La fibre optique est déployée dans la commune depuis 2021. Assurance habitation, déménageurs, serruriers, nous tenons à votre disposition une liste de professionnels de confiance. Et parce que vendre et acheter en même temps se prépare, nous calons ensemble les dates des deux signatures.\n\nLe secteur se transforme : la ville aménage une piste cyclable sécurisée, une halle gourmande et un groupe scolaire de 12 classes, dont l'ouverture est prévue à la rentrée 2028. Un programme neuf de 60 logements, avec balcons, jardins et parking en sous-sol, sortira de terre de l'autre côté du boulevard. De quoi soutenir la valeur des biens voisins : le prix au mètre carré a progressé de 14 % en cinq ans.",
+ "fields": {},
+ "says": {
+  "year_built": 2017,
+  "living_area": 128.0,
+  "single_level": true,
+  "bedrooms": 3,
+  "bathrooms": 2,
+  "parking_spaces": 3,
+  "land_area": 980.0,
+  "outdoor_spaces": [
+   "terrace"
+  ],
+  "orientations": [
+   "south",
+   "west"
+  ],
+  "energy_class": "A",
+  "ghg_class": "A"
+ },
+ "open": [
+  "garden",
+  "heating",
+  "newness"
+ ],
+ "checked": false
+}

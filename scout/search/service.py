@@ -10,22 +10,33 @@ from functools import partial
 from types import FrameType
 from typing import Any
 
+from scout.brain.calls import Asks, Brain
 from scout.brain.guard import Guard
+from scout.brain.read_listing import read_listings
 from scout.brain.runtime import Claude
+from scout.brain.score_listing import weigh_listings
 from scout.core.clock import Clock, SystemClock
 from scout.core.errors import StoreError
 from scout.core.geo import load_towns
 from scout.core.lock import FolderLock
 from scout.core.paths import Home
 from scout.core.scope import Scope
-from scout.core.settings import Settings
-from scout.core.state import Control, ControlKind, PauseReason
+from scout.core.settings import ClaudeSettings, Settings
+from scout.core.state import Control, ControlKind, PauseReason, TaskName
 from scout.search.fetch import Web
 from scout.search.loop import Handler, Loop, Task
 from scout.search.rules import judge, nowhere, scope_of
 from scout.search.sources import SOURCES
 from scout.search.sources.base import Source
-from scout.search.steps import Doors, Kit, collect, is_welcome, judge_again
+from scout.search.steps import (
+    Doors,
+    Kit,
+    Reader,
+    ReadingPass,
+    collect,
+    is_welcome,
+    judge_again,
+)
 from scout.store import Store
 
 log = logging.getLogger(__name__)
@@ -69,12 +80,16 @@ def assemble(
     """All the parts that the user gets, around the database of this folder."""
     store = Store.open(home.database)
     store.sources.register(source.info for source in SOURCES)
+    store.matches.one_more_try()
     kit = Kit(store=store, towns=load_towns(), clock=clock, judge=judge)
     web = Web(store, home.cache, settings.search, clock)
+    claude = Claude(home.empty)
+    guard = Guard(claude, settings.claude, clock)
+    brain = Brain(claude, guard, store.brain_calls, clock)
     loop = Loop(
         store,
-        Guard(Claude(home.empty), settings.claude, clock),
-        tasks(settings, kit, SOURCES, web),
+        guard,
+        tasks(settings, kit, SOURCES, web, reader(brain, settings.claude)),
         clock,
         handlers(kit, SOURCES),
         settings=settings,
@@ -84,15 +99,36 @@ def assemble(
     return loop, web
 
 
-def tasks(settings: Settings, kit: Kit, sources: Sequence[Source], web: Doors) -> tuple[Task, ...]:
+def reader(brain: Asks, settings: ClaudeSettings) -> Reader:
+    """The questions of the reading pass, each to the model that the settings give it."""
+    return Reader(
+        read=partial(read_listings, brain, model=settings.reading_model),
+        weigh=partial(weigh_listings, brain, model=settings.scoring_model),
+    )
+
+
+def tasks(
+    settings: Settings, kit: Kit, sources: Sequence[Source], web: Doors, reader: Reader
+) -> tuple[Task, ...]:
     """What the loop does. Milestone 5 adds the mailbox and what the user sends."""
+    reading = ReadingPass(kit, reader)
     return (
         Task(
-            name="sites",
+            name=TaskName.SITES,
             label="Visite des sites",
             every=timedelta(minutes=settings.search.interval_minutes),
             at_most=timedelta(hours=2),
             run=partial(collect, kit, sources, web),
+        ),
+        Task(
+            name=TaskName.READING,
+            label="Lecture des annonces",
+            every=timedelta(minutes=1),
+            at_most=timedelta(hours=1),
+            run=reading.run,
+            needs_claude=True,
+            wanted=reading.wanted,
+            wind_down=reading.wind_down,
         ),
     )
 

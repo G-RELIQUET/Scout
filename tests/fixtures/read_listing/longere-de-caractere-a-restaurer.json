@@ -1,0 +1,28 @@
+{
+ "id": "longere-de-caractere-a-restaurer",
+ "title": "Longère de caractère à restaurer",
+ "description": "Pourquoi passer par nous ? Parce que depuis trois générations, notre maison familiale connaît chaque rue, chaque notaire et chaque artisan du secteur. Nos bureaux, installés au rez-de-chaussée d'un bel hôtel particulier de la Grand-Place, vous accueillent du lundi au samedi. Vente, location, gestion, syndic : tout se fait sur place, et nos clients reviennent. 97 % d'avis positifs, cela ne s'invente pas.\n\nLongère du XVIIIe siècle en pierre du pays, attenante à une ancienne forge (propriété du voisin). Elle comprend une grande pièce à vivre avec cheminée monumentale et four à pain, une cuisine, une chambre et une salle d'eau de plain-pied ; à l'étage, grenier de 90 m² aménageable sur toute la longueur. Dépendances : appentis, ancienne porcherie. Environ 85 m² habitables à ce jour, possibilité de doubler la surface. Gros œuvre sain, mais tout le second œuvre est à reprendre : électricité, plomberie, isolation. Poêle à fioul en appoint.\n\nJardin de curé de 200 m² devant, et parcelle de 26 ares de l'autre côté du chemin. DPE vierge (consommations non exploitables). Assainissement non conforme. Ni garage ni cave. Un vrai lieu de caractère, à 10 min de Courbeville.\n\nIci, on vit au rythme des saisons. La commune, 1 900 habitants, a gardé son école, sa boulangerie, sa pharmacie et une maison médicale ouverte en 2022. Les sentiers partent vers les étangs et la forêt ; les cavaliers trouveront deux centres équestres, les golfeurs un 18 trous à dix minutes. L'autoroute est à 9 km et la première gare à 7 km, avec un train direct toutes les heures.\n\nBon à savoir : taxe d'enlèvement des ordures ménagères comprise dans la taxe foncière, collecte sélective le mardi, déchetterie à 4 km. La fibre optique est déployée dans la commune depuis 2021. Assurance habitation, déménageurs, serruriers, nous tenons à votre disposition une liste de professionnels de confiance. Et parce que vendre et acheter en même temps se prépare, nous calons ensemble les dates des deux signatures.",
+ "fields": {},
+ "says": {
+  "detached": false,
+  "bedrooms": 1,
+  "bathrooms": 1,
+  "single_level": true,
+  "storage_rooms": [
+   "attic"
+  ],
+  "living_area": 85.0,
+  "condition": "major_works",
+  "heating": [
+   "other"
+  ],
+  "garden": true,
+  "garden_area": 200.0,
+  "parking_spaces": 0
+ },
+ "open": [
+  "land_area",
+  "newness"
+ ],
+ "checked": false
+}

@@ -953,7 +953,7 @@
       gap: var(--s1);
       align-content: start;
 
-      & > :is(.reasons, .marks, .note) {
+      & > :is(.summary, .reasons, .marks, .note) {
         margin-top: var(--s2);
       }
       & > .small {
@@ -979,8 +979,9 @@
     & h2 a:not(:hover) {
       text-decoration: none;
     }
-    & .reasons {
+    & :is(.summary, .reasons) {
       font-size: var(--small);
+      text-wrap: pretty;
     }
   }
   .estate[data-gone] .photo {
@@ -1133,7 +1134,7 @@
       grid-area: 1 / 1;
       width: 34%;
     }
-    & .number {
+    & :is(.number, .score) {
       position: absolute;
       right: var(--s3);
       bottom: var(--s3);
@@ -1148,6 +1149,11 @@
       font-weight: 600;
       font-variant-numeric: tabular-nums;
     }
+    & .score {
+      inset: var(--s3) auto auto var(--s3);
+      font-size: var(--small);
+      font-weight: 700;
+    }
   }
 
   /* --- State and floating parts ----------------------------------------------------- */
@@ -1161,6 +1167,7 @@
     padding: var(--s4) var(--s5);
     border-radius: var(--card);
     background: var(--sunken);
+    overflow-wrap: anywhere; /* it may quote a word longer than the line */
 
     & > .icon {
       margin-top: 0.125rem;

@@ -142,9 +142,9 @@ Demandez-lui d'abord d'arrêter Scout et son tableau de bord s'ils tournent (`Ct
 
 ### Ce que Scout fait aujourd'hui
 
-Toutes les deux heures tant qu'il tourne, il relève les annonces de vente de cinq réseaux d'agences (Safti, IAD, Orpi, Foncia, Citya) et les compare aux critères de la personne. Son tableau de bord sert à régler la recherche, à trier les annonces, à suivre celles qu'elle garde, et à voir les sites en panne. Il lit la consommation Claude, s'arrête à 80 % de la limite de 5 heures ou de celle de la semaine, et reprend après la remise à zéro.
+Toutes les deux heures tant qu'il tourne, il relève les annonces de vente de cinq réseaux d'agences (Safti, IAD, Orpi, Foncia, Citya) et les compare aux critères de la personne. Claude lit ensuite la description de celles qui peuvent convenir : il y cherche ce que la page ne dit pas ailleurs, comme l'exposition ou les travaux, juge les souhaits écrits librement et résume le bien en une phrase. Scout affiche la part de la recherche que le bien remplit, en pourcentage. Son tableau de bord sert à décrire la recherche, en une phrase ou dans un formulaire, à trier les annonces, à suivre celles qu'elle garde, et à voir les sites en panne. Il lit la consommation Claude, s'arrête à 80 % de la limite de 5 heures ou de celle de la semaine, et reprend après la remise à zéro.
 
-Il ne fait pas encore lire les descriptions à Claude : les critères qui en dépendent, comme l'exposition ou l'état, restent « à vérifier ». Il ne connaît ni Leboncoin, ni SeLoger, ni les agences indépendantes. Il ne contacte personne. La suite est dans [docs/roadmap.md](docs/roadmap.md), sans date : n'en donnez pas.
+Il ne connaît ni Leboncoin, ni SeLoger, ni les agences indépendantes. Il ne contacte personne. La suite est dans [docs/roadmap.md](docs/roadmap.md), sans date : n'en donnez pas.
 
 ## 2. Contribuer au code
 

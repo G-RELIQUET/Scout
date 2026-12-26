@@ -1,10 +1,10 @@
 # Cadrage
 
-État au 23 décembre 2026 : cadrage validé. Le [jalon 1](roadmap.md#jalon-1-socle), le socle, le [jalon 2](roadmap.md#jalon-2-collecte), la collecte, et le [jalon 3](roadmap.md#jalon-3-tableau-de-bord), le tableau de bord, sont écrits et en essai.
+État au 24 décembre 2026 : cadrage validé. Les quatre premiers [jalons](roadmap.md) sont écrits et en essai : le socle, la collecte, le tableau de bord et la lecture par Claude.
 
 ## Ce que Scout fait
 
-Scout cherche un logement à votre place. Vous décrivez votre recherche une fois. Tant qu'il tourne, il relève les nouvelles annonces plusieurs fois par jour, écarte celles qui ne correspondent pas, dit pourquoi il garde les autres, puis les range dans un tableau de bord. La note viendra avec la lecture par Claude, au jalon 4. Il tourne sur votre ordinateur, avec votre propre abonnement Claude.
+Scout cherche un logement à votre place. Vous décrivez votre recherche une fois. Tant qu'il tourne, il relève les nouvelles annonces plusieurs fois par jour, écarte celles qui ne correspondent pas, dit pourquoi il garde les autres, puis les range, notées, dans un tableau de bord. Il tourne sur votre ordinateur, avec votre propre abonnement Claude.
 
 Il se compose de deux moitiés indépendantes, reliées par une base de données :
 
@@ -40,7 +40,7 @@ Un fichier `scout.yaml` existe aussi, mais il est facultatif et ne contient que 
 
 - **Les règles d'Anthropic excluent un site en ligne.** Une application tierce ne peut ni proposer la connexion Claude.ai, ni faire passer des requêtes par l'abonnement de ses utilisateurs ([règles officielles](https://code.claude.com/docs/en/legal-and-compliance)). Un site « connectez votre compte Claude » est donc impossible. Les mêmes règles précisent qu'elles n'empêchent pas un utilisateur de se connecter à Claude Code, non modifié, avec son propre abonnement. Scout s'appuie sur ce cas, mais elles ne parlent pas explicitement d'un outil local comme lui (voir [Risques](#risques)).
 - **Un serveur commun changerait la nature du projet.** Il rassemblerait les annonces pour tous les utilisateurs, comme Jinka, condamné en 2025 pour ses extractions sur SeLoger ([détails](sources.md#cadre-légal)).
-- **Les recherches restent chez vous.** Elles sont enregistrées sur votre machine, sans serveur Scout. Une partie en sort pour que Scout fonctionne : votre phrase de départ et vos souhaits vont à Claude, chez Anthropic ; l'adresse d'un trajet va au service public de l'IGN ; OpenStreetMap et les sites consultés voient la zone recherchée.
+- **Les recherches restent chez vous.** Elles sont enregistrées sur votre machine, sans serveur Scout. Une partie en sort pour que Scout fonctionne : votre phrase de départ, vos souhaits et vos critères (sans le budget ni le lieu cherché) vont à Claude, chez Anthropic ; l'adresse d'un trajet va au service public de l'IGN ; OpenStreetMap et les sites consultés voient la zone recherchée.
 
 En contrepartie, Scout ne travaille que si l'ordinateur est allumé et sa fenêtre ouverte, et le tableau de bord ne s'ouvre que sur cet ordinateur. À la reprise, Scout rattrape son retard : la plupart des réseaux publient la liste complète de leurs annonces, et les e-mails attendent dans la boîte. Une annonce publiée puis retirée pendant l'arrêt lui échappe, et d'autres peuvent lui échapper sur les sites sans liste complète.
 
@@ -78,6 +78,7 @@ En contrepartie, Scout ne travaille que si l'ordinateur est allumé et sa fenêt
 | D20 | Installation guidée | Une phrase écrite dans Claude Code suffit : il installe Scout, vérifie et guide. Première version au jalon 1, complétée à chaque jalon | Validé |
 | D21 | Critères | [Liste](criteres.md) de 40 critères pour la 1.0, trois niveaux d'exigence, règle « à vérifier » | Validé |
 | D22 | Apparence | Blanc, noir et gris, grandes photos, dans l'esprit de [Mobbin](https://mobbin.com). La couleur reste aux photos ([détails](design.md)) | Validé |
+| D23 | Note | Un pourcentage calculé par Scout, sans Claude : la part de la recherche que le bien remplit. Chaque critère et chaque souhait compte autant, à moitié s'il reste à vérifier ([détails](criteres.md#la-note)) | Proposé |
 
 Conséquence de D1 : aucun accord particulier n'est demandé aux contributeurs. Signer ses commits suffit.
 

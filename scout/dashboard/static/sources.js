@@ -281,13 +281,13 @@ const portals = () =>
 let last = null;
 
 /** During a pass, and once it has ended, the rows tell what came out of it. */
-async function follow({ runs, silent, working_on, lacks }) {
+async function follow({ runs, silent, searching, lacks }) {
   if (searchless !== (lacks === "search")) {
     searchless = !searchless;
     if (rows.size) sumUp();
   }
   const news = JSON.stringify(runs[0] ?? null);
-  if (silent || (news === last && !working_on.length)) return;
+  if (silent || (news === last && !searching)) return;
   const isFirst = last === null;
   last = news;
   if (isFirst) return;

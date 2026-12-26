@@ -7,6 +7,9 @@ what happened, then what to do. Technical detail goes to the log, never here.
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+TRIES_AGAIN = "Scout réessaiera tout seul."
+"""True of the loop, which goes on. Not told to who waits for an answer in front of a page."""
+
 
 class ScoutError(Exception):
     """Base class. ``str(error)`` can be shown to the user as is."""
@@ -60,8 +63,12 @@ class GaugeUnreadableError(BrainError):
     """The usage gauge gave no figure Scout understands."""
 
 
-class BudgetReachedError(BrainError):
-    """The guard refused the call: the user's own work comes first."""
+class NotNowError(BrainError):
+    """The guard turned the question down. Nothing was sent, and who asked is not to blame."""
+
+
+class BudgetReachedError(NotNowError):
+    """A limit is reached: the user's own work comes first."""
 
 
 class BrainReplyError(BrainError):

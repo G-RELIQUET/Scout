@@ -181,6 +181,9 @@ export const number = (value) => NUMBER.format(value);
 /** « 92 m² ». */
 export const area = (value) => `${number(value)}\u202fm²`;
 
+/** « 80 % ». */
+export const percent = (value) => `${number(value)}\u202f%`;
+
 /** `count(3, "chambre")` is « 3 chambres ». `many` for an irregular plural. */
 export const count = (value, one, many = `${one}s`) =>
   `${number(value)}\u00a0${value < 2 ? one : many}`;
@@ -619,13 +622,13 @@ function stateOf(status) {
   }
   if (status.lacks === "search") return ["paused", "Aucune recherche", "/recherche"];
   if (status.lacks === "site") return ["paused", "Sites éteints", "/sources"];
-  const { problems, unread, sites, working_on } = status;
+  const { problems, unread, sites, searching, reading } = status;
   if (problems.length > unread.length) return ["trouble", count(problems.length, "problème")];
   if (unread.length && unread.length === sites.length) {
     return ["trouble", "Aucun site lu", "/sources"];
   }
-  if (working_on.length) return ["running", "Recherche en cours"];
-  if (!unread.length) return ["running", "En marche"];
+  if (searching) return ["running", "Recherche en cours"];
+  if (!unread.length) return ["running", reading ? "Claude lit des annonces" : "En marche"];
   return ["partly", `En marche, sauf ${count(unread.length, "site")}`, "/sources"];
 }
 

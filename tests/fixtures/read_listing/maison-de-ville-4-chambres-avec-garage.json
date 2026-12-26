@@ -1,0 +1,27 @@
+{
+ "id": "maison-de-ville-4-chambres-avec-garage",
+ "title": "Maison de ville 4 chambres avec garage",
+ "description": "Fermez les yeux et imaginez : un café au soleil du matin, les enfants qui partent à l'école à vélo, les amis qui restent dîner, un livre près de la fenêtre quand il pleut. C'est cette vie-là que nous vendons, bien plus que des murs. Les propriétaires y ont passé dix-sept années heureuses et cherchent aujourd'hui, avec un peu de nostalgie, des acquéreurs qui l'aimeront autant qu'eux. Ils vous raconteront volontiers les petites histoires du lieu.\n\nCoup de cœur assuré pour cette maison de ville des années 20, à deux rues de la place du marché de Courbeville-la-Forêt ! Derrière sa façade de briques se cachent 128 m² habitables répartis sur trois niveaux.\n\nAu rez-de-chaussée, un hall aux carreaux de ciment dessert le salon et la salle à manger en enfilade (cheminées d'époque, parquet point de Hongrie), puis une cuisine aménagée ouvrant sur une courette de 25 m². Au premier, deux chambres et une salle de bains avec baignoire sur pieds. Au second, deux autres chambres et une salle d'eau refaite l'an passé. Cave voûtée saine, buanderie. Un garage fermé, à deux pas, complète le bien.\n\nChaudière gaz de 2022, double vitrage partout, toiture révisée. Pas de jardin, mais le parc municipal et ses terrains de tennis sont au bout de la rue. Écoles à 200 m, gare à 12 min à pied, futur tramway annoncé pour 2029.\n\nHonoraires à la charge du vendeur. DPE : E (254 kWh/m²/an). GES : E (51 kg CO2/m²/an). Estimation des coûts annuels d'énergie : entre 2 380 € et 3 260 €. Votre conseiller, indépendant du réseau Les Clés du Nord, immatriculé au RSAC, vous répond aussi le samedi.\n\nUn projet ne s'improvise pas : notre courtier partenaire étudie gratuitement votre financement et vous répond sous 48 heures. À titre d'exemple, pour un emprunt de 200 000 € sur 20 ans au taux de 3,20 %, la mensualité est d'environ 1 130 € hors assurance. Un crédit vous engage et doit être remboursé. Vérifiez vos capacités de remboursement avant de vous engager. Frais de notaire estimés à 7,5 % du prix dans l'ancien.",
+ "fields": {},
+ "says": {
+  "year_built": 1920,
+  "living_area": 128.0,
+  "bedrooms": 4,
+  "bathrooms": 2,
+  "single_level": false,
+  "storage_rooms": [
+   "cellar"
+  ],
+  "parking_spaces": 1,
+  "heating": [
+   "gas"
+  ],
+  "garden": false,
+  "energy_class": "E",
+  "ghg_class": "E"
+ },
+ "open": [
+  "newness"
+ ],
+ "checked": false
+}

@@ -5,10 +5,12 @@ from pathlib import Path
 
 import pytest
 
+from scout.core.criteria import Between, Commune, Communes, Criterion, Level, OneOf, Search
 from scout.core.decision import Choice, Decision
 from scout.core.errors import StoreError
 from scout.core.listing import Channel, Fact, Facts, ListingDraft, Origin, PricePoint
 from scout.core.privacy import REMOVED
+from scout.core.verdict import Outcome, Verdict
 from scout.store import Store
 from scout.store.database import Database
 from scout.store.listings import Known, Listings
@@ -217,6 +219,16 @@ def test_a_different_description_drops_what_was_read_in_the_old_one(listings, ma
     assert {fact.origin for fact in after.facts} == {FIELD, ADDRESS}
 
 
+def test_a_different_title_is_another_text(listings, mark):
+    """What Claude quotes may come from it."""
+    listing = listings.save(FULL, START).listing
+    mark("read_at", listing.id)
+    after = listings.save(replace(BARE, title="Maison sans jardin"), LATER).listing
+    assert after.read_at is None
+    assert TEXT not in {fact.origin for fact in after.facts}
+    assert WORDS in {fact.origin for fact in after.facts}, "its description still says it"
+
+
 def test_a_different_description_may_bring_its_own_reading(listings, mark):
     listing = listings.save(FULL, START).listing
     mark("read_at", listing.id)
@@ -256,6 +268,39 @@ def test_words_no_longer_in_the_title_are_dropped(listings):
     )
     after = listings.save(replace(BARE, title="Maison"), LATER, whole_page=True).listing
     assert after.facts == ()
+
+
+GARDEN_FIELD = Fact("garden", True, FIELD)
+GARDEN_READ = Fact("garden", True, TEXT, "jardin clos")
+PRICE_FIELD = Fact("price", 300_000, FIELD)
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "stays_read"),
+    [
+        ([GARDEN_FIELD, PRICE_FIELD], [PRICE_FIELD], False),  # nobody says it any more
+        ([GARDEN_FIELD, PRICE_FIELD], [replace(GARDEN_FIELD, value=False), PRICE_FIELD], True),
+        ([GARDEN_FIELD, PRICE_FIELD, GARDEN_READ], [PRICE_FIELD], True),  # Claude did
+        ([PRICE_FIELD, Fact("photo_count", 4, FIELD)], [PRICE_FIELD], True),  # no text tells it
+    ],
+)
+def test_what_a_field_no_longer_says_is_to_be_read(listings, mark, before, after, stays_read):
+    """Claude was told not to look for it. The home would be discarded for a lost field."""
+    page = replace(BARE, description="Maison avec jardin clos.")
+    listing = listings.save(replace(page, facts=tuple(before)), START, whole_page=True).listing
+    mark("read_at", listing.id)
+    listings.not_read([listing.id] * 3)
+    saved = listings.save(replace(page, facts=tuple(after)), LATER, whole_page=True).listing
+    assert (saved.read_at is not None) is stays_read
+
+
+def test_a_page_that_comes_with_its_reading_needs_no_other(listings, mark):
+    page = replace(BARE, description="Maison avec jardin clos.")
+    listing = listings.save(replace(page, facts=(GARDEN_FIELD,)), START, whole_page=True).listing
+    mark("read_at", listing.id)
+    read = Fact("condition", "good", TEXT, "Maison")
+    draft = replace(page, facts=(PRICE_FIELD, read))
+    assert listings.save(draft, LATER, whole_page=True).listing.read_at is not None
 
 
 def test_the_same_description_stays_read(listings, mark):
@@ -414,3 +459,147 @@ def test_online_listings_come_in_batches(listings):
     first = listings.online(limit=3)
     assert [listing.id for listing in first] == [ids[0], ids[2], ids[3]]
     assert [listing.id for listing in listings.online(after=first[-1].id, limit=3)] == [ids[4]]
+
+
+# --- Read by Claude --------------------------------------------------------------
+
+
+SEARCH = Search(
+    name="Maison",
+    criteria=(
+        Criterion("kind", Level.REQUIRED, OneOf(frozenset({"house"}))),
+        Criterion("cities", Level.REQUIRED, Communes((Commune("44109", "Nantes", "44000"),))),
+        Criterion("price", Level.REQUIRED, Between(maximum=350_000)),
+    ),
+)
+
+
+@pytest.fixture
+def store(path) -> Store:
+    return Store.open(path)
+
+
+@pytest.fixture
+def add(store):
+    """An opened listing with a description, and what an active search concludes about it."""
+    names = iter("ABCDEFGHIJ")
+    search = store.searches.save(SEARCH, START).id
+
+    def write(outcome: Outcome | None = Outcome.KEPT, moment=START, stock=False, **changes):
+        draft = replace(FULL, external_id=next(names), facts=(), **changes)
+        listing = store.listings.save(draft, moment, starting_stock=stock, whole_page=True).listing
+        if outcome:
+            store.matches.save(search, {listing.property_id: Verdict(outcome, ())}, moment)
+        return listing
+
+    return write
+
+
+def unread(store: Store) -> list[str]:
+    return [listing.external_id for listing in store.listings.unread(100)]
+
+
+def test_claude_reads_what_may_interest_the_user_the_news_first(store, add):
+    stock = add(stock=True)
+    old, recent = add(), add(Outcome.TO_CHECK, LATER)
+    for outcome in (Outcome.DISCARDED, None):
+        add(outcome)
+    add(description="")
+    withdrawn = add()
+    store.listings.withdraw([withdrawn.id], LATER)
+    bare = replace(FULL, external_id="never opened")
+    store.listings.save(bare, LATER)
+    assert unread(store) == [one.external_id for one in (recent, old, stock)]
+    assert len(store.listings.unread(2)) == 2
+
+
+@pytest.mark.parametrize("choice", list(Choice))
+def test_the_choice_of_the_user_comes_before_the_one_of_the_search(store, add, choice):
+    kept, discarded = add(), add(Outcome.DISCARDED)
+    for one in (kept, discarded):
+        store.decisions.save(one.property_id, Decision(choice=choice, decided_at=LATER))
+    wanted = choice in (Choice.TO_CONTACT, Choice.VISIT_PLANNED, Choice.VISITED)
+    assert set(unread(store)) == ({kept.external_id, discarded.external_id} if wanted else set())
+
+
+def test_nothing_is_read_for_a_search_put_aside(store, add):
+    add()
+    (search,) = store.searches.all()
+    store.searches.save(replace(search, active=False), LATER)
+    assert unread(store) == []
+
+
+def test_a_second_reading_completes_the_first(store, add):
+    """It is asked for what the page no longer says: the rest was found in the same text."""
+    listing = add()
+    good, garden = Fact("condition", "good", TEXT, "bon"), Fact("garden", True, TEXT, "jardin")
+    assert store.listings.read(listing, [good, garden], LATER).facts == (good, garden)
+    large = Fact("garden", True, TEXT, "grand jardin")
+    after = store.listings.read(listing, [large], LATER)
+    assert (after.facts, after.read_at) == ((good, large), LATER)
+    assert unread(store) == []
+    assert store.listings.read_since(LATER) == 1
+    assert store.listings.read_since(LATER + timedelta(seconds=1)) == 0
+
+
+def test_a_reading_with_nothing_in_it_is_not_asked_for_again(store, add):
+    assert store.listings.read(add(), (), LATER).read_at == LATER
+    assert unread(store) == []
+
+
+@pytest.mark.parametrize("change", [{"description": "Maison refaite."}, {"title": "Villa"}])
+def test_a_reading_of_an_older_text_is_not_kept(store, add, change):
+    """The site changed the page while Claude was reading."""
+    listing = add()
+    store.listings.save(replace(BARE, external_id=listing.external_id, **change), LATER)
+    assert store.listings.read(listing, (Fact("garden", True, TEXT, "jardin"),), LATER) is None
+    assert unread(store) == [listing.external_id]
+    assert store.listings.get(listing.id).facts == ()
+
+
+def test_no_way_to_reach_someone_comes_back_with_a_quote(store, add):
+    quote = "jardin, appelez le 06 12 34 56 78"
+    after = store.listings.read(add(), (Fact("garden", True, TEXT, quote),), LATER)
+    assert after.facts[0].quote == f"jardin, appelez le {REMOVED}"
+
+
+def test_a_listing_without_an_answer_does_not_hold_the_others_up(store, add):
+    stock, recent = add(stock=True), add(moment=LATER)
+    store.listings.not_read([recent.id])
+    assert unread(store) == [stock.external_id, recent.external_id]
+
+
+def test_a_listing_that_claude_cannot_read_is_left_alone(store, add):
+    listing, other = add(), add()
+    for _ in range(3):
+        assert listing.external_id in unread(store)
+        store.listings.not_read([listing.id])
+    assert unread(store) == [other.external_id]
+    draft = replace(BARE, external_id=listing.external_id, description="Un autre texte.")
+    store.listings.save(draft, LATER)
+    assert listing.external_id in unread(store), "another text, another chance"
+
+
+def test_a_field_lost_while_claude_was_reading_is_still_looked_for(store, add):
+    """It was told not to: the page said it, when the question was asked."""
+    page = replace(FULL, external_id=add().external_id, facts=(GARDEN_FIELD, PRICE_FIELD))
+    shown = store.listings.save(page, START, whole_page=True).listing
+    store.listings.save(replace(page, facts=(PRICE_FIELD,)), START, whole_page=True)
+    good = Fact("condition", "good", TEXT, "bon")
+    kept = store.listings.read(shown, [good], LATER)
+    assert good in kept.facts
+    assert unread(store) == [shown.external_id]
+    assert store.listings.read(kept, [], LATER).read_at == LATER, "once is enough"
+    store.listings.save(page, START, whole_page=True)
+    store.listings.save(replace(page, facts=(PRICE_FIELD,)), LATER, whole_page=True)
+    assert store.listings.read(shown, [GARDEN_READ], LATER).read_at == LATER, "Claude said it"
+
+
+def test_a_page_that_loses_a_field_gets_another_chance_too(store, add):
+    listing = add()
+    page = replace(FULL, external_id=listing.external_id, facts=(GARDEN_FIELD, PRICE_FIELD))
+    store.listings.save(page, START, whole_page=True)
+    store.listings.not_read([listing.id] * 3)
+    assert unread(store) == []
+    store.listings.save(replace(page, facts=(PRICE_FIELD,)), LATER, whole_page=True)
+    assert unread(store) == [listing.external_id]

@@ -12,7 +12,7 @@ from scout.core.criteria import Level
 from scout.core.decision import Choice, Decision
 from scout.core.listing import Fact, Kind, Origin
 from scout.core.state import SourceInfo
-from scout.core.verdict import Finding, Judgment, Verdict, decide
+from scout.core.verdict import Finding, Judgment, Verdict, decide, wish_key
 from tests.fakes import START, a_search
 
 NBSP = "\u202f"
@@ -179,6 +179,7 @@ def test_a_card_shows_what_its_listing_says(card, search_id, store):
         "links": [{"source": "Safti", "url": "https://agence.example/annonces/A1", "online": True}],
         "online": True,
         "opened": True,
+        "unreadable": False,
         "first_seen_at": "2026-12-23T09:00:00Z",
         "published_at": "2026-12-22T09:00:00Z",
         "drawer": {"search_id": search_id, "tab": "new"},
@@ -300,13 +301,21 @@ def test_a_town_read_in_an_address_is_properly_written(card, said, city):
     assert card(**NOTHING | {"kind": "house"} | said)["city"] == city
 
 
-def test_the_reasons_come_in_the_order_of_the_criteria(add, inbox):
+def test_the_reasons_come_in_the_order_of_the_criteria_then_of_the_wishes(
+    add, inbox, store, search_id
+):
     quote = Judgment(
         "garden", Level.WISHED, Finding.MET, "Jardin", strict=True, quote="grand jardin clos"
     )
     others = judged(energy_class="unknown", kind="met", rooms="met").judgments
-    verdict = Verdict(decide(others), (quote, *others), score=81.6, summary="Belle maison.")
-    add(verdict=verdict)
+    wishes = [
+        Judgment(wish_key(wish), Level.WISHED, Finding.UNKNOWN, "L'annonce n'en dit rien")
+        for wish in ("Lumineux", "Au calme")
+    ]
+    judgments = (*wishes, quote, *others)
+    home = add(verdict=Verdict(decide(others), judgments, score=81.6))
+    listing = store.board.estate(home).listings[0]
+    store.matches.weighed(search_id, listing, judgments, "Belle maison.", START)
     (card,) = inbox()["estates"]
     shown = card["verdict"]
     assert (shown["outcome"], shown["label"]) == ("to_check", "à vérifier")
@@ -316,9 +325,29 @@ def test_the_reasons_come_in_the_order_of_the_criteria(add, inbox):
         "Pièces",
         "Jardin",
         "Classe énergie (DPE)",
+        "Lumineux",
+        "Au calme",
     ]
     garden = shown["reasons"][2]
     assert (garden["quote"], garden["strict"], garden["level"]) == (quote.quote, True, "wished")
+
+
+@pytest.mark.parametrize(
+    ("opened", "origin", "states"),
+    [
+        (False, Origin.ADDRESS, (False, False)),
+        (True, Origin.ADDRESS, (True, True)),
+        (True, Origin.FIELD, (True, False)),
+    ],
+)
+def test_a_page_that_scout_could_not_read_is_told_from_the_others(
+    add, inbox, page, opened, origin, states
+):
+    """« Pas encore lue » would be a promise."""
+    home = add(opened=opened, options={"facts": (Fact("kind", "house", origin),)})
+    [card], [listing] = inbox()["estates"], page(home)["listings"]
+    for shown in (card, listing, page(home)["card"]):
+        assert (shown["opened"], shown["unreadable"]) == states
 
 
 def test_the_names_of_the_sites_are_read_once(add, inbox, store, monkeypatch):
@@ -372,6 +401,7 @@ def test_the_page_of_a_property_says_all_that_is_known(add, page, clock, store):
         "description": "Maison de ville avec jardin.",
         "online": True,
         "opened": True,
+        "unreadable": False,
         "published_at": None,
         "first_seen_at": "2026-12-23T09:00:00Z",
         "last_seen_at": "2026-12-24T09:00:00Z",

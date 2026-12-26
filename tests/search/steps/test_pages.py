@@ -307,6 +307,16 @@ def test_a_page_that_says_sold_needs_no_other_one(world, site):
     assert (world.online(), world.state().status) == (set(), SourceStatus.WORKING)
 
 
+def test_a_text_that_announces_the_sale_counts_as_much_as_the_page(world, site):
+    site.sell("A1").description = "*** Sous compromis *** Maison de trois chambres."
+    site.sell("A2").description = "Maison vendue louée."
+    world.collect()
+    assert (world.online(), world.state().status) == ({"A2"}, SourceStatus.WORKING)
+    site.adverts["A2"].description = "VENDU avec notre agence. Maison de trois chambres."
+    world.collect(after=DAY + HOUR)
+    assert world.online() == set(), "a home that the user follows may be sold too"
+
+
 @pytest.mark.parametrize("trouble", [{"at_the_door": GONE}, {"in_the_page": GONE}])
 def test_a_site_out_of_order_does_not_empty_what_the_user_follows(world, site, trouble):
     """It sends every page to « Nous revenons bientôt », or answers 404 everywhere."""

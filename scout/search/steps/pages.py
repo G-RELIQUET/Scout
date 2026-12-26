@@ -27,7 +27,7 @@ from scout.search.steps.judging import (
     may_please,
 )
 from scout.search.steps.kit import DAY, Visit, aside
-from scout.search.words import with_words
+from scout.search.words import says_sold, with_words
 
 log = logging.getLogger(__name__)
 
@@ -136,6 +136,8 @@ def _read(visit: Visit, listing: Listing, page: Page) -> None:
         _site_works(visit)  # first: this page, the proof, comes back after a power cut
         # The address stays the one of the list: the next survey is compared with it.
         draft = replace(draft, url=listing.url)
+        if says_sold(draft, visit.source.info.label):
+            raise SoldError("Ce bien est vendu, ou sous compromis.")
         draft = with_words(draft, draft.known.kind or listing.known.kind)
         saved = kit.store.listings.save(draft, kit.clock.now(), whole_page=True)
     except SoldError:

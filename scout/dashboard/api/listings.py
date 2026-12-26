@@ -11,7 +11,7 @@ from scout.core.decision import Choice
 from scout.core.geo import Towns
 from scout.core.listing import LABELS, Facts, Kind, Listing
 from scout.core.mentions import mention
-from scout.core.verdict import Outcome, Verdict
+from scout.core.verdict import Outcome, wish_of
 from scout.dashboard.api import wording
 from scout.dashboard.api.decisions import describe
 from scout.dashboard.api.tools import Chosen, Id, Offset, Tools, Unable, Using
@@ -81,7 +81,7 @@ def inbox(
                 tools,
                 _tidy(estate, tools.towns),
                 sites,
-                _verdict(search, estate.verdicts[search_id]),
+                _verdict(search, estate),
                 here,
             )
             for estate in drawer.estates
@@ -112,9 +112,7 @@ def estate(tools: Using, estate_id: Id, search_id: Chosen = None) -> EstatePage:
     found = _tidy(found, tools.towns)
     sites, searches = _sites(tools), tools.store.searches.all(active_only=True)
     verdicts = {
-        search.id: _verdict(search, found.verdicts[search.id])
-        for search in searches
-        if search.id in found.verdicts
+        search.id: _verdict(search, found) for search in searches if search.id in found.verdicts
     }
     first = verdicts.get(search_id) or next(iter(verdicts.values()), None)
     return EstatePage(
@@ -216,6 +214,7 @@ def _card(
         ],
         online=bool(online),
         opened=first.opened_at is not None,
+        unreadable=_unreadable(first),
         first_seen_at=first.first_seen_at,
         published_at=first.published_at,
         drawer=drawer,
@@ -238,6 +237,7 @@ def _listing(tools: Tools, listing: Listing, sites: Mapping[str, str]) -> Listin
         description=listing.description,
         online=listing.withdrawn_at is None,
         opened=listing.opened_at is not None,
+        unreadable=_unreadable(listing),
         published_at=listing.published_at,
         first_seen_at=listing.first_seen_at,
         last_seen_at=listing.last_seen_at,
@@ -246,6 +246,10 @@ def _listing(tools: Tools, listing: Listing, sites: Mapping[str, str]) -> Listin
         facts=wording.facts(listing),
         prices=[Price(price=point.price, seen_at=point.seen_at) for point in listing.prices],
     )
+
+
+def _unreadable(listing: Listing) -> bool:
+    return listing.opened_at is not None and not listing.page_read
 
 
 def _missing(estate: Estate) -> list[Missing]:
@@ -265,8 +269,9 @@ def _missing(estate: Estate) -> list[Missing]:
     ]
 
 
-def _verdict(search: Search, verdict: Verdict) -> SearchVerdict:
-    order = list(CRITERIA)
+def _verdict(search: Search, estate: Estate) -> SearchVerdict:
+    verdict = estate.verdicts[search.id]
+    order = {key: rank for rank, key in enumerate(CRITERIA)}
     return SearchVerdict(
         search_id=search.id,
         search=search.name,
@@ -277,13 +282,15 @@ def _verdict(search: Search, verdict: Verdict) -> SearchVerdict:
         reasons=[
             Reason(
                 key=judgment.key,
-                label=CRITERIA[judgment.key].label,
+                label=wish_of(judgment.key) or CRITERIA[judgment.key].label,
                 level=judgment.level,
                 finding=judgment.finding,
                 strict=judgment.strict,
                 text=judgment.reason,
                 quote=judgment.quote,
             )
-            for judgment in sorted(verdict.judgments, key=lambda each: order.index(each.key))
+            for judgment in sorted(
+                verdict.judgments, key=lambda each: order.get(each.key, len(order))
+            )
         ],
     )

@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter
@@ -19,6 +19,7 @@ from scout.core.state import (
     RunOutcome,
     SourceState,
     SourceStatus,
+    TaskName,
 )
 from scout.dashboard.api.tools import Id, Tools, Unable, Using
 from scout.dashboard.schemas import (
@@ -27,7 +28,9 @@ from scout.dashboard.schemas import (
     GaugeSent,
     RunSent,
     StatusSent,
+    UsageSent,
 )
+from scout.store import Store
 
 router = APIRouter()
 _RESTART = "Pour le relancer, tapez « scout run » dans un terminal."
@@ -59,13 +62,14 @@ def status(tools: Using) -> StatusSent:
     """
     loop = _Loop(tools.clock.now(), tools.loop_is_running(), tools.store.loop.read())
     last, news = loop.last, loop.news
-    sites, runs = tools.store.sources.all(), tools.store.runs.latest(10)
+    sites, runs = tools.store.sources.all(), tools.store.runs.latest(10, TaskName.SITES)
+    last_ones = list(_last_passes(tools.store))
     since = tools.store.searches.active_since()
     lacks = _lacks(since, sites)
     passes = [run for run in runs if since and run.started_at >= since]
     limits = settings_in_use(tools, last).claude
     sentence = _sentence(loop, lacks)
-    problems = _problems(loop, sites, runs, tools.store.searches.changed_at())
+    problems = _problems(loop, sites, last_ones, tools.store.searches.changed_at())
     return StatusSent(
         version=__version__,
         demo=tools.demo is not None,
@@ -75,13 +79,15 @@ def status(tools: Using) -> StatusSent:
         pause_reason=news.pause_reason if news else None,
         resume_at=news.resume_at if news else None,
         lacks=lacks,
-        working_on=list(news.working_on) if news else [],
+        searching=bool(news) and TaskName.SITES in news.working_on,
+        reading=bool(news) and TaskName.READING in news.working_on,
         starting=bool(news and since) and (_is_due(news) or _is_asked_to_look(tools)),
         looked=any(run.outcome is RunOutcome.DONE for run in passes),
         judged_at=tools.store.controls.last_answered(ControlKind.SEARCH_CHANGED),
         next_pass_at=news.next_pass_at if news else None,
         seen_at=last.heartbeat_at if last else None,
         gauge=_gauge(last),
+        usage=_usage(tools),
         five_hour_max_percent=limits.five_hour_max_percent,
         weekly_max_percent=limits.weekly_max_percent,
         problems=[problem for problem in problems if problem not in sentence],
@@ -200,8 +206,10 @@ def _activity(news: LoopSnapshot, now: datetime, lacks: str | None) -> str:
         )
     if lacks:
         return f"Scout est en marche, mais ne cherche rien. {_LACKS[lacks]}"
-    if news.working_on:
+    if TaskName.SITES in news.working_on:
         return "Scout est en marche. Il cherche de nouvelles annonces en ce moment."
+    if TaskName.READING in news.working_on:
+        return "Scout est en marche. Il fait lire des annonces à Claude en ce moment."
     if news.next_pass_at:
         return f"Scout est en marche. Il retournera voir les sites {when(news.next_pass_at, now)}."
     return "Scout est en marche."
@@ -213,21 +221,41 @@ def _gauge(last: LoopSnapshot | None) -> GaugeSent | None:
     return GaugeSent.model_validate(last.gauge, from_attributes=True)
 
 
+def _usage(tools: Tools) -> UsageSent:
+    week = tools.clock.now() - timedelta(days=7)
+    calls = tools.store.brain_calls.since(week)
+    return UsageSent(
+        read=tools.store.listings.read_since(week),
+        questions=len(calls),
+        tokens=sum((call.input_tokens or 0) + (call.output_tokens or 0) for call in calls),
+    )
+
+
 def _problems(
-    loop: _Loop, sites: list[SourceState], runs: list[Run], changed_at: datetime | None
+    loop: _Loop, sites: list[SourceState], last_ones: list[Run], changed_at: datetime | None
 ) -> list[str]:
     found = [_SILENT] if loop.is_silent else []
     if loop.news and loop.news.brain_problem:
         found.append(loop.news.brain_problem)
     if loop.news:
-        found += _last_words(sites, runs, changed_at)
+        found += _last_words(sites, last_ones, changed_at)
     return found + [
         _describe_trouble(site, loop.now) for site in sites if site.enabled and site.problem
     ]
 
 
+def _last_passes(store: Store) -> Iterator[Run]:
+    """The last one of each task. A reading that went wrong is past once nothing waits for
+    Claude any more: the next one, days later maybe, will have other listings to read."""
+    for task in TaskName:
+        for run in store.runs.latest(1, task):
+            is_past = task is TaskName.READING and run.report.errors
+            if not is_past or store.waits_for_claude():
+                yield run
+
+
 def _last_words(
-    sites: list[SourceState], runs: list[Run], changed_at: datetime | None
+    sites: list[SourceState], last_ones: list[Run], changed_at: datetime | None
 ) -> Iterator[str]:
     """What the last pass of each task says of itself, until the next one begins.
 
@@ -235,7 +263,7 @@ def _last_words(
     that went to its end only complains of a search, which may have changed since.
     """
     labels = tuple(f"{site.info.label} : " for site in sites)
-    for run in {run.task: run for run in reversed(runs)}.values():
+    for run in last_ones:
         is_past = run.outcome is RunOutcome.DONE and changed_at and changed_at > run.started_at
         if not is_past:
             yield from (error for error in run.report.errors if not error.startswith(labels))
@@ -253,7 +281,6 @@ def _run(run: Run, loop: _Loop) -> RunSent:
     outcome = run.outcome or (None if loop.runs else RunOutcome.INTERRUPTED)
     report = run.report
     return RunSent(
-        task=run.task,
         started_at=run.started_at,
         finished_at=run.finished_at,
         outcome=outcome,

@@ -3,6 +3,7 @@
 import asyncio
 import heapq
 import itertools
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -50,6 +51,61 @@ def a_listing(*texts: Fact, options: dict[str, Any] | None = None, **fields: Any
         }
         | (options or {})
     )
+
+
+class FakeBrain:
+    """Gives these answers in turn, in place of ``Brain``. An exception is raised.
+
+    An answer outside the format would never come from Claude Code, which has it written
+    again: ``strict=False`` to see what would happen all the same.
+    """
+
+    def __init__(self, *answers: Any, strict: bool = True) -> None:
+        self.answers = list(answers)
+        self.asked: list[dict[str, Any]] = []  # the arguments of each question
+        self._strict = strict
+
+    async def ask(
+        self,
+        task: str,
+        prompt: str,
+        *,
+        system: str,
+        schema: Mapping[str, Any],
+        model: str,
+        effort: str = "low",
+        seconds: float = 120.0,
+    ) -> Any:
+        question = {"task": task, "prompt": prompt, "system": system, "schema": schema}
+        self.asked.append(question | {"model": model, "effort": effort, "seconds": seconds})
+        assert self.answers, f"one question too many: {prompt[:200]}"
+        answer = self.answers.pop(0)
+        if isinstance(answer, BaseException):
+            raise answer
+        assert not self._strict or (wrong := misfit(answer, schema)) is None, wrong
+        return answer
+
+
+def misfit(answer: Any, schema: Mapping[str, Any], place: str = "answer") -> str | None:
+    """The first part of an answer that its format refuses, or None. For our own formats."""
+    kinds = {"object": dict, "array": list, "string": str, "boolean": bool, "integer": int}
+    kind = kinds.get(schema["type"], (int, float))
+    if not isinstance(answer, kind) or (kind is not bool and isinstance(answer, bool)):
+        return f"{place} is not of type {schema['type']}: {answer!r}"
+    if "enum" in schema and answer not in schema["enum"]:
+        return f"{place} is not one of {schema['enum']}: {answer!r}"
+    parts: list[tuple[Any, Mapping[str, Any], str]] = []
+    if schema["type"] == "array":
+        parts = [(one, schema["items"], f"{place}[{n}]") for n, one in enumerate(answer)]
+    if schema["type"] == "object":
+        if missing := set(schema["required"]) - answer.keys():
+            return f"{place} lacks {sorted(missing)}"
+        if unknown := answer.keys() - schema["properties"].keys():
+            return f"{place} has {sorted(unknown)}, which is not in the format"
+        parts = [
+            (one, schema["properties"][name], f"{place}.{name}") for name, one in answer.items()
+        ]
+    return next(filter(None, (misfit(*part) for part in parts)), None)
 
 
 class FakeClock:

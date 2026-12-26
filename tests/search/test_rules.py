@@ -179,8 +179,8 @@ CASES = [
             "Type de vente à vérifier, le texte dit :",
         ),
         (WORDLESS, UNKNOWN, "Type de vente non précisé"),
-        # Claude has read the text, and has not said what kind of sale it is.
-        (online(description="Au calme.", read_at=NOW), UNKNOWN, "Type de vente non précisé"),
+        # Claude has read the text, and has found nothing of the sort.
+        (online(description="Au calme.", read_at=NOW), MET, NOT_A_WORD),
     ),
     *about(
         "cities",
@@ -556,7 +556,7 @@ CASES = [
         "views",
         one_of("open"),
         ({"views": ["open", "not_overlooked"]}, MET, "Vue dégagée et vue sans vis-à-vis"),
-        ({"views": ["not_overlooked"]}, NOT_MET, "Vue sans vis-à-vis, vue dégagée demandée"),
+        ({"views": ["not_overlooked"]}, UNKNOWN, "Vue sans vis-à-vis, vue dégagée non précisée"),
         ({"views": []}, NOT_MET, "Pas de vue particulière, vue dégagée demandée"),
         ({}, UNKNOWN, "Vue non précisée"),
     ),
@@ -595,8 +595,8 @@ CASES = [
         "floor",
         FloorRange(not_ground_floor=True),
         (FLAT | {"floor": 1}, MET, "1er étage"),
-        (FLAT | {"floor": 0}, NOT_MET, "Rez-de-chaussée, que vous excluez"),
-        (FLAT | {"floor": -1}, NOT_MET, "Sous-sol, que vous excluez"),
+        (FLAT | {"floor": 0}, NOT_MET, "Rez-de-chaussée, étage demandé"),
+        (FLAT | {"floor": -1}, NOT_MET, "Sous-sol, étage demandé"),
         (FLAT | {"top_floor": True}, UNKNOWN, "Dernier étage, sans dire lequel"),
     ),
     *about(
@@ -999,6 +999,51 @@ def test_only_the_sales_that_are_excluded_are_looked_for(towns):
     said = judgment(towns, "sale_forms", none_of("auction"), **text)
     assert said.quote == "Mise à prix aux enchères le 12 janvier."
     assert judgment(towns, "sale_forms", none_of("life_annuity"), **text).finding is MET
+
+
+@pytest.mark.parametrize("read_at", [None, NOW])
+def test_a_sale_that_is_excluded_and_found_discards(towns, read_at):
+    found = read("sale_forms", frozenset({"life_annuity"}), "Viager occupé")
+    text = online(description="Viager occupé. Bouquet à débattre.", read_at=read_at)
+    said = judgment(towns, "sale_forms", none_of("life_annuity", "auction"), found, **text)
+    assert (said.finding, said.reason) == (NOT_MET, "Viager, que vous excluez")
+    assert (said.origin, said.quote) == (Origin.TEXT, "Viager occupé")
+
+
+TENANT = "Le locataire est parti, plus aucun loyer. Libre à la vente."
+
+
+def test_once_read_a_vague_word_no_longer_asks_for_a_check(towns):
+    excluded = none_of("tenanted", "life_annuity")
+    before = judgment(towns, "sale_forms", excluded, **online(description=TENANT))
+    assert (before.finding, before.quote) == (UNKNOWN, "Le locataire est parti, plus aucun loyer.")
+    after = judgment(towns, "sale_forms", excluded, **online(description=TENANT, read_at=NOW))
+    assert (after.finding, after.reason, after.quote) == (MET, NOT_A_WORD, None)
+
+
+@pytest.mark.parametrize("found", [(), ("tenanted",)])
+def test_a_sale_that_claude_missed_but_is_named_outright_stays_to_check(towns, found):
+    """Its quote may have been refused: better a check for nothing than a life annuity kept."""
+    facts = [read("sale_forms", frozenset(found), "Vendu loué")] if found else []
+    text = online(description="Vendu loué. Vente en viager.", read_at=NOW)
+    said = judgment(towns, "sale_forms", none_of("life_annuity"), *facts, **text)
+    assert (said.finding, said.quote) == (UNKNOWN, "Vente en viager.")
+    assert said.reason == "Type de vente à vérifier, le texte dit :"
+    assert judgment(towns, "sale_forms", none_of("auction"), *facts, **text).finding is MET
+
+
+def test_a_sale_that_claude_is_not_sure_of_stays_to_check(towns):
+    """It may be let, or have been: discarded, a good home is lost, and nobody knows."""
+    doubt = read("sale_unsure", frozenset({"tenanted"}), "un T2 en location")
+    text = online(description="Un T2 en location. Vente aux enchères.", read_at=NOW)
+    said = judgment(towns, "sale_forms", none_of("tenanted"), doubt, **text)
+    assert (said.finding, said.origin, said.quote) == (UNKNOWN, Origin.TEXT, "un T2 en location")
+    assert said.reason == "Type de vente à vérifier, le texte dit :"
+    assert judgment(towns, "sale_forms", none_of("life_annuity"), doubt, **text).finding is MET
+    # What is sure comes first, for good and for bad.
+    auction = read("sale_forms", frozenset({"auction"}), "Vente aux enchères")
+    said = judgment(towns, "sale_forms", none_of("tenanted", "auction"), doubt, auction, **text)
+    assert (said.finding, said.quote) == (NOT_MET, "Vente aux enchères")
 
 
 def test_silence_has_no_origin(towns):

@@ -13,6 +13,7 @@ from scout.core.geo import load_towns
 from scout.core.listing import Kind, Origin
 from scout.core.scope import Scope, Zone
 from scout.core.state import LoopStatus, SourceStatus
+from scout.demo_claude import StandIn
 from scout.demo_photos import drawn
 from scout.search.sources.base import Page, Target
 from scout.search.sources.text import facts
@@ -142,7 +143,7 @@ def test_every_page_has_something_to_show(tmp_path, towns):
 def test_the_loop_lives_as_long_as_the_dashboard(monkeypatch, blank):
     seen = {}
 
-    def serve(home, settings, say, *, open_browser, demo):
+    def serve(home, settings, say, *, open_browser, demo, brain):
         store = Store.existing(home.database)
         give_up = time.monotonic() + 20
         while not (snapshot := store.loop.read()):
@@ -150,7 +151,7 @@ def test_the_loop_lives_as_long_as_the_dashboard(monkeypatch, blank):
             time.sleep(0.02)
         seen["home"], seen["status"] = home, snapshot.status
         seen["searches"] = len(store.searches.all())
-        seen["port"], seen["demo"] = settings.dashboard.port, demo
+        seen["port"], seen["demo"], seen["brain"] = settings.dashboard.port, demo, brain
 
     monkeypatch.setattr("scout.dashboard.app.serve", serve)
     said = []
@@ -159,6 +160,7 @@ def test_the_loop_lives_as_long_as_the_dashboard(monkeypatch, blank):
     assert seen["searches"] == (0 if blank else 1)
     assert seen["port"] != 5757
     assert seen["demo"] is drawn
+    assert isinstance(seen["brain"], StandIn), "the real Claude would be asked"
     assert "inventés" in said[0]
     assert not seen["home"].root.exists()
     assert not [thread for thread in threading.enumerate() if thread.name == "loop"]

@@ -15,6 +15,7 @@ from scout.store.decisions import Decisions
 from scout.store.listings import Listings
 from scout.store.loop_state import LoopState
 from scout.store.matches import Matches
+from scout.store.opinions import Opinions
 from scout.store.requests import Requests
 from scout.store.runs import Runs
 from scout.store.searches import Searches
@@ -29,6 +30,7 @@ class Store:
         self.sources = Sources(database)
         self.requests = Requests(database)
         self.listings = Listings(database)
+        self.opinions = Opinions(database)
         self.matches = Matches(database)
         self.decisions = Decisions(database)
         self.board = Board(database)
@@ -64,3 +66,9 @@ class Store:
                 " (Ctrl-C), puis lancez-le une fois : scout run"
             )
         return cls(Database(path))
+
+    def waits_for_claude(self) -> bool:
+        """Whether a listing is still to be read, or a home to be weighed for an active search."""
+        return bool(self.listings.unread(1)) or any(
+            self.matches.unweighed(search.id, 1) for search in self.searches.all(active_only=True)
+        )

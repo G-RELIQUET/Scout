@@ -1,0 +1,35 @@
+{
+ "id": "duplex-4-pieces-avec-jardin",
+ "title": "Duplex 4 pièces avec jardin",
+ "description": "Soyons francs : ce genre de bien part vite. Nous organisons les visites par créneaux d'une demi-heure, y compris le soir jusqu'à 19 h 30. Merci de venir avec une simulation de financement récente. Les acquéreurs déjà inscrits sont prioritaires pendant 48 heures ; passé ce délai, l'annonce est diffusée sur tous nos supports. Une visite virtuelle est disponible sur demande, et la vidéo tournée au drone montre bien les environs.\n\nL'esprit maison en plein centre ! Duplex inversé de 93 m² dans une petite résidence de 2012 sécurisée. On entre au rez-de-chaussée par la pièce de vie de 41 m² avec cuisine équipée et WC ; en rez-de-jardin, trois chambres dont une avec salle d'eau, une salle de bains, un cellier. Les chambres s'ouvrent sur un jardin privatif de 80 m² exposé sud avec terrasse bois. Deux places de parking en sous-sol. Chauffage individuel gaz, panneaux solaires pour l'eau chaude. Pas d'ascenseur. Charges : 1 140 € par an. Libre à l'acte. DPE C - GES C. Taxe foncière 1 420 €.\n\nLe quartier a tout pour plaire : marché couvert le jeudi et le dimanche, trois écoles, collège à 600 m, médiathèque, piscine municipale et terrain de football. Un grand parc de 4 hectares avec étang et parcours de santé se trouve à cinq minutes à pied. Le bus 12 rejoint la gare en un quart d'heure, et l'accès à la rocade est immédiat. Un parking relais gratuit de 200 places facilite la vie de ceux qui travaillent en ville.\n\nBien soumis au statut de la copropriété. Conformément à la loi, l'acquéreur reçoit avant toute signature le règlement, les trois derniers procès-verbaux d'assemblée générale, le carnet d'entretien et l'état des impayés. Aucune procédure n'est en cours au titre des articles 29-1 A et 29-1 de la loi du 10 juillet 1965. Le diagnostic technique global a été présenté à l'assemblée ; le plan pluriannuel de travaux est consultable chez le syndic.",
+ "fields": {},
+ "says": {
+  "rooms": 4,
+  "living_area": 93.0,
+  "year_built": 2012,
+  "bedrooms": 3,
+  "bathrooms": 2,
+  "garden": true,
+  "garden_area": 80.0,
+  "orientations": [
+   "south"
+  ],
+  "outdoor_spaces": [
+   "terrace"
+  ],
+  "parking_spaces": 2,
+  "heating": [
+   "gas"
+  ],
+  "lift": false,
+  "condo_fees": 1140,
+  "energy_class": "C",
+  "ghg_class": "C"
+ },
+ "open": [
+  "floor",
+  "newness",
+  "single_level"
+ ],
+ "checked": false
+}

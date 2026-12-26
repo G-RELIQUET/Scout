@@ -22,6 +22,9 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
+from scout.brain.calls import Asks, Brain, OnItsOwnLoop
+from scout.brain.guard import Guard
+from scout.brain.runtime import Claude
 from scout.core.clock import Clock, SystemClock
 from scout.core.errors import AlreadyRunningError, DashboardError
 from scout.core.geo import load_towns
@@ -135,12 +138,14 @@ def serve(
     *,
     open_browser: Callable[[str], object] = webbrowser.open,
     demo: Callable[[str], str] | None = None,
+    brain: Asks | None = None,
 ) -> None:
     """``scout dashboard``: hold ``home.dashboard_lock`` and answer until asked to stop.
 
     ``home`` is prepared and the log started by the caller. ``say`` must not log what it
     is given: the address holds a ticket. ``demo``: the listings are invented, every page
-    says so, and this draws their photos, each from its address.
+    says so, and this draws their photos, each from its address. ``brain`` then answers in
+    place of Claude.
 
     - Already running for this folder: its page is opened again, and that is all. The
       port that it uses is kept beside its key, in ``home.dashboard_key``.
@@ -163,7 +168,7 @@ def serve(
     while True:
         try:
             with FolderLock(home.dashboard_lock), suppress(KeyboardInterrupt):
-                _run(home, settings, clock, say, open_browser, demo)
+                _run(home, settings, clock, say, open_browser, demo, brain)
             say("Le tableau de bord est arrêté.")
             return
         except AlreadyRunningError as error:
@@ -188,6 +193,7 @@ def _run(
     say: Callable[[str], object],
     open_browser: Callable[[str], object],
     demo: Callable[[str], str] | None,
+    brain: Asks | None,
 ) -> None:
     """Until ``KeyboardInterrupt``. The lock is ours."""
     port = settings.dashboard.port
@@ -197,13 +203,18 @@ def _run(
         httpx2.Client(trust_env=False, timeout=10) as web,
     ):
         keys.save(home.dashboard_key, port)
+        store = Store.open(home.database, loop_is_running=is_held(home.lock))
+        claude = Claude(home.empty)
+        guard = Guard(claude, settings.claude, clock, [settings.claude.sentence_model])
+        asks = OnItsOwnLoop(brain or Brain(claude, guard, store.brain_calls, clock))
         tools = Tools(
-            store=Store.open(home.database, loop_is_running=is_held(home.lock)),
+            store=store,
             clock=clock,
             towns=load_towns(),
             settings=settings,
             loop_is_running=partial(is_held, home.lock),
             web=web,
+            brain=asks,
             demo=demo,
         )
         server = uvicorn.Server(
@@ -237,6 +248,7 @@ def _run(
         finally:
             server.should_exit = True
             thread.join(5)
+            asks.close()
     raise DashboardError(
         "Le tableau de bord s'est arrêté sur une erreur imprévue. Relancez-le. Si cela continue,"
         f" montrez « {home.logs / 'dashboard.log'} » à la personne qui vous aide."
@@ -246,6 +258,7 @@ def _run(
 def _work(server: uvicorn.Server, listener: socket.socket) -> None:
     """On the same kind of loop everywhere. With the usual one of Windows, a visitor who hangs up
     too soon may leave the dashboard deaf for good: Python 3.13 still has this defect (gh-93821).
+    This one can't start a program there: hence ``OnItsOwnLoop``.
     """
     try:
         with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:

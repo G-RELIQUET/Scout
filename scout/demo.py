@@ -1,8 +1,8 @@
 """``scout demo``: the real Scout on invented listings, in a folder thrown away at the end.
 
 The loop, its steps, the database and the dashboard are those of every day. Three things
-are stand-ins: the sites, the way to them, and Claude's gauge. Whatever the search, its
-towns get listings: anyone can try the form with their own criteria.
+are stand-ins: the sites, the way to them, and Claude with its gauge. Whatever the search,
+its towns get listings: anyone can try the form with their own criteria.
 """
 
 import asyncio
@@ -56,13 +56,14 @@ from scout.core.logs import start_logging, stop_logging
 from scout.core.paths import Home, prepare
 from scout.core.settings import DashboardSettings, SearchSettings, Settings
 from scout.core.state import Gauge, RequestPurpose, SourceInfo, Window
+from scout.demo_claude import StandIn
 from scout.demo_photos import addresses, drawn
 from scout.search import service
 from scout.search.loop import Loop
 from scout.search.rules import judge
 from scout.search.sources.base import Fetch, Page, Survey, Target
 from scout.search.sources.text import facts
-from scout.search.steps import Kit, collect
+from scout.search.steps import Kit, ReadingPass, collect
 from scout.store import Store
 from scout.store.board import Tab
 
@@ -79,6 +80,7 @@ EXAMPLE = Search(
         Criterion("parking", Level.WISHED, Present()),
         Criterion("energy_class", Level.WISHED, WorstClass(EnergyClass.D)),
     ),
+    wishes=("Une rue calme", "Pas de gros travaux"),
 )
 
 EARLIER = (timedelta(days=5), timedelta(hours=26), timedelta(minutes=40))
@@ -110,8 +112,12 @@ def run(
             thread = threading.Thread(target=asyncio.run, args=[loop.run()], name="loop")
             thread.start()
             try:
-                say("Démonstration : les annonces, les sites et la jauge sont inventés.")
-                serve(home, settings, say, open_browser=open_browser, demo=drawn)
+                say(
+                    "Démonstration : les annonces, les sites, la jauge et les réponses de "
+                    "Claude sont inventés."
+                )
+                claude = StandIn(store, clock, pause=2)
+                serve(home, settings, say, open_browser=open_browser, demo=drawn, brain=claude)
             finally:
                 loop.request_stop()
                 thread.join(timeout=30)
@@ -135,10 +141,11 @@ class Stage:
 
     def loop(self, settings: Settings, clock: Clock) -> Loop:
         kit, sites, web = self._parts(clock, pause=0.3)
+        reader = StandIn(self._store, clock, pause=2).reader
         return Loop(
             self._store,
             _InventedGauge(clock),
-            service.tasks(settings, kit, sites, web),
+            service.tasks(settings, kit, sites, web, reader),
             clock,
             service.handlers(kit, sites),
             settings=settings,
@@ -149,8 +156,10 @@ class Stage:
         moments = [self._opening - before for before in EARLIER]
         search = self._store.searches.save(EXAMPLE, moments[0])
         for moment in moments:
-            kit, sites, web = self._parts(_Stopped(moment), pause=0)
+            clock = _Stopped(moment)
+            kit, sites, web = self._parts(clock, pause=0)
             asyncio.run(collect(kit, sites, web))
+            asyncio.run(ReadingPass(kit, StandIn(self._store, clock, pause=0).reader).run())
         stock = self._store.board.inbox(search.id, Tab.STOCK).estates
         for estate, (choice, reason, note) in zip(stock, PAST_CHOICES, strict=False):
             decision = Decision(choice=choice, decided_at=moments[1], reason=reason, note=note)

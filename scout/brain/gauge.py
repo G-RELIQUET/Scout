@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Any
 
 from scout.core.codec import from_plain
-from scout.core.errors import GaugeUnreadableError
+from scout.core.errors import TRIES_AGAIN, GaugeUnreadableError
 from scout.core.state import Gauge, Window
 
 
@@ -44,8 +44,8 @@ def parse_usage(report: Mapping[str, Any], now: datetime) -> Gauge:
         ) from None
     raise GaugeUnreadableError(
         "Claude Code n'arrive pas à lire votre consommation, et Scout n'appelle pas Claude sans la"
-        " connaître. Il réessaiera tout seul. Vérifiez votre connexion Internet. Si ce message"
-        " reste, lancez la commande « scout login »."
+        f" connaître. {TRIES_AGAIN} Vérifiez votre connexion Internet. Si ce message reste, lancez"
+        " la commande « scout login »."
     )
 
 

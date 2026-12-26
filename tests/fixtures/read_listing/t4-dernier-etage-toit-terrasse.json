@@ -1,0 +1,44 @@
+{
+ "id": "t4-dernier-etage-toit-terrasse",
+ "title": "T4 dernier étage, toit-terrasse",
+ "description": "Dominant la baie, ce T4 de 101 m² occupe le dernier étage (8e) d'une résidence de 2004 avec ascenseur et gardien. Traversant est/ouest. Séjour de 44 m², cuisine ouverte, suite parentale avec salle de bains, deux chambres, salle de douche. Toit-terrasse privatif de 60 m² sans aucun vis-à-vis, vue mer à 180°. Climatisation réversible gainable dans toutes les pièces. Box fermé double et cave en sous-sol. Copropriété avec piscine et tennis. Charges : 285 € mensuels. Intérieur refait à neuf en 2024 par un décorateur.\n\nDPE B, GES A. Port-Soline centre à 10 min à pied, plage à 300 m, marché les mardis et vendredis.\n\nCôté loisirs, la plage et la digue se rejoignent à vélo, le port accueille une école de voile et un marché aux poissons chaque matin. Le casino, le cinéma et le centre aquatique animent toute l'année une station qui ne vit pas seulement l'été. Le conservatoire du littoral protège les dunes voisines, où le sentier longe la mer sur 11 km. Compter 2 h 30 de Paris par la route, 1 h 50 par le train.\n\nBien soumis au statut de la copropriété. Conformément à la loi, l'acquéreur reçoit avant toute signature le règlement, les trois derniers procès-verbaux d'assemblée générale, le carnet d'entretien et l'état des impayés. Aucune procédure n'est en cours au titre des articles 29-1 A et 29-1 de la loi du 10 juillet 1965. Le diagnostic technique global a été présenté à l'assemblée ; le plan pluriannuel de travaux est consultable chez le syndic.\n\nSoyons francs : ce genre de bien part vite. Nous organisons les visites par créneaux d'une demi-heure, y compris le soir jusqu'à 19 h 30. Merci de venir avec une simulation de financement récente. Les acquéreurs déjà inscrits sont prioritaires pendant 48 heures ; passé ce délai, l'annonce est diffusée sur tous nos supports. Une visite virtuelle est disponible sur demande, et la vidéo tournée au drone montre bien les environs.",
+ "fields": {
+  "price": 690000,
+  "city": "Port-Soline",
+  "rooms": 4,
+  "floor": 8
+ },
+ "says": {
+  "living_area": 101.0,
+  "top_floor": true,
+  "year_built": 2004,
+  "lift": true,
+  "orientations": [
+   "east",
+   "west"
+  ],
+  "bedrooms": 3,
+  "bathrooms": 2,
+  "outdoor_spaces": [
+   "terrace"
+  ],
+  "views": [
+   "not_overlooked",
+   "open"
+  ],
+  "storage_rooms": [
+   "cellar"
+  ],
+  "condo_fees": 3420,
+  "condition": "renovated",
+  "energy_class": "B",
+  "ghg_class": "A"
+ },
+ "open": [
+  "heating",
+  "newness",
+  "parking_spaces",
+  "pool"
+ ],
+ "checked": false
+}

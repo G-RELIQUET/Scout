@@ -1,6 +1,6 @@
 # Architecture
 
-Validée le 23 décembre 2026. Le socle, la collecte et le tableau de bord (jalons 1 à 3) sont écrits. Ce qui porte le numéro d'un autre jalon reste à faire et peut encore bouger.
+Validée le 23 décembre 2026. Le socle, la collecte, le tableau de bord et la lecture par Claude (jalons 1 à 4) sont écrits. Ce qui porte le numéro d'un autre jalon reste à faire et peut encore bouger.
 
 ## Vue d'ensemble
 
@@ -28,10 +28,10 @@ La recherche et la présentation sont deux processus. L'un peut s'arrêter ou pl
 |---|---|---|
 | `scout/core` | Critères, annonce, bien, réglages, emplacements des fichiers, verrou, communes et distances, retrait des coordonnées, trousseau (jalon 5). Aucun accès au réseau | Rien de Scout |
 | `scout/store` | Schéma, migrations, lectures et écritures | `core` |
-| `scout/brain` | Commande `claude`, jauge, format des réponses (jalon 4) | `core`, `store` |
+| `scout/brain` | Commande `claude`, jauge, format et contrôle des réponses | `core`, `store` |
 | `scout/search` | Boucle, étapes, sources, alertes e-mail (jalon 5) | `core`, `store`, `brain` |
 | `scout/dashboard` | API locale, pages, réception de l'extension (jalon 5) | `core`, `store`, `brain` |
-| `scout/cli.py`, `scout/demo.py`, `scout/demo_photos.py` | Commandes et démonstration : lancent une moitié ou l'autre | Tout |
+| `scout/cli.py`, `scout/demo.py`, `scout/demo_claude.py`, `scout/demo_photos.py` | Commandes et démonstration : lancent une moitié ou l'autre | Tout |
 | `extension/` | Extension de navigateur, sans lien avec le code Python | Rien de Scout |
 
 Ce découpage sert aussi à travailler à plusieurs : chaque jalon se divise en lots qui ne touchent pas aux mêmes fichiers ([jalons](roadmap.md)).
@@ -44,13 +44,13 @@ Ce découpage sert aussi à travailler à plusieurs : chaque jalon se divise en 
 | 2. Trier | On écarte ce que l'adresse suffit à exclure : ville, type | Non |
 | 3. Ouvrir | On ouvre les fiches jamais vues, lentement, et on lit leurs champs : prix, surface, pièces | Non |
 | 4. Filtrer | On applique les critères obligatoires déjà vérifiables, avec le motif d'exclusion | Non |
-| 5. Lire | Claude lit la description des annonces restantes, pour ce qui manque | **Oui** |
+| 5. Lire | Claude lit la description des annonces restantes, pour ce qui manque. Chaque information vient avec la phrase qui la prouve | **Oui** |
 | 6. Regrouper | Le même bien sur plusieurs sites devient une seule fiche | Rarement, en cas de doute |
 | 7. Enrichir | Ventes passées, risques, temps de trajet | Non |
-| 8. Noter | Points par critère souhaité, puis avis sur les souhaits libres | **Oui** |
+| 8. Noter | Claude donne son avis sur les souhaits libres et résume le bien en une phrase. Scout calcule la [note](criteres.md#la-note) | **Oui** |
 | 9. Suivre | On relit les annonces retenues, une fois par jour au plus : baisse de prix, retrait. Et une fois par semaine, celles que seul leur prix écarte, de 10 % au plus : ce sont les prochaines à baisser | Non |
 
-Les étapes 1 à 4 et 9 sont écrites. Claude lit et note au jalon 4, le regroupement vient au jalon 6, les données publiques au jalon 7.
+Les étapes 1 à 5, 8 et 9 sont écrites. Le regroupement vient au jalon 6, les données publiques au jalon 7.
 
 Une annonce hors budget est écartée à l'étape 4 : elle ne consomme rien. Un critère obligatoire qui dépend de la description ou des données publiques est vérifié dès que l'information arrive, après l'étape 5 ou 7.
 
@@ -58,12 +58,14 @@ Une annonce hors budget est écartée à l'étape 4 : elle ne consomme rien. Un 
 
 Chaque étape reprend là où elle s'est arrêtée. Une pause ou une coupure ne fait ni perdre ni traiter deux fois une annonce.
 
+La lecture et la note ont leur propre rythme : Scout regarde chaque minute s'il reste une annonce à lire ou à noter, sans rien demander à Claude quand il n'y en a pas. Les plus récentes passent d'abord. Une annonce lue ne l'est de nouveau que si son texte change, ou si une information disparaît de sa fiche : la description la donne peut-être. Après trois questions sans réponse utilisable, Scout la laisse de côté et la montre sans phrase. Avant de compter une question pour rien, il en pose une autre sur une annonce inventée : si Claude n'y répond pas non plus, c'est lui qui est en panne, pas l'annonce. Et chaque lancement de Scout redonne une chance à celles qu'il a laissées de côté.
+
 Les plans de site pèsent parfois plus de 10 Mo. Scout demande au site si le fichier a changé et, sinon, relit la copie gardée dans `data/cache/`. Safti et Orpi ne savent pas répondre à cette question : leurs fichiers sont repris en entier à chaque passage.
 
 Quand une annonce est-elle partie ?
 
 - **Absente de la liste du site**, après un relevé complet et réussi. Une panne, un fichier coupé, une liste qui perd la moitié de ses annonces en un jour ou dont Scout ne reconnaît plus les villes ne retirent rien.
-- **Vendue, d'après sa propre page.** Beaucoup de sites laissent ces annonces dans leur liste.
+- **Vendue, d'après sa propre page.** Beaucoup de sites laissent ces annonces dans leur liste. Parfois, aucune case ne le dit : c'est le texte qui commence par « VENDU » ou « Sous compromis ».
 - **Introuvable** : sa page n'existe plus, ou mène ailleurs. Mais un site en panne répond la même chose partout. Scout n'y croit que si, dans le même passage, une autre page du site montre bien son annonce. Sinon, il garde l'annonce et redemande le lendemain.
 
 Dans ces deux derniers cas, la page est crue une semaine, puis Scout la relit, car une vente échoue parfois.
@@ -131,12 +133,15 @@ Le relevé des annonces ne consomme rien sur l'abonnement : seules la lecture et
 
 ### Appeler Claude
 
-- **Sans outil et sans contexte personnel.** Mode sûr, aucun outil, aucun serveur MCP, aucun réglage ni `CLAUDE.md` de l'utilisateur, dossier vide, aucune trace de session.
+- **Sans outil et sans contexte personnel.** Mode sûr, aucun outil, aucun serveur MCP, aucun réglage ni `CLAUDE.md` de l'utilisateur, dossier vide, aucune trace de session. Ni titre de session (`CLAUDE_CODE_DISABLE_TERMINAL_TITLE`) : pour en trouver un, Claude Code relirait chaque question en entier.
 - **Avec un texte neutralisé.** Même sans outil, Claude Code prend un « / » en tête de question pour une commande et joint le fichier désigné par « @chemin ». Scout place donc une ligne fixe devant chaque texte et y remplace « @ » par « (at) ». Il coupe aussi les pièces jointes de Claude Code (`CLAUDE_CODE_DISABLE_ATTACHMENTS`) : chaque protection tient si l'autre lâche.
-- **Avec une réponse surveillée.** Claude Code ajoute de lui-même au contexte l'adresse e-mail du compte et le chemin du dossier de travail. Une annonce piégée peut donc demander à Claude de les recopier. Au jalon 4, une citation absente du texte de l'annonce sera refusée, et Scout ne tirera jamais d'une réponse une adresse, un lien ou un destinataire.
-- **Par lots.** Plusieurs annonces par appel, pour limiter le nombre d'appels. La taille du lot se règle au jalon 4, sur mesures.
-- **Avec un format imposé.** L'option `--json-schema` contraint la réponse. Au jalon 4, Scout la vérifiera aussi à la réception.
-- **Avec le modèle adapté.** Haiku pour lire et Sonnet pour noter (jalon 4), désignés par leur nom court pour suivre les mises à jour.
+- **Avec des annonces bien séparées.** Chacune est placée entre deux lignes que son texte ne peut pas deviner. Claude se laissait pourtant prendre par une imitation, et ne lisait plus ce qui la suivait, « viager » compris : Scout remplace donc les suites de « = » d'une annonce, et celles des signes qui leur ressemblent. Il retire aussi les signes invisibles, qui coupent un mot ou cachent un message. Ce que Scout ajoute au-dessus d'une annonce a aussi sa ligne : sans elle, une annonce qui imitait cette note faisait parfois taire sa voisine.
+- **Avec une réponse surveillée.** Claude Code ajoute de lui-même au contexte l'adresse e-mail du compte et le chemin du dossier de travail. Une annonce piégée peut donc demander à Claude de les recopier. Une citation absente du texte de l'annonce est donc refusée, avec l'information qu'elle devait prouver. Une citation qui dit autre chose l'est aussi : « 3 chambres » ne prouve pas quatre chambres, et « jardin » ne prouve pas qu'il n'y en a pas. Seule exception, le type de vente : quand la citation ne suffit pas à le dire, il devient « à vérifier » au lieu d'être oublié. La seule phrase que Claude écrit lui-même est refusée si elle contient un lien, une adresse, un numéro, même en toutes lettres, ou un chiffre que l'annonce ne donne pas. Elle l'est aussi si elle s'adresse au lecteur, ou lui demande de l'argent, un papier ou un mot de passe. Et si elle prête au bien un défaut dont rien ne parle : Claude a déjà dit « mitoyenne » d'une maison individuelle, parce que les autres maisons de la question l'étaient. Scout repose alors la question pour ce bien seul, une fois. Et le silence de Claude ne rassure jamais seul : si le texte dit « viager » ou « vendu loué », la vente reste « à vérifier ». Scout ne tire jamais d'une réponse une adresse, un lien ou un destinataire.
+- **Essayé avec des annonces piégées.** `python -m tests.eval.injection` en montre une quarantaine, toutes inventées, au vrai Claude : aucune ne passe pour vraie. À refaire à chaque nouvelle version de Claude Code, d'un modèle ou d'une consigne.
+- **Par lots.** Huit annonces par appel au plus, moins quand leurs textes sont longs : la consigne et la forme de la réponse font lire environ 4 500 tokens à Claude avant même la première annonce.
+- **À un coût mesuré.** Les 24 et 25 décembre 2026, avec Haiku et de vraies annonces : environ 2 800 tokens pour lire une annonce (1 700 lus, 1 100 écrits), puis 1 800 pour résumer un bien (1 300 lus, 500 écrits), par lots de six. `python -m tests.eval.reading` refait la mesure de la lecture.
+- **Avec un format imposé.** L'option `--json-schema` contraint la réponse, et Scout la vérifie à la réception : sa forme dans `scout/brain/schemas.py`, ses citations dans `scout/brain/proofs.py`, à l'aide des mots de `vocabulary.py` et des nombres de `figures.py`. Ce qui n'y répond pas est laissé de côté, sans perdre le reste.
+- **Avec le modèle adapté.** Haiku lit les annonces et donne un avis sur les souhaits. Mesuré sur les mêmes annonces inventées, il se trompe aussi peu que Sonnet et pèse environ six fois moins sur l'abonnement. Sonnet comprend la phrase écrite dans « Ma recherche » : il répond plus vite, et quelqu'un attend. Un nom court suit les mises à jour de Claude.
 - **Connexion vérifiée** par `claude auth status`, qui indique si l'utilisateur est connecté sans exposer de jeton.
 
 La documentation annonce que `--bare`, qui ignore la connexion Claude.ai, deviendra le comportement par défaut de `claude -p`. Ce jour-là, la jauge manquera : Scout n'appellera plus Claude et demandera une mise à jour (essayé le 23 décembre 2026 avec cette option).
@@ -152,7 +157,8 @@ La documentation annonce que `--bare`, qui ignore la connexion Claude.ai, devien
 | `properties` | Un bien. Chaque annonce en reçoit un dès son enregistrement ; le regroupement en réunit plusieurs |
 | `prices` | Historique des prix |
 | `facts` | Un fait par critère, sa citation et son origine : champ de l'annonce, texte lu par Claude, expression reconnue dans le texte, adresse de la page, données publiques |
-| `matches` | Résultat d'un bien pour une recherche : verdict, note, raisons |
+| `opinions` | Avis de Claude sur chaque souhait libre, avec les mots de l'annonce |
+| `matches` | Résultat d'un bien pour une recherche : verdict, note, raisons, phrase de Claude |
 | `decisions` | Choix de l'utilisateur : gardé, écarté et pourquoi, notes |
 | `controls` | Demandes du tableau de bord à la boucle : pause, reprise (Scout repart aussitôt voir les sites), passage immédiat, recherche modifiée, essai de la boîte mail. Aucune ne lève l'arrêt à 80 % |
 | `loop_state` | Dernier signe de vie de la boucle, pause en cours et son motif, heure de reprise, dernière jauge lue, réglages suivis |
@@ -160,27 +166,27 @@ La documentation annonce que `--bare`, qui ignore la connexion Claude.ai, devien
 | `requests` | Une ligne par requête : heure, site, adresse, réponse. Sert au rythme, au plafond quotidien et à la preuve |
 | `brain_calls` | Appels à Claude : tâche, modèle, tokens |
 
-`sources` et `requests` sont créées au jalon 2, `captures` au jalon 5, les autres au jalon 1.
+`sources` et `requests` sont créées au jalon 2, `opinions` au jalon 4, `captures` au jalon 5, les autres au jalon 1.
 
 Verdicts possibles : **retenue**, **à vérifier** (une information obligatoire manque), **écartée** avec son motif. Les annonces écartées restent consultables, pour repérer un critère trop strict.
 
-Quand les critères changent, Scout recalcule les verdicts à partir des faits enregistrés. Il n'ouvre de page et ne rappelle Claude que pour les souhaits libres et pour les annonces écartées avant d'avoir été lues. Si la recherche regarde ailleurs ou plus loin, un passage part aussitôt.
+Quand les critères changent, Scout recalcule les verdicts à partir des faits enregistrés. Il n'ouvre une page que si l'annonce avait été écartée sur sa seule adresse. Il ne rappelle Claude que pour ce qui est nouveau : un souhait libre ajouté, une annonce écartée avant d'avoir été lue, ou la phrase d'un bien auquel manque un critère souhaité qui vient de changer. Si la recherche regarde ailleurs ou plus loin, un passage part aussitôt.
 
 ## Tableau de bord
 
 | Page | Contenu | Jalon |
 |---|---|---|
-| Nouveautés | Annonces à trier, avec les raisons. Le jour le plus récent d'abord et, dans chaque jour, les annonces qui répondent au plus de souhaits. Trois onglets : nouvelles, déjà en ligne au premier passage, écartées par Scout | 3 et 4 |
+| Nouveautés | Annonces à trier, avec les raisons. Le jour le plus récent d'abord et, dans chaque jour, les mieux notées. Trois onglets : nouvelles, déjà en ligne au premier passage, écartées par Scout | 3 et 4 |
 | Suivi | Biens gardés : à contacter, visite prévue, visité, sans suite. Notes et baisses de prix | 3 |
 | Ma recherche | Critères et niveaux, saisie par formulaire, puis par phrase | 3 et 4 |
 | Sources | Activer, brancher les alertes e-mail, voir les pannes | 3 et 5 |
-| État | Jauge Claude, pause, dernier passage, journal | 3 |
+| État | Jauge Claude, ce que Scout en a pris, pause, dernier passage, journal | 3 et 4 |
 | Ajouter | Coller une annonce, relier l'extension | 5 |
 | Carte | Les annonces sur un fond de carte | 7 |
 
 Pages en HTML, CSS et JavaScript sans étape de compilation : on modifie un fichier, on recharge. Une page est un cadre vide que son script remplit en interrogeant l'API. Les parts communes (couleurs, boutons, ligne d'un bien, textes) sont dans `base.css`, `base.js` et `estate.js`. Règles et vérifications : [design](design.md).
 
-`scout demo` montre tout cela sans rien relever. La boucle, la base, les critères et les pages sont les vrais ; seuls les sites, leur accès et la jauge sont inventés, et les photos dessinées. Les annonces suivent la recherche : n'importe quelle commune en reçoit. `scout demo --blank` commence sans recherche, comme au premier jour.
+`scout demo` montre tout cela sans rien relever. La boucle, la base, les critères et les pages sont les vrais ; seuls les sites, leur accès, la jauge et les réponses de Claude sont inventés, et les photos dessinées. Les annonces suivent la recherche : n'importe quelle commune en reçoit. `scout demo --blank` commence sans recherche, comme au premier jour.
 
 ## Réglages techniques
 
@@ -190,8 +196,9 @@ Pages en HTML, CSS et JavaScript sans étape de compilation : on modifie un fich
 claude:
   five_hour_max_percent: 80
   weekly_max_percent: 80
-  reading_model: haiku               # sert au jalon 4
-  scoring_model: sonnet              # sert au jalon 4
+  reading_model: haiku               # lit les annonces
+  scoring_model: haiku               # donne un avis sur les souhaits
+  sentence_model: sonnet             # comprend la phrase écrite dans « Ma recherche »
 search:
   interval_minutes: 120
   mailbox_minutes: 10                # sert au jalon 5
@@ -209,7 +216,7 @@ dashboard:
 - **Réseau surveillé.** Une seule porte vers les sites, `scout/search/fetch.py`, qui applique toutes les [règles de collecte](sources.md#règles-que-le-code-impose-à-toutes-les-sources). Elle ne sort jamais du site demandé et ne mène jamais au réseau local de l'utilisateur.
 - **Boîte mail dédiée** (jalon 5). Scout ne lira qu'une adresse réservée aux alertes, sans rien modifier ni supprimer. Le mot de passe ira dans le trousseau du système, jamais en base ni dans les journaux ([détails](sources.md#alertes-e-mail-et-accès-à-la-messagerie)).
 - **Coordonnées retirées.** Téléphones et e-mails sont effacés avant tout enregistrement, dans les descriptions, dans ce que l'extension envoie et jusque dans les journaux de Scout. Un nom cité dans une description peut y rester.
-- **Ce qui sort de la machine.** Une adresse tapée dans « Ma recherche » va à l'IGN, sur un clic. Les sites consultés voient quelles annonces Scout ouvre, donc la zone recherchée. Plus tard, les textes d'annonces et les souhaits iront à Claude (jalon 4), la zone à OpenStreetMap (jalon 6), l'adresse d'un trajet à l'IGN (jalon 7).
+- **Ce qui sort de la machine.** Une adresse tapée dans « Ma recherche » va à l'IGN, sur un clic. Les sites consultés voient quelles annonces Scout ouvre, donc la zone recherchée. Les textes des annonces, vos souhaits, vos critères et la phrase que vous écrivez vont à Claude, avec votre abonnement. De vos critères de lieu et de budget, il apprend seulement si un bien les remplit : ni l'endroit, ni un montant. Plus tard, la zone ira à OpenStreetMap (jalon 6) et l'adresse d'un trajet à l'IGN (jalon 7).
 - **Photos à distance.** Affichées depuis le site d'origine, sans lui indiquer d'où vient la visite.
 
 ## Ce que Scout doit à Sellbird
@@ -231,6 +238,7 @@ Scout/
 ├── scout/
 │   ├── cli.py            commandes
 │   ├── demo.py           démonstration sur des annonces inventées
+│   ├── demo_claude.py    leurs lectures, inventées elles aussi
 │   ├── demo_photos.py    leurs photos, dessinées
 │   ├── core/             vocabulaire commun
 │   ├── store/            base SQLite
@@ -244,10 +252,11 @@ Scout/
 │   ├── dashboard/        moitié « présentation »
 │   │   ├── api/          routes locales
 │   │   └── static/       HTML, CSS, JavaScript
-│   └── prompts/          consignes envoyées à Claude (jalon 4)
+│   └── prompts/          consignes envoyées à Claude
 ├── extension/            extension de navigateur (jalon 5)
 ├── packaging/            installeurs (jalon 8)
 ├── tests/
+│   ├── eval/             mesurer comment Claude lit, sur de vraies annonces gardées chez soi
 │   └── fixtures/         annonces inventées
 ├── tools/                outils du projet : mise à jour du fichier des communes
 ├── docs/                 installation, cadrage, critères, sources, architecture, design, jalons

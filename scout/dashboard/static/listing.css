@@ -157,6 +157,11 @@
     gap: 0.375rem;
   }
 }
+.verdict p:not(:first-child) {
+  display: block;
+  font-weight: 400;
+  text-wrap: pretty;
+}
 .verdict:not(:has(ul)) {
   padding-bottom: var(--s4);
 }

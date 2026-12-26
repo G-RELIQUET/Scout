@@ -1,6 +1,6 @@
 # Installer Scout
 
-> **Scout est en construction.** Aujourd'hui, il cherche chez cinq réseaux d'agences (Safti, IAD, Orpi, Foncia, Citya) et trie selon vos critères. Leboncoin, SeLoger et la lecture des descriptions par Claude viendront ensuite : voir les [jalons](roadmap.md).
+> **Scout est en construction.** Aujourd'hui, il cherche chez cinq réseaux d'agences (Safti, IAD, Orpi, Foncia, Citya), trie selon vos critères et fait lire les descriptions à Claude. Leboncoin et SeLoger viendront ensuite : voir les [jalons](roadmap.md).
 
 ## La phrase à écrire
 
@@ -49,12 +49,20 @@ Sans la commande `claude`, l'ensemble occupe environ 160 Mo. Tout reste dans vot
 
 1. Dans un terminal ([comment l'ouvrir](#installer-à-la-main)), tapez `scout run` et laissez cette fenêtre ouverte : c'est elle qui cherche.
 2. Dans une autre fenêtre, tapez `scout dashboard`. Le tableau de bord s'ouvre dans votre navigateur. Lui aussi s'arrête quand on ferme sa fenêtre.
-3. Dans « Ma recherche », choisissez un type de bien, un lieu et un budget, puis enregistrez. Le reste est facultatif.
-4. Scout part chercher. Les annonces arrivent une à une dans « Nouveautés », sous « Déjà en ligne » pour commencer.
+3. Dans « Ma recherche », écrivez ce que vous cherchez en une phrase, par exemple « maison avec jardin à 15 km de Nantes, 350 000 € maximum ». Claude remplit le formulaire, vous corrigez, vous enregistrez. Vous pouvez aussi le remplir vous-même : seuls le type de bien, le lieu et le budget sont indispensables.
+4. Scout part chercher. Les annonces arrivent une à une dans « Nouveautés », sous « Déjà en ligne » pour commencer. Claude lit celles qui peuvent convenir : la phrase qui les résume arrive un peu après elles.
 
 Scout va lentement, pour ne gêner aucun site : trois secondes entre deux pages, 300 pages par site et par jour. Pour une grande zone, il lui faut donc plusieurs jours pour tout lire. Les nouvelles annonces, elles, passent en premier.
 
 Pour regarder sans rien chercher, tapez `scout demo` : le même tableau de bord, sur des annonces inventées, sans laisser de trace.
+
+## Ce que Scout consomme
+
+Chercher ne consomme rien : c'est votre ordinateur qui ouvre les sites. Seule la lecture par Claude compte dans votre abonnement. Claude ne lit que les annonces qui peuvent vous convenir. Il n'y revient que si leur page change ou si vous changez vos souhaits.
+
+Mesuré le 24 décembre 2026 sur de vraies annonces, avec un abonnement Max : 96 annonces lues et 85 biens résumés en onze minutes, pour moins d'un point de la limite de 5 heures. Un abonnement Pro a une limite plus basse : la même lecture y prend une plus grande part. Les souhaits libres comptent aussi : avec vingt, le maximum, Claude écrit presque deux fois plus pour les mêmes annonces.
+
+Les premiers jours sont les plus chargés, car Claude lit ce qui est déjà en ligne. Une recherche très large peut aussi lui donner des centaines d'annonces par jour. Dans tous les cas, Scout s'arrête à 80 % de la limite et reprend après la remise à zéro. La page « État » dit ce qu'il a demandé à Claude depuis sept jours.
 
 ## Les commandes de Scout
 
@@ -95,11 +103,12 @@ Il vous demandera séparément s'il faut effacer vos données, puis retirer `uv`
 | Scout dit que personne n'est connecté | Tapez `scout login` et connectez-vous dans la page qui s'ouvre. Si elle affiche un code, collez-le dans le terminal et nulle part ailleurs |
 | Scout ne voit pas d'abonnement | Vous êtes peut-être connecté avec un autre compte : tapez `scout login` et choisissez celui qui a l'abonnement |
 | Scout n'arrive pas à lire votre consommation | Vérifiez votre connexion Internet. Si le message reste, tapez `claude update`, puis `scout login`. En attendant, Scout n'utilise pas Claude |
-| Scout est arrêté à 80 % | C'est voulu, pour vous laisser de quoi travailler. Il reprend seul après la remise à zéro, si sa fenêtre est restée ouverte |
+| Scout est arrêté à 80 % | C'est voulu, pour vous laisser de quoi travailler ([ce que Scout consomme](#ce-que-scout-consomme)). Il reprend seul après la remise à zéro, si sa fenêtre est restée ouverte |
 | Scout dit qu'il tourne déjà | Une autre fenêtre le fait tourner. Gardez-la, ou arrêtez-la avec `Ctrl` + `C` |
 | Le navigateur demande d'ouvrir Scout depuis le terminal | Tapez `scout dashboard`. Lui seul donne à votre navigateur la clé du tableau de bord |
 | Le tableau de bord s'affiche mal ou sans couleurs | Mettez votre navigateur à jour. Il faut Chrome ou Edge 123, Firefox 121, Safari 17.5, ou une version plus récente |
 | Le tableau de bord ne répond plus | Sa fenêtre de terminal a été fermée. Tapez de nouveau `scout dashboard` |
+| Des annonces n'ont pas leur phrase de résumé | Claude ne les a peut-être pas encore lues : la page « État » dit s'il est en train de lire, et ce qui l'en empêche. Sinon, l'annonce n'a pas de description, Claude n'y est pas arrivé après trois essais, ou Scout a refusé sa phrase, par exemple pour un contact ou un chiffre qui n'est pas dans l'annonce |
 | Aucune annonce n'arrive | Regardez la page « État ». Scout est arrêté : tapez `scout run`. Sinon, votre recherche est peut-être trop stricte : l'onglet « Écartées par Scout » dit quel critère écarte le plus |
 | Un site a refusé Scout | Scout n'insiste pas. Il réessaie le lendemain, puis une fois par semaine. Les autres sites continuent |
 | Scout ne donne plus de nouvelles | S'il vient de démarrer, attendez une minute. Sinon, lisez ce que dit sa fenêtre, fermez-la, puis tapez `scout run` |

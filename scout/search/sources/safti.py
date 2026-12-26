@@ -164,6 +164,14 @@ def _record(soup: BeautifulSoup, reference: str) -> dict[str, Any]:
 
 
 def _part(soup: BeautifulSoup, name: str) -> str:
-    """The text of an element that the site names for its own tests. Empty when it isn't there."""
+    """The text of an element that the site names for its own tests. Empty when it isn't there.
+
+    The description is there twice, for the printer then for the screen: taken once.
+    """
     element = soup.select_one(f'[data-testid="{name}"]')
-    return plain(element.decode_contents()) if element else ""
+    if element is None:
+        return ""
+    parts = [plain(part.decode_contents()) for part in element.find_all(recursive=False)]
+    if len(parts) > 1 and parts[0] and parts[0] in parts[1]:
+        return parts[0]
+    return plain(element.decode_contents())

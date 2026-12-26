@@ -5,11 +5,11 @@
 
 import {
   api, asked, attempt, button, clock, count, dated, drawing, euros, fill, h, icon, link, once,
-  onOthers, path, problem, start, tellOthers, write,
+  onOthers, path, percent, problem, start, tellOthers, write,
 } from "/static/base.js";
 import {
-  cameFrom, draft, figures, mainReasons, named, origin, photo, price, queue, reasonList, REFUSALS,
-  sign, stepField, whereItIs,
+  cameFrom, draft, figures, lowered, mainReasons, meets, named, origin, photo, price, queue,
+  reasonList, REFUSALS, sign, stepField, whereItIs,
 } from "/static/estate.js";
 
 const VERDICTS = {
@@ -72,9 +72,10 @@ async function render(main) {
           h("label", { for: "note" }, "Votre note"), note, noteState, noteTrouble),
       ),
       h("div", { class: "body" },
-        verdicts.filter(Boolean).map((one, _, all) => why(one, all.length > 1)),
+        verdicts.filter(Boolean).map((one, rank, all) => why(one, all.length > 1, rank > 0)),
         listings.map((one) => facts(one, several)),
-        card.opened && missing.length > 0 && toAsk(missing), // else Scout may still find it
+        // Before Scout has read the page, it may well say it.
+        card.opened && !card.unreadable && missing.length > 0 && toAsk(missing),
         listings.map((one) => description(one, several)),
         goBack(),
       ),
@@ -164,9 +165,17 @@ function inShort(verdict, several) {
   const [finding, words] = VERDICTS[verdict.outcome];
   return h("div", { class: "verdict", data: { outcome: verdict.outcome } },
     h("p", {}, sign(finding), words, several && ` pour « ${verdict.search} »`),
+    inWords(verdict),
     reasonList(mainReasons(verdict)),
   );
 }
+
+/** How much of the search it meets, then what Claude thinks of it. */
+const inWords = ({ score, summary }) => [
+  score !== null && h("p", {}, meets(score)),
+  summary && h("p", {}, summary),
+  summary && h("p", { class: "small soft" }, "Résumé écrit par Claude d'après l'annonce."),
+];
 
 /** In another tab, so that Scout stays open: a single one, even for a double click. The site is
  *  not told where the visit comes from. */
@@ -183,6 +192,12 @@ function wayOut({ source, url }) {
 
 let decision = null; // on the server: { choice, reason, note }, or null when not sorted yet
 let drawer = null; // where it waits to be sorted, or would
+
+// Closed at once, this page is not there for the answer: the other tabs hear of its note now.
+// Before `queue`, which has the last word when a choice is on its way too.
+addEventListener("pagehide", () => {
+  if (decision && typed.get() !== null) tellOthers({ id, wanted: decision, note: typed.get() });
+});
 const inTurn = queue();
 
 /** Sends the whole decision, with the note when it was typed since. Null: back to sort. */
@@ -342,7 +357,8 @@ function showNote() {
 
 // --- All that is known ---
 
-function why(verdict, several) {
+/** `apart`: its sentence is not at the top of the page. */
+function why(verdict, several, apart) {
   const group = (level, title) => {
     const reasons = verdict.reasons.filter((one) => one.level === level);
     return reasons.length > 0 && h("div", {}, h("h3", {}, title), reasonList(reasons));
@@ -350,16 +366,20 @@ function why(verdict, several) {
   return h("section", { class: "stack" },
     h("h2", {}, `Pourquoi ${VERDICTS[verdict.outcome][1]}`,
       several && ` pour « ${verdict.search} »`),
-    verdict.summary && h("p", {}, verdict.summary),
+    apart && inWords(verdict),
     h("div", { class: "pair" },
       group("required", "Obligatoire"),
       group("wished", "Souhaité"),
     ),
+    verdict.score !== null && h("p", { class: "small soft" },
+      `${percent(verdict.score)} est la part de votre recherche que ce bien remplit, pas un avis` +
+      " sur lui. Chaque critère et chaque souhait compte autant : entier s'il est rempli, à" +
+      " moitié s'il reste à vérifier."),
   );
 }
 
 function facts(listing, several) {
-  const { source, opened, withdrawn_at } = listing;
+  const { source, opened, unreadable, withdrawn_at } = listing;
   const one = ({ label, text, origin, quote }) =>
     h("div", {},
       h("dt", {}, label),
@@ -372,15 +392,14 @@ function facts(listing, several) {
     h("h2", {}, "Ce que dit l'annonce", several && ` (${source})`),
     withdrawn_at && h("p", {}, `Elle n'est plus en ligne depuis ${since(withdrawn_at)}.`),
     !opened && h("p", {}, "Scout n'a pas encore lu sa page. Il ne connaît que son adresse."),
+    unreadable && h("p", {}, "Scout n'a pas pu lire sa page. Il ne connaît que son adresse :" +
+      " ouvrez l'annonce pour en savoir plus."),
     h("dl", {}, listing.facts.map(one)),
   );
 }
 
 /** « hier », « le mardi 15 décembre »: today reads better as an hour. */
 const since = (iso) => (dated(iso) === "aujourd'hui" ? clock(iso) : dated(iso));
-
-/** « Étage » becomes « étage », and « DPE » stays as it is. */
-const lowered = (label) => label.replace(/^\p{Lu}(?!\p{Lu})/u, (letter) => letter.toLowerCase());
 
 /** What no field of the listing states. When its text speaks of it, the user reads the sentence:
  *  Scout does not conclude from a word. */

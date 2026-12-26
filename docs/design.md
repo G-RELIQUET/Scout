@@ -8,7 +8,7 @@ On choisit un logement avec les yeux. Scout laisse donc la couleur aux photos : 
 
 | Élément | Règle |
 |---|---|
-| Photo | Grande, à coins ronds, sans bordure ni ombre. Le texte vient dessous |
+| Photo | Grande, à coins ronds, sans bordure ni ombre. Le texte vient dessous. Deux petites pastilles sombres seulement : la part de la recherche que le bien remplit en haut à gauche (« 95 % »), le nombre de photos en bas à droite |
 | Titre | Très grand, gras, serré. Un seul par page |
 | Bloc gris | Réunit ce qui va ensemble, sans bordure. Ce qui se pose dessus est blanc |
 | Bouton | Toujours rond. Noir pour ce que la personne est venue faire, gris pour le reste |
@@ -52,6 +52,7 @@ Une page n'ajoute dans son propre fichier que ce qui lui est particulier.
 - Un bouton dit ce qu'il fait : « Garder », « Chercher maintenant ».
 - Une panne dit ce qui se passe, puis quoi faire. Jamais un code d'erreur seul.
 - Ce que l'annonce ne dit pas est « non précisé ». Ne rien supposer.
+- Un mot pour une chose. « Note » désigne le texte que la personne écrit, jamais la [note](criteres.md#la-note) d'un bien : celle-ci se dit « Répond à 95 % de votre recherche ».
 - Nombres, prix, surfaces et dates passent par `base.js` dans les pages (`euros`, `area`, `count`, `when`…) et par `scout/core/french.py` en Python.
 - Dans le code, tapez des apostrophes et des espaces ordinaires. La page met seule les apostrophes courbes et les espaces insécables.
 
@@ -62,6 +63,17 @@ Chaque liste et chaque bloc existe en cinq versions : en chargement, vide, en pa
 Un geste ne fait rien disparaître : l'annonce triée laisse la place à une carte de même hauteur, qui garde sa photo, dit ce qui s'est passé et propose « Annuler ». Rien ne bouge sous la souris.
 
 L'état se met à jour toutes les dix secondes. Cela ne doit ni déplacer la page, ni prendre la main sur ce que l'utilisateur écrit, ni faire relire par un lecteur d'écran ce qui n'a pas changé (`write`).
+
+## Montrer ce qui vient de Claude
+
+Claude se trompe parfois, met quelques secondes à répondre et peut manquer.
+
+- **Avant** : la page dit ce qui part chez Claude, à côté du bouton qui l'envoie.
+- **Pendant** : elle dit combien de temps compter. Le reste de la page marche toujours, et ce que la personne y change n'est pas remplacé sans lui demander.
+- **Après** : ce que Claude a compris se relit et se corrige. Rien n'est enregistré avant l'accord de la personne. Ce qu'il a laissé de côté est affiché, avec la raison.
+- **Preuve** : un avis porte les mots de l'annonce. Sans eux, c'est « rien trouvé dans l'annonce » : Claude a pu passer à côté.
+- **Signature** : la page d'un bien dit que son résumé est écrit par Claude.
+- **Sans Claude** : la page dit ce qui manque, et comment faire sans lui.
 
 ## Prévoir les gestes rapides
 

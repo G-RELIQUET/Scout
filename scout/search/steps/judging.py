@@ -1,13 +1,15 @@
 """Step 4: each property held against the searches, as they are at that very moment."""
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from threading import Lock
+from types import MappingProxyType
 
 from scout.core.criteria import Level, Search
 from scout.core.listing import Listing
-from scout.core.verdict import Finding, Judgment, Outcome, Verdict
+from scout.core.verdict import Finding, Judgment, Opinion, Outcome, Verdict
 from scout.search.rules import highest_price, scope_of
+from scout.search.scoring import Silence, scored
 from scout.search.sources.base import Target
 from scout.search.steps.kit import Kit, aside
 
@@ -37,10 +39,16 @@ async def judge_again(kit: Kit) -> int:
 
 
 def judge_property(kit: Kit, property_id: int) -> None:
-    """Hold one property against every active search. The first of its listings online speaks."""
+    """Hold one property against every active search."""
     with _ONE_AT_A_TIME:
-        listings = kit.store.board.estate(property_id).listings
-        _judge(kit, [one for one in listings if one.withdrawn_at is None][:1])
+        listing = speaks_for(kit, property_id)
+        _judge(kit, [listing] if listing else [])
+
+
+def speaks_for(kit: Kit, property_id: int) -> Listing | None:
+    """The listing on which a property is judged: the first one online. None: it has none."""
+    listings = kit.store.board.estate(property_id).listings
+    return next((one for one in listings if one.withdrawn_at is None), None)
 
 
 def active_searches(kit: Kit) -> list[tuple[Search, Target]]:
@@ -72,21 +80,42 @@ def _judge(kit: Kit, listings: Sequence[Listing]) -> int:
     """One listing for each property: until milestone 6, none has a second one."""
     if not listings:
         return 0
-    changed = 0
+    changed, homes = 0, [one.property_id for one in listings]
+    opinions = kit.store.opinions.of([one.id for one in listings])
     for search, target in active_searches(kit):
-        verdicts = {one.property_id: _verdict(kit, search, target, one) for one in listings}
+        in_vain = kit.store.matches.given_up(search.id, homes)
+        verdicts = {
+            one.property_id: _verdict(
+                kit, search, target, one, opinions.get(one.id, {}), _silence(one, in_vain)
+            )
+            for one in listings
+        }
         changed += kit.store.matches.save(search.id, verdicts, kit.clock.now())
     return changed
 
 
-def _verdict(kit: Kit, search: Search, target: Target, listing: Listing) -> Verdict | None:
+def _silence(listing: Listing, in_vain: Collection[int]) -> Silence:
+    if listing.opened_at is not None and not listing.description:
+        return Silence.NO_TEXT if listing.page_read else Silence.NO_PAGE
+    return Silence.IN_VAIN if listing.property_id in in_vain else Silence.NOT_YET
+
+
+def _verdict(
+    kit: Kit,
+    search: Search,
+    target: Target,
+    listing: Listing,
+    opinions: Mapping[str, Opinion] = MappingProxyType({}),
+    silence: Silence = Silence.NOT_YET,
+) -> Verdict | None:
     # A page may name a place that Scout doesn't know. It has been looked for all the same:
     # the user is told so, rather than nothing.
     towns = [town.insee for town in kit.towns.of(listing.known)]
     if towns and not target.scope.may_hold(listing.known.kind, towns):
         return None
     try:
-        return kit.judge(search, listing, kit.towns, kit.clock.now())
+        verdict = kit.judge(search, listing, kit.towns, kit.clock.now())
+        return scored(verdict, search.wishes, opinions, silence, page_read=listing.page_read)
     except Exception:  # an odd listing must not keep the others from their verdict
         log.exception("listing %s can't be judged by search %s", listing.id, search.id)
         return _to_check(search)

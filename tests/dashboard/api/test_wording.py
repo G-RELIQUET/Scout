@@ -1,7 +1,7 @@
 """French words for the facts of a listing, its title and its town."""
 
 from dataclasses import replace
-from time import perf_counter
+from time import process_time
 
 import pytest
 
@@ -54,6 +54,7 @@ def read(**fields) -> dict[str, str]:
 def test_no_fact_is_forgotten():
     elsewhere = {"city", "postcode"}  # at the top of the page
     hidden = {"transaction", "insee", "latitude", "longitude"}  # sales only, and not an address
+    hidden.add("sale_unsure")  # not a fact, a doubt
     assert FACT_NAMES - wording.FACTS.keys() == elsewhere | hidden
     assert wording.FACTS.keys() == EXAMPLES.keys()
 
@@ -173,10 +174,10 @@ def test_a_title_made_to_be_slow_is_read_at_once(start, again):
     """Anybody writes a title. Tried in every way, this one would hold the page for ever."""
     site = f"{start}{again * 5_000}vue sur mer"
     home = a_listing(kind="house", city="Bord a", living_area=120, options={"title": site})
-    started = perf_counter()
+    started = process_time()
     assert wording.title(home) == site
     assert wording.title(replace(home, title=f"{start}{again * 5_000}"))
-    assert perf_counter() - started < 5
+    assert process_time() - started < 5
 
 
 @pytest.mark.parametrize(

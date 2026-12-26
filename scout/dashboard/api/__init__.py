@@ -1,7 +1,7 @@
 """The local API: what the pages read and what the user asks. One module per subject.
 
-Routes are plain functions, run in threads. They know nothing of who is asking:
-``scout.dashboard.auth`` stands before them.
+Routes are plain functions, run in threads, but for the one that waits for Claude. They know
+nothing of who is asking: ``scout.dashboard.auth`` stands before them.
 """
 
 import logging

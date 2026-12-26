@@ -203,9 +203,9 @@ def test_the_home_page_has_a_path_like_any_other(address, is_open):
 def test_no_rule_takes_more_than_a_moment(end):
     text = FOR_ALL + "\n".join(f"Disallow: /{'a*' * length}{end}" for length in range(1, 900))
     robots = Robots.read(text, "ScoutImmo")
-    begin = time.perf_counter()
+    begin = time.process_time()
     robots.allows(f"{HOME}/{'a' * 5_000}")
-    assert time.perf_counter() - begin < 1
+    assert time.process_time() - begin < 1
 
 
 # How long to wait

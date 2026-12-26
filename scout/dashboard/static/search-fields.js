@@ -11,7 +11,9 @@
  * - `hint`, for those whose name does not say enough.
  */
 
-import { api, attempt, fill, h, icon, path, say, suggest } from "/static/base.js";
+import {
+  api, attempt, button, count, fill, h, icon, path, say, suggest,
+} from "/static/base.js";
 
 export function control(criterion) {
   const { key, setting } = criterion;
@@ -302,6 +304,121 @@ function words() {
   };
 }
 
+// --- What is added to a list ----------------------------------------------------------------
+
+/** What was added, each with its way out: `remove(index)`. The focus, if it was on one of them,
+ *  stays at the same place, and goes to `next` once there is nothing left. */
+function chips(name, remove, next) {
+  const list = h("ul", { class: "chips", hidden: true });
+  function show(all) {
+    const at = [...list.children].findIndex((item) => item.contains(document.activeElement));
+    fill(list, all.map((one, index) => {
+      const about = { type: "button", "aria-label": `Retirer ${name(one)}` };
+      const button = h("button", { ...about, onclick: () => remove(index) }, icon("remove"));
+      return h("li", { tabindex: -1 }, h("span", {}, name(one)), button);
+    }));
+    list.hidden = !all.length;
+    const buttons = list.querySelectorAll("button");
+    if (at >= 0) (buttons[at] ?? buttons[at - 1] ?? next).focus();
+  }
+  return { list, show };
+}
+
+/** What is wrong with a field, said under it: `blame(text)`. It goes as soon as the user types,
+ *  or with `blame(null)`. */
+export function errorLine(input) {
+  const element = h("p", { class: "error", id: `${input.id}-error`, hidden: true });
+  const known = input.getAttribute("aria-describedby");
+  input.setAttribute("aria-describedby", known ? `${known} ${element.id}` : element.id);
+  const blame = (text) => {
+    element.hidden = !text;
+    fill(element, text);
+    input.ariaInvalid = text ? "true" : null;
+  };
+  input.addEventListener("input", () => blame(null));
+  return { element, blame };
+}
+
+const MOST_WISHES = 20; // as `SearchReceived`, which also takes 300 characters for each
+const NO_ROOM = `${MOST_WISHES} souhaits au plus. Retirez-en un, ou effacez ce texte.`;
+
+/** What no criterion says, in the words of the user, each thing once.
+ *
+ * « lumineux, au calme » makes two wishes: a comma parts them, except in a number. Whoever types
+ * one and goes on believes that it is done: `settle()` adds it before the search is saved. What
+ * has no room left stays in the field, and is a problem.
+ */
+export function wishes() {
+  let kept = [];
+  const alike = (wish) => bare(wish) || wish; // « Au calme » is « au calme »
+  const input = h("input", {
+    id: "wish", maxlength: 300, autocomplete: "off", placeholder: "lumineux, pas de lotissement",
+  });
+  const { element: wrong, blame } = errorLine(input);
+  const says = (text) => /[\p{L}\d]/u.test(text); // a comma alone does not
+  const typed = () => input.value.split(/[,;](?!\d)/).map((one) => one.trim()).filter(says);
+  const adder = button(null, "Ajouter", () => {
+    add();
+    input.focus();
+  });
+  const { list, show } = chips((wish) => wish, remove, input);
+  const element = h("div", { id: "wishes", class: "stack" },
+    h("div", { class: "fields field" },
+      h("label", { for: input.id }, "Ajouter un souhait"),
+      h("div", { class: "row" }, input, adder),
+      wrong,
+    ),
+    list,
+  );
+  const changed = () => element.dispatchEvent(new Event("input", { bubbles: true }));
+
+  function add() {
+    const before = kept.length;
+    const left = [];
+    for (const wish of typed()) {
+      const known = kept.some((one) => alike(one) === alike(wish));
+      if (known) say(`« ${wish} » est déjà dans la liste.`);
+      else if (kept.length < MOST_WISHES) kept = [...kept, wish];
+      else left.push(wish);
+    }
+    input.value = left.join(", ");
+    const added = kept.length - before;
+    if (added) show(kept);
+    const told = added > 0 && `${count(added, "souhait ajouté", "souhaits ajoutés")}. `;
+    tell([told, problem() && NO_ROOM]);
+    changed();
+  }
+  function remove(index) {
+    kept = kept.filter((_, one) => one !== index);
+    show(kept);
+    blame(null);
+    changed();
+  }
+  /** Once settled, what is left in the field has no room. */
+  function problem() {
+    if (!typed().length) return null;
+    blame(NO_ROOM);
+    return { key: element.id, text: `« Souhaits » : ${NO_ROOM}` };
+  }
+  input.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing) return;
+    event.preventDefault(); // it never sends the form
+    add();
+  });
+  return {
+    element,
+    settle: () => typed().length && add(),
+    problem,
+    begun: () => typed().length > 0,
+    read: () => kept,
+    write(all) {
+      kept = all.slice(0, MOST_WISHES);
+      input.value = all.slice(MOST_WISHES).join(", ");
+      show(kept);
+    },
+  };
+}
+
 // --- Places -------------------------------------------------------------------------------------
 
 let finders = 0;
@@ -335,35 +452,26 @@ function places(label, keep, { only = false } = {}) {
     onclick: () => attempt(look, findAddress),
   }, "Chercher l'adresse");
   const finder = h("div", { class: "finder row" }, field.element, only && [look, warning]);
-  const list = h("ul", { class: "chips", hidden: true });
+  const { list, show } = chips(placeName, remove, input);
   const element = h("div", { class: "places stack" }, finder, list);
   const left = () => input.value.trim();
   const changed = () => element.dispatchEvent(new Event("input", { bubbles: true }));
 
-  /** Draws them again. The focus, if it was on one of them, stays at the same place. */
-  function show(all) {
-    const at = [...list.children].findIndex((item) => item.contains(document.activeElement));
+  function write(all) {
     chosen = all.map(keep);
-    fill(list, chosen.map((place, index) => {
-      const about = { type: "button", "aria-label": `Retirer ${placeName(place)}` };
-      const button = h("button", { ...about, onclick: () => remove(index) }, icon("remove"));
-      return h("li", { tabindex: -1 }, placeName(place), button);
-    }));
-    list.hidden = !chosen.length;
-    finder.hidden = only && chosen.length > 0;
-    const buttons = list.querySelectorAll("button");
-    if (at >= 0) (buttons[at] ?? buttons[at - 1] ?? input).focus();
+    finder.hidden = only && chosen.length > 0; // first: the focus may go back there
+    show(chosen);
   }
   function choose(found) {
     const here = element.contains(document.activeElement);
     const known = chosen.some((one) => one.insee === found.insee);
-    if (!known) show([...chosen, found]);
+    if (!known) write([...chosen, found]);
     if (only && here) list.firstElementChild.focus(); // the field has just gone
     else tell(`${placeName(keep(found))}, ${known ? "déjà choisie" : "ajoutée"}`);
     changed();
   }
   function remove(index) {
-    show(chosen.filter((_, one) => one !== index));
+    write(chosen.filter((_, one) => one !== index));
     changed();
   }
   async function findAddress() {
@@ -393,7 +501,7 @@ function places(label, keep, { only = false } = {}) {
     input,
     settle,
     read: () => chosen,
-    write: show,
+    write,
     problem() {
       const text = `choisissez une proposition pour « ${left()} », ou effacez ce texte.`;
       return left() ? { text, inputs: [input] } : null;

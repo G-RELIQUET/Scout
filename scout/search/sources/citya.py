@@ -47,6 +47,7 @@ _TOWN = re.compile(r"(.*?)\s*\(([0-9][0-9AB][0-9]{3})\)")
 _AREA = r"(?<![\dTF])((?:\d{1,3}(?:\s\d{3}){1,2}|\d{1,7})(?:[.,]\d{1,3})?)\s*m²"
 # The other features begin with a number too: « 6 pièces » is not the sixth floor.
 _FLOOR = re.compile(r"(?:étage|etage|rdc|rez)\b", re.I)
+_LEGAL_NOTICE = "Les informations sur les risques auxquels ce bien est exposé"
 
 
 class Citya(SitemapSource):
@@ -107,7 +108,9 @@ class Citya(SitemapSource):
 
         return replace(
             lead,
-            description=_description(soup) or plain(dig(offer, "itemOffered", "description")),
+            description=_written(
+                _description(soup) or plain(dig(offer, "itemOffered", "description"))
+            ),
             published_at=moment(dig(item, "datePosted")),
             photos=_photos(soup),
             facts=facts(
@@ -202,6 +205,12 @@ def _description(soup: BeautifulSoup) -> str:
     for button in element.select("summary, button"):
         button.decompose()
     return plain(element.decode_contents())
+
+
+def _written(text: str) -> str:
+    """Nothing, when the agency wrote nothing: « ... », then the notice that the law asks for."""
+    own = (line for line in text.splitlines() if not line.startswith(_LEGAL_NOTICE))
+    return text if any(map(str.isalnum, "".join(own))) else ""
 
 
 def _photos(soup: BeautifulSoup) -> tuple[str, ...]:

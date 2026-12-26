@@ -172,10 +172,10 @@ def test_a_billion_laughs_are_refused_at_once():
     body = f"""<?xml version="1.0"?>
         <!DOCTYPE urlset [<!ENTITY lol0 "lol">{laughs}]>
         <urlset><url><loc>{SITE}/&lol9;</loc></url></urlset>"""
-    start = time.perf_counter()
+    start = time.process_time()
     with pytest.raises(SiteChangedError):
         read_sitemap(body.encode())
-    assert time.perf_counter() - start < 1
+    assert time.process_time() - start < 1
 
 
 def test_a_small_zip_that_becomes_huge_is_stopped():
@@ -205,9 +205,9 @@ def test_an_ordinary_large_file_is_read_quickly_in_little_memory():
     entries = (f"<url><loc>{SITE}/maison-inventee/{n}</loc>{entry}</url>" for n in range(40_000))
     body = f"<urlset>{''.join(entries)}</urlset>".encode()
     assert len(body) > 30_000_000
-    start = time.perf_counter()
+    start = time.process_time()
     assert len(read_sitemap(body).addresses) == 40_000
-    assert time.perf_counter() - start < 10  # half a second on an ordinary computer
+    assert time.process_time() - start < 10  # half a second on an ordinary computer
     tenth = body[: len(body) // 10].rpartition(b"<url>")[0] + b"</urlset>"
     tracemalloc.start()  # ten times slower
     read_sitemap(tenth)

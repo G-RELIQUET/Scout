@@ -8,7 +8,7 @@ Chaque jalon livre quelque chose d'utilisable et se termine par une validation.
 | 1. Socle | Une boucle qui tourne à vide et s'arrête à 80 % | Écrit, en essai |
 | 2. Collecte | Cinq réseaux d'agences en base, sans IA | Écrit, en essai |
 | 3. Tableau de bord | Régler sa recherche et trier | Écrit, en essai |
-| 4. Lecture par Claude | Descriptions lues, notes expliquées | À venir |
+| 4. Lecture par Claude | Descriptions lues, notes expliquées | Écrit, en essai |
 | 5. Grands portails | Leboncoin, SeLoger et autres, par alertes e-mail et par extension | À venir |
 | 6. Couverture maximale | Jusqu'à dix-neuf réseaux, les agences locales, doublons regroupés | À venir |
 | 7. Données publiques | Prix du marché, risques, temps de trajet, carte | À venir |

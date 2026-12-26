@@ -1,5 +1,6 @@
 """The 80 % guard: may Scout work right now, and may it call Claude?"""
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -30,18 +31,28 @@ class Ruling:
 
 
 class Guard:
-    """Reads the gauge again at every call. Keeps nothing between two calls."""
+    """Reads the gauge again at every call. Keeps nothing between two calls.
 
-    def __init__(self, claude: Claude, settings: ClaudeSettings, clock: Clock) -> None:
+    ``models``: the ones it lets work, those of the loop unless told otherwise.
+    """
+
+    def __init__(
+        self,
+        claude: Claude,
+        settings: ClaudeSettings,
+        clock: Clock,
+        models: Collection[str] | None = None,
+    ) -> None:
         self._claude = claude
         self._settings = settings
         self._clock = clock
+        self._models = models or (settings.reading_model, settings.scoring_model)
 
     async def check(self) -> Ruling:
         """Never raises for an expected problem: the answer is in the ruling.
 
         - A window at its threshold or above: ``STOP``. That goes for the 5-hour
-          window, the week, and the week of a model Scout uses. ``resume_at`` is
+          window, the week, and the week of one of its models. ``resume_at`` is
           the latest reset among the windows that stop it, None if one is unknown.
         - Command missing or too old, nobody signed in, no Claude subscription,
           server out of reach, report not understood: ``NO_CLAUDE``, each with its
@@ -93,5 +104,4 @@ class Guard:
     def _uses(self, name: str) -> bool:
         """« sonnet », « sonnet 5.6 » and « claude sonnet 5.6 » limit « claude-sonnet-5-6 »."""
         family = name.removeprefix("claude ").split()[0]
-        used = (self._settings.reading_model, self._settings.scoring_model)
-        return any(family in model.lower() for model in used)
+        return any(family in model.lower() for model in self._models)
