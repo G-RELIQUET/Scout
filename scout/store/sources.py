@@ -18,7 +18,9 @@ from scout.store.database import Database, decode
 
 _INFO = ("key", "label", "home", "kinds")
 _STATE = frozenset(field.name for field in fields(SourceState)) - {"info"}
-_NETWORKS = "FROM sources WHERE NOT retired AND key NOT IN (SELECT source FROM agencies)"
+_NETWORKS = (
+    "FROM sources WHERE NOT retired AND NOT public AND key NOT IN (SELECT source FROM agencies)"
+)
 SAVED = f"""
     INSERT INTO sources (key, label, home, kinds, status)
     VALUES (:key, :label, :home, :kinds, '{SourceStatus.NEW}') ON CONFLICT (key) DO UPDATE
@@ -34,26 +36,36 @@ class Sources:
     def __init__(self, database: Database) -> None:
         self._database = database
 
-    def register(self, infos: Iterable[SourceInfo]) -> None:
+    def register(self, infos: Iterable[SourceInfo], services: Iterable[SourceInfo] = ()) -> None:
         """Make the list of networks match what this version of Scout can read.
 
         A new site is enabled. A known one keeps its state and the user's choice. One
         that this version no longer reads is out of the list, but not forgotten: its
         listings stay until they are ``out_of_sight``, and what it asks about their texts
         still holds.
+
+        ``services``: the public ones, which have no listing. They are in none of the lists.
         """
-        rows = [saved(info) for info in infos]
+        rows, public = [saved(info) for info in infos], [saved(info) for info in services]
         with self._database.write() as connection:
             connection.execute(
                 f"UPDATE sources SET retired = TRUE WHERE key IN (SELECT key {_NETWORKS})"  # noqa: S608
             )
-            connection.executemany(SAVED, rows)
+            connection.executemany(SAVED, [*rows, *public])
+            connection.executemany("UPDATE sources SET public = TRUE WHERE key = :key", public)
 
     def all(self) -> list[SourceState]:
-        """The networks, in the order of their names. Not the agencies: see ``Agencies``."""
+        """The networks, in the order of their names. Neither the agencies, see ``Agencies``,
+        nor the public services."""
         with self._database.read() as connection:
             rows = connection.execute(f"SELECT * {_NETWORKS} ORDER BY label").fetchall()
         return [read_state(row) for row in rows]
+
+    def services(self) -> dict[str, SourceState]:
+        """The sites of the public services, by key."""
+        with self._database.read() as connection:
+            rows = connection.execute("SELECT * FROM sources WHERE public").fetchall()
+        return {row["key"]: read_state(row) for row in rows}
 
     def reserved(self) -> set[str]:
         """The sites, agencies included, that ask something about their texts: see ``Texts``."""

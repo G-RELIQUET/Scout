@@ -4,7 +4,7 @@
  * after the other. What is typed stays in this browser until the server has it: see `draft`. */
 
 import {
-  api, asked, attempt, button, clock, count, dated, drawing, euros, fill, h, icon, link,
+  api, asked, attempt, button, clock, count, dated, drawing, euros, fill, h, icon, link, number,
   once, onOthers, outside, path, percent, problem, reload, start, tellOthers, write,
 } from "/static/base.js";
 import {
@@ -21,7 +21,7 @@ const USUAL = "champ de l'annonce"; // where most facts come from
 
 const id = Number(asked("id"));
 const list = cameFrom();
-const BACK = { "/suivi": "Retour au suivi", "/ajouter": "Retour à vos envois" };
+const BACK = { "/carte": "Retour à la carte", "/suivi": "Retour au suivi", "/ajouter": "Retour à vos envois" };
 
 function goBack(kind) {
   const href = list ?? (decision ? "/suivi" : "/");
@@ -41,7 +41,7 @@ async function render(main) {
     if (![404, 422].includes(error.status)) throw error;
     return fill(main, nowhere());
   }
-  const { card, listings, facts, missing, apart } = page;
+  const { card, listings, facts, missing, apart, around } = page;
   if (card.id !== id) return moveTo(card);
   const first = card.verdict; // of the search that the user comes from
   const verdicts = [first, ...page.verdicts.filter((one) => one.search_id !== first?.search_id)];
@@ -77,6 +77,7 @@ async function render(main) {
       ),
       h("div", { class: "body" },
         verdicts.filter(Boolean).map((one, rank, all) => why(one, all.length > 1, rank > 0)),
+        aroundIt(around, card),
         together(listings, apart),
         allFacts(facts, listings),
         // Before Scout has read the page, it may well say it.
@@ -379,6 +380,113 @@ function showNote() {
   // Hidden while the server does not have the last words, and only said when it changes.
   noteState.toggleAttribute("data-late", Boolean(decision) && typed.get() !== null);
   write(noteState, words);
+}
+
+// --- Around it ---
+
+let drawn = null; // the small map on the screen
+
+/** Where it is, its price beside past sales, what the State knows of the risks. The map comes
+ *  after the rest, which does not wait for it. */
+function aroundIt(around, card) {
+  drawn?.remove();
+  drawn = null;
+  const { spot, pins, trips, trips_source } = around;
+  const frame = spot && h("div", { class: "atlas" });
+  if (frame) drawMap(frame, spot, pins);
+  return h("section", { class: "stack around" },
+    h("h2", {}, "Autour de ce bien"),
+    frame,
+    h("p", { class: "small soft" },
+      spot ? spot.says : "L'annonce ne dit pas sûrement où est ce bien : pas de carte.",
+      trips_source && ` ${trips_source}`),
+    trips.filter((one) => one.missing).map((one) =>
+      h("p", { class: "small soft" }, `${one.name} : ${one.missing}`)),
+    h("div", { class: "pair" }, market(around, card), risks(around)),
+  );
+}
+
+async function drawMap(frame, spot, pins) {
+  try {
+    const { atlas, L, mark } = await import("/static/atlas.js");
+    if (!frame.isConnected) return; // the page has been drawn again meanwhile
+    const map = atlas(frame, "Carte autour de ce bien. Les flèches la déplacent, plus et moins la"
+      + " rapprochent et l'éloignent.", { still: true });
+    drawn = map;
+    const at = [spot.latitude, spot.longitude];
+    const here = h("span", { class: "hidden-text" }, "Ce bien");
+    // A wide ring when the place is only known roughly, a point when the listing gives it.
+    if (spot.around) {
+      const look = { className: "near", weight: 1.5, interactive: false };
+      L.circle(at, { ...look, radius: spot.around }).addTo(map);
+      mark(spot, h("span", {}, here), 3000).addTo(map);
+    } else mark(spot, h("span", { class: "at dot" }, here), 3000).addTo(map);
+    for (const pin of pins) {
+      mark(pin, h("span", { class: "at place" },
+        h("span", {}, pin.name), pin.time && h("b", {}, pin.time))).addTo(map);
+    }
+    if (pins.length) {
+      const points = [at, ...pins.map((pin) => [pin.latitude, pin.longitude])];
+      map.fitBounds(L.latLngBounds(points).pad(0.2), { maxZoom: 14, animate: false });
+    } else map.setView(at, spot.around > 1000 ? 12 : 14, { animate: false });
+  } catch (error) {
+    console.error(error);
+    frame.replaceWith(h("p", { class: "small soft" },
+      "La carte ne s'affiche pas. Rechargez la page."));
+  }
+}
+
+function market({ market, no_market }) {
+  return h("div", {},
+    h("h3", {}, "Prix du marché"),
+    !market ? h("p", { class: "soft" }, no_market) : [
+      h("p", { class: "says" }, market.says),
+      range(market),
+      h("p", { class: "small soft" }, market.sales),
+      h("p", { class: "small soft" }, market.source),
+    ],
+  );
+}
+
+/** The middle half of the sales, their middle, and this home: seen, then said. */
+function range({ asked, low, usual, high }) {
+  const [least, most] = [Math.min(low, asked), Math.max(high, asked)];
+  const margin = (most - least) * 0.2 || 1;
+  const at = (value) => `${((value - least + margin) / (most - least + 2 * margin)) * 100}%`;
+  const point = (kind, value, words) =>
+    h("span", { class: kind, style: { "--at": at(value) } }, words);
+  const words = `Ce bien : ${euros(asked)}/m². La moitié des ventes est entre ${euros(low)} et`
+    + ` ${euros(high)} le m², et ${euros(usual)} les partage en deux.`;
+  return h("div", {},
+    h("div", { class: "range", "aria-hidden": "true" },
+      h("p", { class: "asked", style: { "--at": at(asked) } },
+        h("span", {}, `Ce bien, ${euros(asked)}/m²`)),
+      h("div", { class: "scale" },
+        h("span", { class: "half", style: { "--at": at(low), "--to": at(high) } }),
+        point("usual", usual),
+        point("me", asked),
+      ),
+      h("p", { class: "marks" },
+        point("low", low, number(low)), point("high", high, number(high))),
+    ),
+    h("p", { class: "hidden-text" }, words),
+  );
+}
+
+const DANGERS = { met: "", not_met: "Attention : ", unknown: "À vérifier : " };
+
+function risks({ dangers, no_dangers, dangers_source, dangers_page }) {
+  return h("div", {},
+    h("h3", {}, "Risques"),
+    !dangers.length ? h("p", { class: "soft" }, no_dangers) : [
+      h("ul", { class: "reasons" }, dangers.map((one) =>
+        h("li", {}, sign(one.finding, DANGERS[one.finding]), h("span", {}, one.text)))),
+      h("p", { class: "small soft" }, dangers_source),
+      dangers_page && h("p", { class: "small" },
+        h("a", outside(dangers_page), "Voir le rapport complet", icon("out"),
+          h("span", { class: "hidden-text" }, " dans un nouvel onglet"))),
+    ],
+  );
 }
 
 // --- All that is known ---

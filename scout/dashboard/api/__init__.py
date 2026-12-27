@@ -26,9 +26,11 @@ from scout.dashboard.api import (
     decisions,
     listings,
     mailbox,
+    map,
     places,
     properties,
     searches,
+    services,
     sources,
     status,
 )
@@ -51,8 +53,8 @@ def install(app: FastAPI, tools: Tools) -> None:
     comes from a page that is out of date, or from a bug.
     """
     app.state.tools = tools
-    homes = (listings, decisions, properties, searches, places)
-    where_from = (sources, agencies, captures, mailbox)
+    homes = (listings, decisions, properties, searches, places, map)
+    where_from = (sources, agencies, captures, mailbox, services)
     for module in (*homes, *where_from, status):
         app.include_router(module.router, prefix="/api")
     app.add_exception_handler(ScoutError, _expected)

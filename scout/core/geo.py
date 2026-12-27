@@ -22,6 +22,9 @@ _ARTICLE = re.compile(r"(?:les?|la|l) ")
 _SPOTS = 100_000  # positions remembered. A site may send as many as it likes
 _FARTHEST = 8  # kilometres from the centre of a town, or of one of its parts, to a home
 _DRIFT = 5  # kilometres between two blurred positions of one home. The most ever seen: 4
+CITIES = ("13055", "69123", "75056")
+"""Marseille, Lyon and Paris: public services know them by district."""
+
 _DISTRICT = re.compile(r"(paris|lyon|marseille) 0?(\d{1,2}) ?(?:er|e|eme)?(?: arrondissement)?")
 
 
@@ -77,6 +80,13 @@ class Towns:
 
     def get(self, insee: str) -> Town | None:
         return self._by_insee.get(insee)
+
+    def today(self, town: Town) -> Town:
+        """The town that a former one, or a place, is a part of today. Public services know no
+        other. A district of Paris, Lyon or Marseille stays one."""
+        while town.part_of and town.part_of not in CITIES and (whole := self.get(town.part_of)):
+            town = whole
+        return town
 
     def named(self, name: str, code: str | None = None) -> tuple[Town, ...]:
         """Every town that this name and this code may mean. Empty when none is known.

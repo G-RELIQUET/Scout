@@ -14,6 +14,7 @@ from scout.core.agency import Agency, Look, Standing
 from scout.core.errors import VaultError
 from scout.core.listing import Kind
 from scout.core.mailbox import NOBODY, Card, Mailbox, MailboxStatus
+from scout.core.public import Service
 from scout.core.scope import Scope
 from scout.core.state import (
     ControlKind,
@@ -1333,10 +1334,11 @@ NEVER = """
     };
     window.setTimeout = (action, delay, ...rest) => {
         const soon = () => (window.hasCome ? waits(action, 500, ...rest) : waits(soon, 50));
-        return delay === 10_000 ? soon() : waits(action, delay, ...rest);
+        return delay === 10_000 && silent.length ? soon() : waits(action, delay, ...rest);
     };
 """
-"""The agencies never come. Ten seconds are soon over, once the networks are there."""
+"""The agencies never come. Ten seconds are soon over, once the networks are there, and as long as
+something is silent: a slow computer needs them to answer the next try."""
 
 
 def test_a_list_that_never_comes_does_not_hold_the_other_one(page, store):
@@ -2461,6 +2463,23 @@ def test_a_mailbox_that_was_read_is_asked_for_once_a_minute(page, store):
         assert "/api/mailbox" not in asked_at_the_next_turn(page), "not before another minute"
 
 
+@pytest.mark.parametrize("what", ["mailbox", "agencies", "services"])
+def test_a_slow_answer_is_waited_for_and_pushes_nothing_back(page, store, what):
+    """On a slow computer, the page asked again before it was answered, and then counted its
+    minute from the last answer to come: what was new waited for one more."""
+    networks(store, "atlas")
+    agencies(store, {"pont": CLOSED})
+    store.mailbox.connect(OWN, START)
+    store.mailbox.answered(OWN, START)
+    with opened(page, store, before=AHEAD + HELD):
+        page.run(f"window.hold = 'GET /api/{what}'; window.ahead = 60_000")
+        until(lambda: page.run(f"{NOW}; Boolean(window.release)"), "it never asks")
+        assert f"/api/{what}" not in asked_at_the_next_turn(page), "its answer is on its way"
+        page.run("window.hold = null; window.ahead = 120_000; window.release()")
+        again = lambda: f"/api/{what}" in asked_at_the_next_turn(page)  # noqa: E731
+        until(again, "a late answer has pushed the next question back")
+
+
 def test_nobody_is_interrupted_while_typing(page, store):
     """A mailbox is connected meanwhile, in another tab."""
     with opened(page, store, before=AHEAD + HEARD):
@@ -2659,3 +2678,71 @@ def test_the_big_sites_are_never_too_wide(page, store):
     with opened(page, store):
         assert said(page, ".address") == [long.address]
         assert set(beyond(page).values()) == {0}, beyond(page)
+
+
+# --- The public services ----------------------------------------------------------------------
+
+SERVICES = ".services .state"
+NONE_YET = "Scout les ajoutera la prochaine fois qu'il sera lancé : ils apparaîtront ici."
+SILENT_SERVICE = "Ce service ne répond pas. Scout réessaiera tout seul."
+
+
+def public_services(store: Store) -> None:
+    """With the one network: all of them are told at once, at each launch."""
+    atlas, *public = [
+        SourceInfo(key=key, label=key, home=f"https://{key}.example/", kinds=frozenset())
+        for key in ("atlas", *Service)
+    ]
+    store.sources.register([atlas], services=public)
+
+
+def test_before_the_first_launch_the_services_are_to_come(page, store):
+    networks(store, "atlas")
+    with opened(page, store):
+        assert said(page, "section:nth-of-type(3) p:not([hidden])")[1:] == [NONE_YET]
+
+
+def test_each_service_says_what_it_is_for_and_what_it_sees(page, store):
+    public_services(store)
+    with opened(page, store):
+        assert said(page, ".services .name") == ["Trajets", "Ventes passées", "Risques"]
+        assert said(page, SERVICES) == ["Pas encore interrogé."] * 3
+        assert "L'IGN voit ces adresses, sans leur nom" in said(page, ".services .about")[0]
+        page.click("#service-trips")
+        wait_until_said(
+            page,
+            SERVICES,
+            "Éteint : Scout ne lui demande plus rien. Ce que Scout savait déjà reste.",
+            "Pas encore interrogé.",
+            "Pas encore interrogé.",
+        )
+        assert store.sources.services()[Service.TRIPS].enabled is False
+        page.click("#service-trips")
+        until(lambda: store.sources.services()[Service.TRIPS].enabled, "never turned on again")
+
+
+@pytest.mark.parametrize(
+    ("loop", "told"),
+    [
+        (LoopStatus.RUNNING, SILENT_SERVICE),
+        (
+            LoopStatus.STOPPED,
+            "Ce service ne répond pas. Scout est arrêté : il réessaiera dès que vous le"
+            " relancerez.",
+        ),
+        (
+            LoopStatus.PAUSED,
+            "Ce service ne répond pas. Scout est en pause : il réessaiera dès qu'il reprendra.",
+        ),
+    ],
+)
+def test_a_service_in_trouble_promises_nothing_that_scout_can_not_do(
+    page, store, given, loop, told
+):
+    public_services(store)
+    store.sources.failed(Service.RISKS, START, SourceStatus.UNREACHABLE, SILENT_SERVICE)
+    given["loop_is_running"] = lambda: loop is not LoopStatus.STOPPED
+    why = PauseReason.USER if loop is LoopStatus.PAUSED else None
+    store.loop.save(replace(WAITS, status=loop, pause_reason=why))
+    with opened(page, store):
+        turn_until_said(page, "#service-risks-state", told)

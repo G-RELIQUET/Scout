@@ -257,4 +257,4 @@ def _understood(sentence: str) -> dict[str, Any]:
                 left = f"{left[: said.start()]} {left[said.end() :]}"
         if len(bare(_SMALL_WORDS.sub(" ", left))) > 5:
             wishes.append(" ".join(left.split()))
-    return {"criteria": criteria, "wishes": wishes, "unclear": []}
+    return {"criteria": criteria, "trips": [], "wishes": wishes, "unclear": []}

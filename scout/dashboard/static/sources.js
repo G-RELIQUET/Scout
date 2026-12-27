@@ -42,6 +42,8 @@ import {
 const rows = new Map(); // the networks, by key: `{ site, show }`
 let near = null; // the local agencies, as the API last gave them: `{ enabled, agencies }`
 let showNear = () => {}; // writes them again: `showNear(answer)`
+let showServices = () => {}; // the same for the public services
+let services = []; // the public services, as the API last gave them
 let box; // the mailbox of the alerts, a `MailboxSent`. null: none. undefined: it did not come
 let searchless = false; // the user has not said what to look for
 let isStopped = false; // the loop does not run
@@ -63,12 +65,14 @@ const lists = h("div"); // all but the big sites, which are never made anew: one
 
 async function render(main) {
   const before = changes;
-  const all = [api("/sources"), api("/agencies"), api("/mailbox")].map(settled);
-  const [sites, agencies, mailbox] = await Promise.all(all);
+  const all = [api("/sources"), api("/agencies"), api("/mailbox"), api("/services")].map(settled);
+  const [sites, agencies, mailbox, asked] = await Promise.all(all);
   if (sites.error && agencies.error) throw sites.error;
   const held = main.contains(document.activeElement) && document.activeElement.id;
   rows.clear();
   near = null;
+  services = [];
+  showServices = () => {};
   const isNew = sites.value?.length === 0 && !agencies.value?.agencies.length;
   if (!main.contains(lists)) fill(main, lists, bigSites.element);
   if (changes === before) bigSites.show(mailbox);
@@ -85,6 +89,7 @@ async function render(main) {
           wayToAlerts,
           part("Réseaux", "/sources", drawNetworks, sites),
           part("Agences locales", "/agencies", drawAgencies, agencies),
+          part("Données publiques", "/services", drawServices, asked),
         ],
   );
   sumUp();
@@ -871,6 +876,77 @@ function finder(swap) {
   return { field, results, isLooking, show };
 }
 
+// --- The public services ----------------------------------------------------------------------
+
+/** What Scout asks around the homes. A line each: what it is for, what it sees, how it is. */
+function drawServices(first) {
+  const none = h("p", { class: "soft" },
+    "Scout les ajoutera la prochaine fois qu'il sera lancé : ils apparaîtront ici.");
+  const list = h("ul", { class: "sites services" });
+  const lines = new Map(); // by key: `show(service)`
+  const line = ({ key, name, use, sees }) => {
+    const state = h("div", { class: "state", id: `service-${key}-state` });
+    const about = h("p", { class: "about small soft", id: `service-${key}-about` },
+      `${use} ${sees}`);
+    const toggle = h("input", {
+      id: `service-${key}`,
+      type: "checkbox",
+      role: "switch",
+      class: "switch",
+      "aria-label": `Interroger : ${name}`,
+      "aria-describedby": `${state.id} ${about.id}`,
+      onchange: () => turnService(toggle, { key, name }),
+    });
+    list.append(h("li", {}, toggle,
+      h("h3", { class: "name" }, h("label", { for: toggle.id }, name)), state, about));
+    return (service) => {
+      toggle.checked = service.enabled;
+      redraw(state, signed(...stateOfService(service)));
+    };
+  };
+  showServices = (answer) => {
+    services = answer;
+    none.hidden = answer.length > 0;
+    list.hidden = !answer.length;
+    for (const service of answer) {
+      if (!lines.has(service.key)) lines.set(service.key, line(service));
+      lines.get(service.key)(service);
+    }
+  };
+  showServices(first);
+  return [
+    h("p", { class: "soft" },
+      "Des services publics que Scout interroge autour des biens. Éteignez-en un pour qu'il ne" +
+      " lui demande plus rien."),
+    none,
+    list,
+  ];
+}
+
+const KEPT = "Ce que Scout savait déjà reste.";
+
+function stateOfService(service) {
+  const { enabled, problem, tried_at } = service;
+  const sign = signOf({ ...service, surveyed_at: tried_at });
+  if (!enabled) return [sign, "Éteint : Scout ne lui demande plus rien.", KEPT];
+  if (problem) {
+    const { isAlone, what, next } = waiting(problem);
+    return [sign, what, isAlone ? nextTry(service) : next];
+  }
+  return tried_at ? [sign, ["Interrogé ", time(tried_at), "."]] : [sign, "Pas encore interrogé."];
+}
+
+async function turnService(toggle, { key, name }) {
+  const enabled = toggle.checked;
+  const done = await attempt(toggle, async () => {
+    const answer = await put(`/services/${key}`, { enabled });
+    still(() => showServices(services.map((one) => (one.key === key ? answer : one))), toggle);
+    if (!enabled) say(`${name} : éteint. ${KEPT}`);
+    else say(`${name} : Scout s'en servira ${waits(answer) ? "dès qu'il le pourra" : NEXT}.`);
+  });
+  if (!done) toggle.checked = !enabled;
+}
+
 // --- The big sites ----------------------------------------------------------------------------
 
 const BY_ALERTS =
@@ -1067,6 +1143,24 @@ const TRYING = "Scout essaie d'ouvrir cette boîte. Comptez quelques secondes.";
 const TRIES_AGAIN = "Scout réessaiera tout seul.";
 const NOT_DONE = "Scout n'a pas pu traiter cette demande."; // as `loop.py` begins its answer
 
+/** What keeps Scout from trying again by itself: why, and until when. Nothing when it runs. */
+const holding = () => (isStopped ? ["Scout est arrêté", "dès que vous le relancerez"]
+  : isPaused ? ["Scout est en pause", "dès qu'il reprendra"] : []);
+const silence = () => isMute && ["Scout ne donne plus de nouvelles : la page ",
+  h("a", { href: "/etat" }, "« État »"), " vous dira quoi faire."];
+
+/** A problem, and what comes next: stopped, on pause or mute, Scout promises nothing. */
+function waiting(problem) {
+  const [held, until] = holding();
+  const noNews = silence();
+  const isAlone = !held && !noNews; // nobody has to help it
+  return {
+    isAlone,
+    what: isAlone ? problem : problem.replace(` ${TRIES_AGAIN}`, ""),
+    next: held ? `${held} : il réessaiera ${until}.` : noNews || TRIES_AGAIN,
+  };
+}
+
 const hasFailed = (trial) => Boolean(trial?.answer?.startsWith(NOT_DONE));
 
 /** Its address may be wrong, or its server. Read once, it was well written. */
@@ -1150,10 +1244,8 @@ function stateOfMailbox({ status, problem, read_at, reading, alerts, server }, t
   const isNew = status === "new";
   const isBegun = alerts.some((site) => site.received); // a large mailbox takes several passes
   const notYet = isBegun ? "Pas encore lue en entier." : "Pas encore lue.";
-  const noNews = isMute && ["Scout ne donne plus de nouvelles : la page ",
-    h("a", { href: "/etat" }, "« État »"), " vous dira quoi faire."];
-  const [held, until] = isStopped ? ["Scout est arrêté", "dès que vous le relancerez"]
-    : isPaused ? ["Scout est en pause", "dès qu'il reprendra"] : [];
+  const noNews = silence();
+  const [held, until] = holding();
   if (isNew && noNews) return [["unknown", "unknown"], notYet, noNews];
   // During a pause, it answers a trial all the same.
   if (isNew && held && (isStopped || !trial)) {
@@ -1165,9 +1257,7 @@ function stateOfMailbox({ status, problem, read_at, reading, alerts, server }, t
       trial.isLong ? long : "Comptez quelques secondes."];
   }
   if (isWrong({ status })) {
-    const isAlone = !held && !noNews; // nobody has to help it
-    const what = isAlone ? problem : problem.replace(` ${TRIES_AGAIN}`, "");
-    const next = held ? `${held} : il réessaiera ${until}.` : noNews || TRIES_AGAIN;
+    const { what, next } = waiting(problem);
     const again = status === "unreachable" && !what.includes(TRIES_AGAIN) && [next, " "];
     const last = read_at && (status === "refused" && server === GMAIL
       ? ["Cette boîte s'ouvrait encore ", time(read_at), ". Si vous avez changé le mot de passe du" +
@@ -1392,7 +1482,10 @@ function follow(status) {
     isStopped = !status.alive;
     isMute = status.mute;
     isPaused = rests;
-    still(bigSites.draw);
+    still(() => {
+      bigSites.draw();
+      showServices(services);
+    });
   }
   if (searchless !== (status.lacks === "search")) {
     searchless = !searchless;
@@ -1405,6 +1498,23 @@ function follow(status) {
   followNetworks(status);
   followAgencies(status);
   followMailbox();
+  followServices();
+}
+
+let heard = Date.now();
+
+/** Once a minute: the loop may have met a trouble, or left one behind. */
+async function followServices() {
+  if (Date.now() - heard < A_MINUTE) return;
+  const before = changes;
+  const since = heard;
+  heard = Date.now(); // when it is asked: a late answer keeps nothing newer waiting
+  const { value, error } = await settled(api("/services"));
+  if (error || changes !== before) {
+    heard = since; // again in ten seconds
+    return;
+  }
+  still(() => showServices(value));
 }
 
 let last = null;
@@ -1448,9 +1558,13 @@ async function followAgencies({ status }) {
     (!agencies.length || agencies.some(isComing));
   if (!isMoving && Date.now() - asked < A_MINUTE) return;
   const before = changes;
+  const since = asked;
+  asked = Date.now(); // see `followServices`
   const answer = await api("/agencies").catch(() => null);
-  if (!answer || changes !== before) return; // again in ten seconds
-  asked = Date.now();
+  if (!answer || changes !== before) {
+    asked = since; // again in ten seconds
+    return;
+  }
   still(() => {
     showNear(answer);
     sumUp();
@@ -1463,9 +1577,13 @@ let looked = Date.now();
 async function followMailbox() {
   if (box?.status !== "new" && Date.now() - looked < A_MINUTE) return;
   const before = changes;
+  const since = looked;
+  looked = Date.now(); // see `followServices`
   const { value, error } = await settled(api("/mailbox"));
-  if (error || changes !== before) return; // again in ten seconds
-  looked = Date.now();
+  if (error || changes !== before) {
+    looked = since; // again in ten seconds
+    return;
+  }
   still(() => {
     bigSites.show({ value });
     sumUp();

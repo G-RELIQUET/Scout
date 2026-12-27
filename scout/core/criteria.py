@@ -1,4 +1,4 @@
-"""The search: 40 criteria, three levels, free wishes.
+"""The search: 39 criteria, three levels, the trips that count, free wishes.
 
 ``CRITERIA`` is the single list behind the form, the rules, the facts Claude is
 asked for and docs/criteres.md. A test compares it with that document.
@@ -114,13 +114,6 @@ class Within:
 
 
 @dataclass(frozen=True, slots=True)
-class TravelTime:
-    to: Place
-    minutes: int
-    by: TravelMode = TravelMode.CAR
-
-
-@dataclass(frozen=True, slots=True)
 class Words:
     """Whole words or expressions, looked for without case or accents."""
 
@@ -139,7 +132,6 @@ Setting = (
     | WorstClass
     | Communes
     | Within
-    | TravelTime
     | Words
 )
 
@@ -162,7 +154,7 @@ class CriterionSpec:
     @property
     def private(self) -> bool:
         """Whether its limits, and the reasons that quote them, stay on this computer."""
-        return self.group in (_PLACE, _BUDGET)
+        return self.group in (_PLACE, _BUDGET) or self.key == "market_gap"
 
     @property
     def passing(self) -> bool:
@@ -205,7 +197,6 @@ _SPECS = (
     CriterionSpec("cities", "Villes", _PLACE, Communes, described=False),
     CriterionSpec("radius", "Rayon", _PLACE, Within, unit="km", described=False),
     CriterionSpec("excluded_cities", "Communes exclues", _PLACE, Communes, described=False),
-    CriterionSpec("travel_time", "Temps de trajet", _PLACE, TravelTime, unit="min", judged_from=7),
     CriterionSpec("price", "Prix", _BUDGET, Between, bounds=_BOTH, unit="€", described=False),
     CriterionSpec("price_margin", "Marge de négociation", _BUDGET, Between, bounds=_MAX, unit="%"),
     CriterionSpec("price_per_m2", "Prix au m²", _BUDGET, Between, bounds=_MAX, unit="€/m²"),
@@ -238,7 +229,7 @@ _SPECS = (
     CriterionSpec("ghg_class", "Classe climat (GES)", _ENERGY, WorstClass, listing.EnergyClass),
     CriterionSpec("heating", "Chauffage", _ENERGY, OneOf, listing.Heating),
     CriterionSpec("year_built", "Année de construction", _ENERGY, Between, bounds=_BOTH),
-    CriterionSpec("risks", "Risques", _RISK, NoneOf, listing.Risk, judged_from=7),
+    CriterionSpec("risks", "Risques", _RISK, NoneOf, listing.Risk, judged_from=7, described=False),
     CriterionSpec(
         "market_gap",
         "Écart avec le marché",
@@ -247,6 +238,7 @@ _SPECS = (
         bounds=_MAX,
         unit="%",
         judged_from=7,
+        described=False,
     ),
     CriterionSpec("seller", "Vendeur", _AD, OneOf, listing.Seller, described=False),
     CriterionSpec("words", "Mots obligatoires ou interdits", _AD, Words),
@@ -258,8 +250,29 @@ _SPECS = (
 
 CRITERIA: Mapping[str, CriterionSpec] = {spec.key: spec for spec in _SPECS}
 
-PLACE_KEYS = ("cities", "radius", "travel_time")
-"""At least one of them is required: a search always says where."""
+PLACE_KEYS = ("cities", "radius")
+"""One of them is required, or else a trip: a search always says where."""
+
+
+# --- The trips --------------------------------------------------------------------
+
+MINUTES = (*range(5, 61, 5), 75, 90, 105, 120, 150, 180)
+"""The travel times that Scout can tell apart. See ``scout/core/travel.py``."""
+
+MOST_TRIPS = 5
+
+
+@dataclass(frozen=True, slots=True)
+class Trip:
+    """A place that counts for the user: how long it takes to come to it from a home is shown
+    on each one. It may also be judged, like a criterion."""
+
+    name: str  # in their own words: « Travail »
+    to: Place
+    by: TravelMode = TravelMode.CAR
+    minutes: int | None = None  # at most, one of ``MINUTES``
+    level: Level = Level.IGNORED  # which only shows the time
+    strict: bool = False  # see ``Criterion``
 
 
 # --- The search -----------------------------------------------------------------
@@ -283,6 +296,7 @@ class Search:
     criteria: tuple[Criterion, ...] = ()
     wishes: tuple[str, ...] = ()  # free text, weighed by Claude
     active: bool = True
+    trips: tuple[Trip, ...] = ()
     id: int | None = field(default=None, compare=False)
 
     def get(self, key: str) -> Criterion | None:
@@ -301,6 +315,7 @@ class Search:
         for criterion in self.criteria:
             if criterion.level is not Level.IGNORED:
                 found += _setting_problems(criterion)
+        found += _trip_problems(self.trips)
 
         def required(key: str) -> Setting | None:
             criterion = self.get(key)
@@ -308,8 +323,9 @@ class Search:
 
         if required("kind") is None:
             found.append(ToFix("kind", "Indiquez au moins un type de bien."))
-        if all(required(key) is None for key in PLACE_KEYS):
-            text = "Indiquez une ville ou un rayon, en « obligatoire »."
+        is_near = any(trip.level is Level.REQUIRED for trip in self.trips)
+        if not is_near and all(required(key) is None for key in PLACE_KEYS):
+            text = "Indiquez une ville, un rayon ou un trajet, en « obligatoire »."
             found.append(ToFix(PLACE_KEYS[0], text))
         price = required("price")
         if not isinstance(price, Between) or not price.maximum:  # zero buys nothing
@@ -322,6 +338,7 @@ class Search:
             "name": self.name,
             "active": self.active,
             "wishes": list(self.wishes),
+            "trips": to_plain(self.trips),
             "criteria": [
                 {
                     "key": c.key,
@@ -344,6 +361,7 @@ class Search:
             return cls(
                 name=from_plain(str, data["name"]),
                 criteria=criteria,
+                trips=from_plain(tuple[Trip, ...], data.get("trips", [])),
                 wishes=from_plain(tuple[str, ...], data.get("wishes", [])),
                 active=from_plain(bool, data.get("active", True)),
                 id=id,
@@ -403,8 +421,28 @@ def _setting_problem(spec: CriterionSpec, setting: Setting) -> str | None:
             return "ajoutez au moins une commune."
         case Within(kilometers=distance) if distance <= 0:
             return "la distance doit dépasser zéro."
-        case TravelTime(minutes=minutes) if minutes <= 0:
-            return "la durée doit dépasser zéro."
         case Words(required=(), forbidden=()):
             return "ajoutez au moins un mot."
     return None
+
+
+def _trip_problems(trips: tuple[Trip, ...]) -> list[ToFix]:
+    """The key of each one names its trip: « trip:0 » for the first."""
+    found = []
+    if len(trips) > MOST_TRIPS:
+        found.append(ToFix(f"trip:{MOST_TRIPS}", f"{MOST_TRIPS} trajets au plus."))
+    names = Counter(trip.name.strip().casefold() for trip in trips)
+    for place, trip in enumerate(trips):
+        name = trip.name.strip()
+        if not name:
+            text = "Donnez un nom à ce trajet, par exemple « Travail »."
+        elif names[name.casefold()] > 1:
+            text = f"Deux trajets s'appellent « {name} ». Donnez-leur des noms différents."
+        elif trip.minutes is not None and trip.minutes not in MINUTES:
+            text = f"« {name} » : choisissez une durée de la liste."
+        elif trip.minutes is None and trip.level is not Level.IGNORED:
+            text = f"« {name} » : indiquez la durée à ne pas dépasser."
+        else:
+            continue
+        found.append(ToFix(f"trip:{place}", text))
+    return found

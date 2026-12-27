@@ -774,6 +774,19 @@ def check_protection(response) -> None:
     assert response.headers.get_list("cache-control") == [kept]
 
 
+def test_only_a_page_with_a_map_may_create_a_policy_and_a_single_one(browser):
+    """Leaflet asks for it. Nothing else changes, and no other address has it."""
+    no_policy, one_policy = "; trusted-types 'none'", "; trusted-types default"
+    strict = EVERYWHERE["content-security-policy"]
+    assert strict.endswith(no_policy)
+    for path in ("/bien", "/bien?id=12", "/carte", "/carte?search=3"):
+        headers = browser.get(path).headers
+        assert headers["content-security-policy"] == strict.removesuffix(no_policy) + one_policy
+        assert all(headers[name] == EVERYWHERE[name] for name in EVERYWHERE if name[0] != "c")
+    for path in ("/", "/bien/", "/bienvenue", "/carte/x", "/static/map.js", "/%62ien/"):
+        assert browser.get(path).headers["content-security-policy"] == strict
+
+
 def test_the_start_and_the_end_of_the_server_go_through(keys):
     heard = []
 

@@ -11,7 +11,7 @@ Chaque jalon livre quelque chose d'utilisable et se termine par une validation.
 | 4. Lecture par Claude | Descriptions lues, notes expliquées | Écrit, en essai |
 | 5. Grands portails | Leboncoin, SeLoger et autres, par alertes e-mail et par extension | Écrit, en essai |
 | 6. Couverture maximale | Dix-sept réseaux, les agences locales, doublons regroupés | Écrit, en essai |
-| 7. Données publiques | Prix du marché, risques, temps de trajet, carte | À venir |
+| 7. Données publiques | Prix du marché, risques, temps de trajet, carte | Écrit, en essai |
 | 8. Version 1.0 | Installation sans terminal | À venir |
 
 ## Ordre et travail en parallèle

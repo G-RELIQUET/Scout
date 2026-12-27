@@ -10,6 +10,7 @@ from scout import __version__
 from scout.core.agency import Standing
 from scout.core.french import about, when, without_promise
 from scout.core.mailbox import MailboxState, MailboxStatus
+from scout.core.public import Service
 from scout.core.settings import Settings
 from scout.core.state import (
     ControlKind,
@@ -72,7 +73,10 @@ def status(tools: Using) -> StatusSent:
     limits = settings.claude
     plan = None if lacks else _plan(loop, sites, box, settings)
     sentence = _sentence(loop, lacks, plan)
-    problems = _problems(loop, sites, box, last_ones, tools.store.searches.changed_at())
+    services = tools.store.sources.services()
+    asked = [services[one] for one in Service if one in services]
+    changed_at = tools.store.searches.changed_at()
+    problems = _problems(loop, sites, box, asked, last_ones, changed_at)
     return StatusSent(
         version=__version__,
         demo=tools.demo is not None,
@@ -231,6 +235,8 @@ def _activity(news: LoopSnapshot, now: datetime, lacks: str | None, plan: str | 
         return "Scout est en marche. Il lit ce que vous venez de lui envoyer."
     if TaskName.READING in news.working_on:
         return "Scout est en marche. Il fait lire des annonces à Claude en ce moment."
+    if TaskName.PUBLIC in news.working_on:
+        return "Scout est en marche. Il interroge les services publics en ce moment."
     return f"Scout est en marche. Il {plan}." if plan else "Scout est en marche."
 
 
@@ -254,6 +260,7 @@ def _problems(
     loop: LoopSeen,
     sites: list[SourceState],
     box: MailboxState | None,
+    services: list[SourceState],
     last_ones: list[Run],
     changed_at: datetime | None,
 ) -> list[str]:
@@ -263,20 +270,28 @@ def _problems(
         found.append(loop.news.brain_problem)
     if loop.news:
         found += _last_words(sites, last_ones, changed_at)
-    found += [_describe_trouble(site, loop.now) for site in sites if site.enabled and site.problem]
+    found += _troubles(sites, loop.now)
     if box and box.problem:
         found.append(about("Boîte aux alertes", box.problem))
+    found += _troubles(services, loop.now)
     goes_on = loop.news is not None and loop.news.status is LoopStatus.RUNNING
     return list(dict.fromkeys(found if goes_on else map(without_promise, found)))
+
+
+def _troubles(sites: list[SourceState], now: datetime) -> Iterator[str]:
+    for site in sites:
+        if site.enabled and site.problem:
+            yield _describe_trouble(site, now)
 
 
 def _last_passes(store: Store) -> Iterator[Run]:
     """The last one of each task. A reading that went wrong is past once nothing waits for
     Claude any more: the next one, days later maybe, will have other listings to read.
 
-    Not of the mailbox: it says itself how it is doing, and the user may have mended it since.
+    Not of the mailbox, nor of the public services: they say themselves how they are doing, and
+    the user may have mended it since.
     """
-    for task in (one for one in TaskName if one is not TaskName.MAILBOX):
+    for task in (one for one in TaskName if one not in (TaskName.MAILBOX, TaskName.PUBLIC)):
         for run in store.runs.latest(1, task):
             is_past = task is TaskName.READING and run.report.errors
             if not is_past or store.waits_for_claude():

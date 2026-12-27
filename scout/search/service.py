@@ -27,13 +27,14 @@ from scout.core.scope import Scope
 from scout.core.secrets import Keychain
 from scout.core.settings import ClaudeSettings, Settings
 from scout.core.state import Control, ControlKind, PauseReason, TaskName
+from scout.search.enrich import SERVICES
 from scout.search.fetch import Web
 from scout.search.group import compare
 from scout.search.local import READERS
 from scout.search.local.directory import load_agencies
 from scout.search.loop import TICK, Handler, Loop, Task
 from scout.search.mail.imap import open_folder
-from scout.search.rules import judge, nowhere, scope_of
+from scout.search.rules import judge
 from scout.search.sources import SOURCES
 from scout.search.sources.base import Source
 from scout.search.sources.city_page import TownSource
@@ -43,14 +44,17 @@ from scout.search.steps import (
     Doors,
     Kit,
     MailboxPass,
+    PublicPass,
     Reader,
     ReadingPass,
     Reception,
     aside,
     collect,
+    forget_trips,
     is_welcome,
     judge_again,
     judge_property,
+    look_for,
 )
 from scout.store import Store
 
@@ -94,7 +98,10 @@ def assemble(
 ) -> tuple[Loop, Web]:
     """All the parts that the user gets, around the database of this folder."""
     store = Store.open(home.database)
-    store.sources.register(source.info for source in SOURCES)
+    store.sources.register(
+        (source.info for source in SOURCES),
+        (site for service in SERVICES for site in service.sites),
+    )
     store.matches.one_more_try()
     kit = Kit(store=store, towns=load_towns(), clock=clock, judge=judge, compare=compare)
     web = Web(store, home.cache, settings.search, clock)
@@ -115,6 +122,7 @@ def assemble(
             Reception(kit, SOURCES, READERS),
             tour=AgencyTour(kit, web, READERS, load_agencies),
             mailbox=mailbox,
+            public=PublicPass(kit, web, SERVICES),
         ),
         clock,
         handlers(kit, SOURCES, mailbox),
@@ -146,9 +154,11 @@ def tasks(
     *,
     tour: AgencyTour | None = None,
     mailbox: MailboxPass | None = None,
+    public: PublicPass | None = None,
 ) -> tuple[Task, ...]:
     """What the loop does. Without a ``tour``, the local agencies are left alone. Without a
-    ``mailbox``, so are the alerts.
+    ``mailbox``, so are the alerts. Without ``public``, nothing is asked of the public
+    services.
     """
     reading, captures = ReadingPass(kit, reader, reception), CapturePass(kit, reception)
     found = [
@@ -200,6 +210,17 @@ def tasks(
                 wanted=mailbox.wanted,
             )
         )
+    if public is not None:
+        found.append(
+            Task(
+                name=TaskName.PUBLIC,
+                label="Données publiques",
+                every=2 * TICK,  # a search may wait for its trips, and the user for it
+                at_most=timedelta(hours=1),
+                run=public.run,
+                wanted=public.wanted,
+            )
+        )
     return tuple(found)
 
 
@@ -218,15 +239,17 @@ async def _search_changed(
     kit: Kit, sources: Sequence[Source | TownSource], control: Control
 ) -> str:
     """Judge again what is known, then go and look where no site was ever asked."""
+    await aside(forget_trips, kit)
     await judge_again(kit)
     searches = kit.store.searches.all(active_only=True)
     if not searches:
         return "C'est noté. Vous n'avez plus de recherche active : Scout ne cherche rien."
-    wanted = scope_of(searches, kit.towns)
-    lost = nowhere(searches, wanted)
+    scope, lost, waiting, unknown = look_for(kit, searches)
     if len(lost) == len(searches):
         return " ".join(["C'est noté, mais Scout ne trouvera rien.", *lost])
-    return " ".join([_go_and_look(kit, sources, wanted), *lost])
+    if len(lost) + len(waiting) == len(searches):
+        return " ".join(["C'est noté.", *waiting, *lost])
+    return " ".join([_go_and_look(kit, sources, scope), *waiting, *lost, *unknown])
 
 
 def _go_and_look(kit: Kit, sources: Sequence[Source | TownSource], wanted: Scope) -> str:

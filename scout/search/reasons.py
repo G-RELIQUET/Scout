@@ -9,7 +9,8 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any
 
-from scout.core.french import euros, measure, number
+from scout.core.criteria import MINUTES, Trip
+from scout.core.french import euros, in_short, measure, number, percent
 from scout.core.geo import Towns
 from scout.core.listing import (
     LABELS,
@@ -26,9 +27,11 @@ from scout.core.listing import (
     Transaction,
     View,
 )
+from scout.core.market import beside_the_sales
 from scout.core.mentions import SAID
+from scout.core.risks import Danger
+from scout.core.travel import BY, Ride
 
-NOT_YET = "Scout ne sait pas encore vérifier ce critère"
 WHATEVER = "non précisé, mais tous les choix vous conviennent"
 NOT_A_WORD = "l'annonce ne parle de rien de ce que vous excluez"
 
@@ -65,6 +68,8 @@ SILENCE: Mapping[str, str] = {
     "ghg_class": "GES non précisé",
     "heating": "chauffage non précisé",
     "year_built": "année de construction non précisée",
+    "risks": "risques non précisés",
+    "market_gap": "prix du marché non précisé",
     "seller": "vendeur non précisé",
     "words": "texte de l'annonce non lu",
     "with_photos": "photos non précisées",
@@ -198,6 +203,37 @@ DISTANCE = Scale(
     too_much="{} au maximum",
 )
 AGE = Scale(lambda count: f"en ligne depuis {days(count)}", number, too_much="{} au maximum")
+
+
+def gap(share: float, limit: float) -> str:
+    """« 8 % de plus que les ventes récentes, 5 % au maximum ». ``share``: 0.08 for 8 %."""
+    shown = rounded(share * 100, limit)
+    said = beside_the_sales(shown)
+    return f"{said}, {percent(limit)} au maximum" if shown > 0 else said
+
+
+def ride(trip: Trip, taken: Ride) -> str:
+    """« Travail : 45 min en voiture, 30 min au maximum »."""
+    about = "environ " if taken.margin else ""
+    said = (
+        f"{about}{in_short(taken.minutes)}" if taken.minutes else f"plus de {in_short(MINUTES[-1])}"
+    )
+    said = f"{trip.name} : {said} {BY[trip.by]}"
+    if trip.minutes is None:
+        return said
+    limit = in_short(trip.minutes)
+    match taken.within(trip.minutes):
+        case True:
+            return f"{said}, pour {limit} au maximum"
+        case False:
+            return f"{said}, {limit} au maximum"
+    return f"{said}, trop près de {limit} pour trancher sans l'adresse exacte"
+
+
+def dangers(them: Iterable[Danger]) -> str:
+    """« inondation (exposition forte) et pollution »."""
+    said = [f"{one.name} ({one.level})" if one.level else one.name for one in them]
+    return listed(said, "et")
 
 
 def in_a_line(known: Facts, towns: Towns) -> str:

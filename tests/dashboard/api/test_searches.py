@@ -7,6 +7,7 @@ import pytest
 from scout.brain.understand_search import TASK
 from scout.core.criteria import (
     CRITERIA,
+    MINUTES,
     Between,
     Commune,
     Communes,
@@ -16,7 +17,7 @@ from scout.core.criteria import (
     Place,
     Present,
     TravelMode,
-    TravelTime,
+    Trip,
     Within,
 )
 from scout.core.decision import Choice, Decision
@@ -69,7 +70,6 @@ def filled_in(criterion: dict) -> dict:
         "from_floor": {"floor": 2},
         "communes": {"communes": [{"insee": "44109", "name": "Nantes", "postcode": "44000"}]},
         "within": {"center": PLACE, "kilometers": 15},
-        "travel_time": {"to": PLACE, "minutes": 30, "by": "walk"},
         "words": {"required": ["véranda"], "forbidden": []},
     }[criterion["setting"]]
 
@@ -105,9 +105,68 @@ def test_the_form_says_how_to_ask_each_criterion(form):
     assert [option["value"] for option in form["energy_class"]["options"]] == list("ABCDEFG")
 
 
-def test_the_form_says_what_scout_cannot_judge_yet(form):
-    later = {key for key, criterion in form.items() if not criterion["ready"]}
-    assert later == {"travel_time", "risks", "market_gap"}
+def test_scout_can_judge_every_criterion_of_the_form(form):
+    assert [key for key, criterion in form.items() if not criterion["ready"]] == []
+
+
+def test_the_form_says_how_to_ask_for_a_trip(client):
+    form = client.get("/api/trips").json()
+    assert form["most"] == 5
+    assert [option["value"] for option in form["minutes"]] == list(map(str, MINUTES))
+    assert {"value": "20", "label": "20\u00a0min"} in form["minutes"]
+    assert {"value": "75", "label": "1\u00a0h\u00a015"} in form["minutes"]
+    assert form["by"] == [
+        {"value": "car", "label": "En voiture"},
+        {"value": "walk", "label": "À pied"},
+    ]
+
+
+TRIP = {
+    "name": "Travail",
+    "to": PLACE | {"insee": None},
+    "by": "walk",
+    "minutes": 30,
+    "level": "wished",
+    "strict": False,
+}
+
+
+def test_a_trip_comes_back_as_it_was_sent(send, store):
+    plain = a_search().to_plain()
+    answer = send(plain | {"trips": [TRIP]})
+    assert answer["search"]["trips"] == [TRIP]
+    (trip,) = store.searches.get(answer["search"]["id"]).trips
+    assert (trip.name, trip.by, trip.minutes, trip.level) == ("Travail", "walk", 30, "wished")
+
+
+def test_a_trip_without_a_limit_is_only_shown(send):
+    said = {"name": "Parents", "to": PLACE}
+    (trip,) = send(a_search().to_plain() | {"trips": [said]})["search"]["trips"]
+    assert (trip["by"], trip["minutes"], trip["level"]) == ("car", None, "ignored")
+
+
+@pytest.mark.parametrize(
+    ("wrong", "key", "said"),
+    [
+        ({"name": ""}, "trip:0", "Donnez un nom à ce trajet"),
+        ({"minutes": 22}, "trip:0", "choisissez une durée de la liste"),
+        ({"minutes": None}, "trip:0", "indiquez la durée à ne pas dépasser"),
+    ],
+)
+def test_a_trip_that_can_t_be_measured_is_refused(send, store, wrong, key, said):
+    body = send(a_search().to_plain() | {"trips": [TRIP | wrong]}, expected=422)
+    assert [problem["key"] for problem in body["problems"]] == [key]
+    assert said in body["message"]
+    assert store.searches.all() == []
+
+
+@pytest.mark.parametrize(
+    "wrong", [{"to": {"label": "Nantes"}}, {"by": "train"}, {"level": "maybe"}, {"mail": "x"}]
+)
+def test_a_trip_outside_the_format_is_refused(client, store, wrong):
+    sent = a_search().to_plain() | {"trips": [TRIP | wrong]}
+    assert client.post("/api/searches", json=sent).status_code in (400, 422)
+    assert store.searches.all() == []
 
 
 @pytest.mark.parametrize("key", OFFERED)
@@ -140,7 +199,7 @@ def test_a_search_that_cannot_run_is_refused_with_everything_to_fix(send, store)
     assert answer["problems"] == [
         {"key": "name", "text": "Donnez un nom à cette recherche."},
         {"key": "kind", "text": "Indiquez au moins un type de bien."},
-        {"key": "cities", "text": "Indiquez une ville ou un rayon, en « obligatoire »."},
+        {"key": "cities", "text": "Indiquez une ville, un rayon ou un trajet, en « obligatoire »."},
         {"key": "price", "text": "Indiquez un prix maximum."},
     ]
     assert answer["message"] == answer["problems"][0]["text"]
@@ -269,32 +328,29 @@ def within(label: str) -> Within:
             [Criterion("radius", REQUIRED, within("Angers"))],
             f"Maison, Nantes ou à 15{NBSP}km d'Angers, 350{NBSP}000{NBSP}€ maximum",
         ),
-        (
-            [
-                Criterion("cities", WISHED, Communes((NANTES,))),
-                Criterion(
-                    "travel_time",
-                    REQUIRED,
-                    TravelTime(Place("Le Mans", 48, 0.2), 90, TravelMode.CAR),
-                ),
-            ],
-            f"Maison, à 1\u00a0h\u00a030 du Mans en voiture, 350{NBSP}000{NBSP}€ maximum",
-        ),
-        (
-            [
-                Criterion(
-                    "travel_time",
-                    REQUIRED,
-                    TravelTime(Place("Rezé", 47, -1.5), 20, TravelMode.WALK),
-                )
-            ],
-            f"Maison, Nantes, à 20\u00a0minutes de Rezé à pied, 350{NBSP}000{NBSP}€ maximum",
-        ),
     ],
 )
 def test_a_search_is_summed_up_by_what_it_requires(client, store, criteria, summary):
     store.searches.save(a_search(*criteria), START)
     assert [search["summary"] for search in client.get("/api/searches").json()] == [summary]
+
+
+def test_only_the_trips_that_must_be_short_are_summed_up(client, store):
+    place = Place("Rezé", 47.18, -1.55)
+    trips = (
+        Trip("Travail", place, TravelMode.CAR, 75, REQUIRED),
+        Trip("École", place, TravelMode.WALK, 20, REQUIRED),
+        Trip("Parents", place, TravelMode.CAR, 45, WISHED),
+        Trip("Mer", place),
+    )
+    nowhere = Criterion("cities", IGNORED, Communes((NANTES,)))
+    garden = Criterion("garden", REQUIRED, Present())
+    store.searches.save(a_search(nowhere, garden, trips=trips), START)
+    (search,) = client.get("/api/searches").json()
+    assert search["summary"] == (
+        f"Maison, 350{NBSP}000{NBSP}€ maximum · Travail : 1\u00a0h\u00a015 en voiture"
+        " · École : 20\u00a0min à pied · jardin"
+    )
 
 
 # --- A sentence turned into a form ----------------------------------------------
@@ -307,9 +363,11 @@ ANSWER = {
         "price": {"level": "required", "setting": {"maximum": 350_000}},
         "garden": {"level": "wished", "setting": {}},
     },
+    "trips": [],
     "wishes": ["au calme"],
     "unclear": ["avant juin"],
 }
+NOTHING = {"criteria": {}, "trips": [], "wishes": [], "unclear": []}
 
 
 def test_a_sentence_fills_a_form_that_the_user_can_then_save(client, outside, send, store):
@@ -332,9 +390,10 @@ def test_a_sentence_fills_a_form_that_the_user_can_then_save(client, outside, se
 
 
 def test_a_sentence_that_says_nothing_gives_an_empty_form(client, outside):
-    outside.brain.answers.append({"criteria": {}, "wishes": [], "unclear": ["bla bla"]})
+    outside.brain.answers.append(NOTHING | {"unclear": ["bla bla"]})
     answer = client.post("/api/searches/understand", json={"text": "bla bla"}).json()
-    assert answer["search"] == {"name": "", "active": True, "wishes": [], "criteria": []}
+    empty = {"name": "", "active": True, "wishes": [], "trips": [], "criteria": []}
+    assert answer["search"] == empty
     assert answer["unclear"] == ["« bla bla » : aucun critère ne correspond."]
 
 
@@ -347,7 +406,7 @@ def test_a_sentence_is_neither_empty_nor_endless(client, outside, sent):
 
 
 def test_the_longest_sentence_is_read(client, outside):
-    outside.brain.answers.append({"criteria": {}, "wishes": [], "unclear": []})
+    outside.brain.answers.append(NOTHING)
     response = client.post("/api/searches/understand", json={"text": "é" * 1_000})
     assert (response.status_code, len(outside.brain.asked[0]["prompt"])) == (200, 1_000)
 

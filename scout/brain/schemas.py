@@ -31,7 +31,6 @@ from scout.core.criteria import (
     OneOf,
     Present,
     TravelMode,
-    TravelTime,
     WantedOrRefused,
     Within,
     Words,
@@ -187,8 +186,9 @@ def search_format() -> Format:
     """The form of « Ma recherche », as a sentence fills it.
 
     ``criteria`` has a key for each criterion that the sentence speaks of, with its level and
-    its setting. Towns and addresses are only named: Scout looks them up itself. ``wishes``
-    are what no criterion says. ``unclear`` quotes what Claude did not know where to put.
+    its setting. ``trips`` are the places that count, without ``minutes`` when any time will
+    do. Towns are only named: Scout looks them up itself. ``wishes`` are what no criterion
+    says. ``unclear`` quotes what Claude did not know where to put.
     """
     levels = _one_of((Level.REQUIRED, Level.WISHED))
     criteria = {
@@ -196,7 +196,14 @@ def search_format() -> Format:
         for spec in CRITERIA.values()
         if len(spec.options) != 1 and spec.key not in ("risks", "market_gap")
     }
-    return _object(criteria=_optional(**criteria), wishes=_list(_TEXT), unclear=_list(_TEXT))
+    trip = _object(name=_TEXT, to=_TEXT, by=_one_of(TravelMode), level=levels, minutes=_WHOLE)
+    trip["required"].remove("minutes")
+    return _object(
+        criteria=_optional(**criteria),
+        trips=_list(trip),
+        wishes=_list(_TEXT),
+        unclear=_list(_TEXT),
+    )
 
 
 def _object(**keys: Format) -> Format:
@@ -254,7 +261,6 @@ def _setting_format(spec: CriterionSpec) -> Format:
         WorstClass: _object(worst=_one_of(spec.options)),
         Communes: _object(towns=_list(town)),
         Within: _object(center=_TEXT, kilometers=_NUMBER),
-        TravelTime: _object(to=_TEXT, minutes=_WHOLE, by=_one_of(TravelMode)),
         Words: _optional(required=_list(_TEXT), forbidden=_list(_TEXT)),
     }[setting]
 

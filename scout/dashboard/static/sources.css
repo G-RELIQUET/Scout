@@ -76,6 +76,12 @@ section {
 .lines .sites {
   --name: 19rem;
 }
+/* What a public service is for, and what it sees: under its state, in the same column. */
+.sites .about {
+  grid-column: 3;
+  max-width: 80ch;
+  margin-top: var(--s1);
+}
 .name {
   display: flex;
   flex-wrap: wrap;
@@ -320,6 +326,9 @@ form .field {
     &:has(.switch) .state {
       grid-column: 2 / -1; /* under the name */
     }
+    &:has(.switch) .about {
+      grid-column: 2 / -1;
+    }
   }
   .steps > li {
     grid-template-columns: 1.5rem minmax(0, 1fr);
@@ -370,6 +379,9 @@ form .field {
     }
     &:has(.switch) .state {
       margin-top: var(--s1);
+    }
+    &:has(.switch) .about {
+      grid-column: 1 / -1;
     }
     & details > .stack {
       padding-left: 0;

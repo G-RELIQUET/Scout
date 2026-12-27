@@ -214,6 +214,16 @@ _PROTECTION = {
     ),
 }
 
+WITH_A_MAP = frozenset({"/bien", "/carte"})
+"""The pages where Leaflet draws. They may create one policy, that of ``atlas.js``: all the
+others may create none."""
+
+_PROTECTION_WITH_A_MAP = _PROTECTION | {
+    "Content-Security-Policy": _PROTECTION["Content-Security-Policy"].replace(
+        "trusted-types 'none'", "trusted-types default"
+    )
+}
+
 
 class Gate:
     """Stands before everything else, pages and errors included.
@@ -261,9 +271,11 @@ class Gate:
 
         cache = "no-store" if is_api(scope["path"]) else "no-cache"
 
+        protection = _PROTECTION_WITH_A_MAP if scope["path"] in WITH_A_MAP else _PROTECTION
+
         async def send_protected(message: Message) -> None:
             if message["type"] == "http.response.start":
-                MutableHeaders(scope=message).update(_PROTECTION | {"Cache-Control": cache})
+                MutableHeaders(scope=message).update(protection | {"Cache-Control": cache})
             await send(message)
 
         if refusal := self._refusal(scope):

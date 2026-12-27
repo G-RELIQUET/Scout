@@ -64,8 +64,15 @@ def decode(kind: Any, value: Any) -> Any:
 
     Changing the shape of what is kept as JSON takes a migration, like a table.
     """
-    try:
+    with unreadable():
         return from_plain(kind, value)
+
+
+@contextmanager
+def unreadable() -> Iterator[None]:
+    """A ``ValueError`` met on the way tells the user that the file holds something else."""
+    try:
+        yield
     except ValueError as error:
         raise StoreError(
             "Une partie des données de Scout vient d'une autre version, et celle-ci ne sait"

@@ -74,15 +74,31 @@ Une vente ordinaire va sans dire. Si la description ne contient aucun mot de ce 
 | Villes | Une ou plusieurs communes | Champ | 1.0 |
 | Rayon | Kilomètres autour d'une commune ou d'une adresse | Calcul | 1.0 |
 | Communes exclues | Liste | Champ | 1.0 |
-| Temps de trajet | Minutes en voiture ou à pied vers une ou plusieurs adresses, par exemple le travail et la famille | Calcul | 1.0 |
 | Zone dessinée sur la carte | Tracé libre | Calcul | Plus tard |
 | Proximité | Gare, école, commerces à moins de x km | Public | Plus tard |
 
-Villes et rayon s'ajoutent : une annonce convient si elle est dans une des villes **ou** dans le cercle. Une commune exclue sort des deux.
+Villes et rayon s'ajoutent : une annonce convient si elle est dans une des villes **ou** dans le cercle. Une commune exclue sort des deux. Un trajet obligatoire réduit ensuite cette zone, ou suffit à la dire.
 
 Une annonce donne rarement l'adresse exacte. Distances et trajets partent donc de la position approximative, ou du centre de la commune, et l'écran le signale. Une position à plus de 8 km de la commune annoncée est ignorée : certains sites placent un bien en mer, ou à l'adresse de l'agence.
 
 La commune de l'adresse choisie compte toujours, même quand son centre est hors du cercle. Un bien dont on ne connaît que cette commune est alors « à vérifier » : il peut être à deux rues, ou à l'autre bout de la ville.
+
+### Trajets
+
+Jusqu'à cinq adresses qui comptent pour vous, par exemple le travail et la famille. Chacune a le nom que vous lui donnez.
+
+| Réglage | Choix |
+|---|---|
+| Lieu | Une commune ou une adresse |
+| Moyen | En voiture ou à pied |
+| Durée à ne pas dépasser | De 5 minutes à 3 heures, ou aucune |
+| Exigence | Obligatoire, souhaité, ou seulement montré |
+
+Chaque bien montre alors, côte à côte, le temps qu'il faut pour aller à chacune. Avec plusieurs trajets obligatoires, Scout cherche là où ils sont tous respectés. Il regarde aussi un peu au-delà de la limite, car un bien peut être plus près que le centre de sa commune.
+
+L'IGN dessine une fois, pour chaque adresse, d'où l'on y arrive en 5, 10 ou 15 minutes, jusqu'à 3 heures. Scout compare ensuite les biens à ces dessins, sur votre ordinateur. Les durées vont donc de cinq en cinq minutes, et ne comptent ni les bouchons ni les transports en commun. Quand une annonce ne donne que sa commune, ou une position floue, Scout ajoute une marge, cinq minutes en voiture et trente à pied, et dit « à vérifier » plutôt que de trancher à tort.
+
+Pour ce calcul, l'IGN reçoit l'adresse, sans son nom ni le vôtre, et rien sur les biens. Le fond des cartes vient aussi de lui : quand une carte s'affiche, il en voit la zone.
 
 ### Budget
 
@@ -160,6 +176,8 @@ Beaucoup de maisons annoncent leur terrain sans chiffrer leur jardin. Scout reti
 | Risques | Inondation, sols argileux, pollution | Public (Géorisques) | 1.0 |
 | Écart avec le marché | Comparaison avec les ventes récentes de la commune | Public (DVF) | 1.0 |
 | Bruit | Route, voie ferrée, aéroport | Texte, public | Plus tard |
+
+Un risque faible n'écarte pas un bien, et un risque connu ailleurs dans la commune non plus : il est « à vérifier ». Le détail est dans [les données publiques](architecture.md#les-données-publiques).
 
 ### Annonce
 

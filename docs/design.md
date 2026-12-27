@@ -77,6 +77,29 @@ Claude se trompe parfois, met quelques secondes à répondre et peut manquer.
 - **Signature** : la page d'un bien dit que son résumé est écrit par Claude.
 - **Sans Claude** : la page dit ce qui manque, et comment faire sans lui.
 
+## La carte et « Autour de ce bien »
+
+- Le fond de carte vient de l'IGN, en gris : la couleur reste aux photos. Sans lui, une phrase le dit et les repères restent.
+- Un bien est une pastille de prix : blanche, noire quand la personne l'a gardé. Trop près d'une autre, elle devient un point. Des biens au même endroit exactement n'en font qu'une, « 3 biens », qui les nomme tous.
+- Une adresse qui compte est une pastille noire à son nom. La zone cherchée n'est qu'un trait fin et un voile.
+- Une position sûre à un kilomètre ou à la commune près se montre par un rond large, jamais par un point.
+- Une petite carte dans une page ne retient ni la molette ni, sur un téléphone, le doigt qui fait défiler.
+- Ce qui manque est dit avec sa raison. « Rien de connu » n'est jamais « aucun risque ».
+- Les temps de trajet tiennent sur une ligne sous les surfaces, avec une voiture ou un marcheur. « ? » quand le temps manque.
+
+## Les trajets (« Ma recherche »)
+
+- « Vos trajets » suit « Où ? ». Une adresse par bloc, même grille qu'un critère : les trois niveaux à droite, absents tant que le temps est « Seulement l'afficher ».
+- Une adresse retirée laisse une ligne grise à sa place, avec « Annuler », jusqu'à l'enregistrement. Le clavier va sur la ligne, pas sur le bouton.
+- À cinq adresses, « Ajouter une adresse » laisse la place à la raison.
+- Service d'adresses en panne : la recherche s'enregistre sans ce trajet, qui reste à l'écran, et la page le dit.
+- Avant d'écrire des adresses dans un fichier, demander : sans (bouton noir), avec, ou annuler.
+
+## Les services publics (« Sources »)
+
+- « Données publiques » : une ligne par service, comme un site. Dessous, à quoi il sert et ce qu'il voit, toujours affichés.
+- Scout arrêté, en pause ou muet : aucune promesse de nouvel essai (`waiting`, `sources.js`).
+
 ## Prévoir les gestes rapides
 
 On trie vite, dans plusieurs onglets, et on ferme la page sans attendre.

@@ -1459,9 +1459,19 @@
       }
     }
   }
+  /* How long to the places that count, under the areas of a home. */
+  .trips {
+    & li { max-width: 100%; overflow-wrap: anywhere; }
+    & .icon { flex: none; }
+    & b { color: var(--ink); font-weight: 650; }
+    & span { min-width: 0; color: var(--ink); }
+  }
+
   @media (width < 32rem) {
     .top nav {
       justify-content: space-between; /* the five pages at once, even on a phone */
+      overflow-x: auto; /* with wider letters than ours, the last one slides into sight */
+      scrollbar-width: none;
 
       & a {
         min-height: 2.25rem;

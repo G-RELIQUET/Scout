@@ -27,6 +27,7 @@ from scout.search.steps.judging import (
     active_searches,
     almost_affordable,
     judge_property,
+    look_for,
     may_please,
 )
 from scout.search.steps.kit import DAY, Visit, aside
@@ -65,11 +66,11 @@ def _plan(visit: Visit) -> tuple[list[Listing], list[Listing], int]:
     news = [one for one in unopened if not one.starting_stock]
     stock = [one for one in unopened if one.starting_stock]
     to_follow = store.listings.to_follow(visit.key, now - DAY)
-    searches = active_searches(visit.kit)
+    active = active_searches(visit.kit)
     too_dear = [
         one
         for one in store.listings.too_dear(visit.key, now - 7 * DAY)
-        if almost_affordable(searches, one)
+        if almost_affordable(active, one)
     ]
     # Whichever is the longest, it does not keep the others waiting.
     turns = zip_longest(to_follow, stock, too_dear)
@@ -84,7 +85,8 @@ def is_still_asked(visit: Visit) -> bool:
     """
     if not visit.kit.store.sources.get(visit.key).enabled:
         return False
-    return all(visit.target.scope.covers(one.scope) for _, one in active_searches(visit.kit))
+    scope = look_for(visit.kit, visit.kit.store.searches.all(active_only=True)).scope
+    return visit.target.scope.covers(scope)
 
 
 async def _open_each(visit: Visit, listings: Iterable[Listing], reserve: int = 0) -> None:
@@ -103,7 +105,7 @@ def _next(visit: Visit, queue: deque[Listing]) -> Listing | None:
     if not is_still_asked(visit):
         return None
     kit = visit.kit
-    searches = active_searches(kit)
+    active = active_searches(kit)
     while queue:
         listing = queue.popleft()
         if listing.channel is not Channel.SITE:  # sent by the user: Scout never opens those
@@ -111,7 +113,7 @@ def _next(visit: Visit, queue: deque[Listing]) -> Listing | None:
         decision = kit.store.decisions.get(listing.property_id)
         if decision is not None and decision.choice not in KEPT_CHOICES:
             continue  # discarded by the user meanwhile
-        if listing.opened_at is not None or may_please(kit, searches, listing):
+        if listing.opened_at is not None or may_please(kit, active, listing):
             return listing
     return None
 

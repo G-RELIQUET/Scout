@@ -22,6 +22,7 @@ _PURPOSES = {
 }
 # The home page of an agency, its legal notice and its lists are asked for in the same way.
 _OF_AN_AGENCY = _PURPOSES | {RequestPurpose.RESULTS: "autre page du site"}
+_OF_A_SERVICE = _PURPOSES | {RequestPurpose.PAGE: "question posée"}
 
 
 @router.get("/sources")
@@ -49,9 +50,11 @@ def change(tools: Using, key: str, wanted: SourceReceived) -> SourceSent:
 def requests(
     tools: Using, key: str, limit: Annotated[int, Query(ge=1, le=200)] = 50
 ) -> list[RequestSent]:
-    """The last things that Scout asked this site. 404 when unknown."""
+    """The last things that Scout asked this site, or this public service. 404 when unknown."""
     _find(tools, key)
     labels = _PURPOSES if tools.store.agencies.get(key) is None else _OF_AN_AGENCY
+    if key in tools.store.sources.services():
+        labels = _OF_A_SERVICE
     return [_line(request, labels) for request in tools.store.requests.latest(limit, key)]
 
 

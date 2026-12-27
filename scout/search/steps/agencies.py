@@ -8,17 +8,15 @@ from dataclasses import replace
 from datetime import timedelta
 
 from scout.core.agency import Agency, AgencyState, Look, Standing
-from scout.core.criteria import Search
 from scout.core.errors import DailyLimitError, ScoutError, SourceError
 from scout.core.scope import Scope
 from scout.core.state import RunReport, SourceStatus
 from scout.search.local.admission import look_at
 from scout.search.local.base import Reader
 from scout.search.local.directory import near
-from scout.search.rules import scope_of
 from scout.search.sources.base import Fetch, Page, Target
 from scout.search.steps.grouping import group_the_rest
-from scout.search.steps.judging import judge_again
+from scout.search.steps.judging import judge_again, look_for
 from scout.search.steps.kit import Doors, Kit, Visit, aside
 from scout.search.steps.turn import go_round
 
@@ -53,13 +51,13 @@ class AgencyTour:
         self._web = web
         self._readers = readers
         self._agencies = agencies
-        self._searches: list[Search] | None = None  # those that the followed ones are near to
+        self._scope = Scope()  # the followed ones are near to it
 
     def wanted(self) -> bool:
         """Whether a search has moved, or a site is to be looked at or visited."""
         agencies, now = self._kit.store.agencies, self._kit.clock.now()
         return agencies.are_wanted() and (
-            self._active() != (self._searches or [])
+            self._where_to_look() != self._scope
             or bool(agencies.to_look_at(now, 1))
             or bool(agencies.to_visit(now, 1))
         )
@@ -107,8 +105,10 @@ class AgencyTour:
             joined=joined + sum(visit.joined for visit in visits),
         )
 
-    def _active(self) -> list[Search]:
-        return self._kit.store.searches.all(active_only=True)
+    def _where_to_look(self) -> Scope:
+        """It may move without any search being changed: the IGN has just answered."""
+        scope = look_for(self._kit, self._kit.store.searches.all(active_only=True)).scope
+        return scope
 
     async def _follow(self) -> Scope:
         """Follow the agencies near the searches, when these have moved. Returns where they look.
@@ -116,12 +116,11 @@ class AgencyTour:
         A site that was never asked about all of this is to be visited at once.
         """
         kit = self._kit
-        searches = await aside(self._active)
-        scope = await aside(scope_of, searches, kit.towns)
-        if searches != self._searches:
+        scope = await aside(self._where_to_look)
+        if scope != self._scope:
             around = near(await aside(self._agencies), scope, kit.towns)
             await aside(kit.store.agencies.follow, around, scope)
-            self._searches = searches
+            self._scope = scope
         return scope
 
 

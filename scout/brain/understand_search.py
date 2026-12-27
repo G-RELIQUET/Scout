@@ -3,7 +3,7 @@
 import logging
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from scout.brain.calls import Asks
@@ -12,6 +12,8 @@ from scout.brain.schemas import search_format
 from scout.core.codec import from_plain
 from scout.core.criteria import (
     CRITERIA,
+    MINUTES,
+    MOST_TRIPS,
     Commune,
     Communes,
     Criterion,
@@ -20,12 +22,13 @@ from scout.core.criteria import (
     Search,
     Setting,
     TravelMode,
-    TravelTime,
+    Trip,
     Within,
 )
 from scout.core.errors import BrainReplyError
 from scout.core.french import bare, number
 from scout.core.geo import Town, Towns
+from scout.core.travel import BY
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +38,7 @@ LONGEST = 1_000  # characters of a sentence
 _PATIENCE = 60.0  # seconds: someone is waiting in front of the page
 _MOST_WISHES = 20  # as the form
 _LONGEST_WISH = 300
+_LONGEST_NAME = 40  # of a trip: « Travail »
 _LONGEST_QUOTE = 120  # of words left aside: Claude may give the whole sentence back
 _UNUSABLE = (
     "Claude n'a pas donné de réponse utilisable. Réessayez, ou remplissez le formulaire vous-même."
@@ -60,9 +64,9 @@ async def understand(brain: Asks, sentence: str, towns: Towns, *, model: str) ->
     - Towns are looked up in ``towns``, never invented. Two of the same name, or none, is
       ``unclear``. So is the one that everyone thinks of, far larger than the others: it is
       chosen, and that is said. « 20 km autour d'Angers »: ``radius``, from the centre.
-    - ``travel_time`` isn't measured before milestone 7: a radius takes its place, three
-      kilometres for four minutes by car, and ``unclear`` says so. The same on foot, for a
-      kilometre in twelve minutes.
+    - « À 30 minutes de mon travail à Angers »: a trip, from the centre of the town, since only
+      the form can look an address up. ``unclear`` asks for it. The time is the closest one of
+      ``MINUTES``. Without any, the trip is only shown.
     - A rental: Scout only looks for homes to buy, and ``unclear`` says so.
     - What no criterion says, « calme », « lumineux », becomes a free wish, in the words of
       the user.
@@ -85,12 +89,13 @@ async def understand(brain: Asks, sentence: str, towns: Towns, *, model: str) ->
         log.warning("%s: an answer outside the format, %s", TASK, type(error).__name__)
         raise BrainReplyError(_UNUSABLE) from None
     form = _Form(sentence, towns)
-    for key in CRITERIA:  # in the order of the page. ``radius`` comes before ``travel_time``
+    for key in CRITERIA:  # in the order of the page
         if key in said.criteria:
             form.fill(key, said.criteria[key].level, said.criteria[key].setting)
-    wishes = form.wishes(said.wishes)
+    trips, wishes = form.trips(said.trips), form.wishes(said.wishes)
     form.leave(said.unclear)
-    return Understood(Search("", tuple(form.criteria), wishes), tuple(form.unclear))
+    search = Search("", tuple(form.criteria), wishes, trips=trips)
+    return Understood(search, tuple(form.unclear))
 
 
 # --- The answer, with the types of Scout ---------------------------------------------------
@@ -113,15 +118,17 @@ class _Circle:
     kilometers: float
 
 
+_ONLY_NAMED = {Communes: _TownsNamed, Within: _Circle}
+"""The settings with a place in them: Claude names it, and Scout finds where it is."""
+
+
 @dataclass(frozen=True, slots=True)
 class _Trip:
-    to: str
-    minutes: int
+    name: str  # « Travail »
+    to: str  # its town, empty when the sentence doesn't say it
     by: TravelMode
-
-
-_ONLY_NAMED = {Communes: _TownsNamed, Within: _Circle, TravelTime: _Trip}
-"""The settings with a place in them: Claude names it, and Scout finds where it is."""
+    level: Level
+    minutes: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,6 +142,7 @@ class _Answer:
     """``search_format``."""
 
     criteria: Mapping[str, _Asked]
+    trips: tuple[_Trip, ...]
     wishes: tuple[str, ...]
     unclear: tuple[str, ...]
 
@@ -150,13 +158,13 @@ def _parsed(answer: Any) -> _Answer:
         kind = CRITERIA[key].setting
         setting = from_plain(_ONLY_NAMED.get(kind, kind), asked.setting)
         criteria[key] = _Asked(asked.level, setting)
-    return _Answer(criteria, said.wishes, said.unclear)
+    if any(trip.level is Level.IGNORED for trip in said.trips):
+        raise ValueError("not in the format")
+    return _Answer(criteria, said.trips, said.wishes, said.unclear)
 
 
 # --- The form ----------------------------------------------------------------------------------
 
-_BY = {TravelMode.CAR: "en voiture", TravelMode.WALK: "à pied"}
-_MINUTES_PER_KILOMETER = {TravelMode.CAR: 4 / 3, TravelMode.WALK: 12}
 _RENTAL = ("location", "a louer", "louer")  # the instructions ask for the first one
 _FIGURE = re.compile(r"\d+(?:[.,]\d+)?")
 _SIGNS = ' \n,;:.«»"“”'
@@ -188,10 +196,25 @@ class _Form:
                 self._keep(key, level, Communes(tuple(found.values())))
             case _Circle(center=center, kilometers=kilometers):
                 self._circle(level, center, kilometers)
-            case _Trip():
-                self._trip(level, asked)
             case _:
                 self._keep(key, level, asked)
+
+    def trips(self, said: Iterable[_Trip]) -> tuple[Trip, ...]:
+        """Each has a name of its own, or the form would refuse them both."""
+        kept: dict[str, Trip] = {}
+        for asked in said:
+            trip = self._trip(asked)
+            if trip is None or trip in kept.values():
+                continue
+            if trip.name.casefold() in kept:
+                trip = replace(trip, name=f"{trip.name}, {trip.to.label}")
+            if len(kept) == MOST_TRIPS or trip.name.casefold() in kept:
+                self._say(
+                    trip.name, f"un formulaire garde {MOST_TRIPS} trajets différents au plus."
+                )
+                continue
+            kept[trip.name.casefold()] = trip
+        return tuple(kept.values())
 
     def wishes(self, said: Iterable[str]) -> tuple[str, ...]:
         """In the words of the user, each of them once."""
@@ -227,28 +250,33 @@ class _Form:
 
     def _circle(self, level: Level, center: str, kilometers: float) -> None:
         town = self._town(center, far=f"{number(kilometers)} km")
-        if town is None or not self._keep("radius", level, _around(town, kilometers)):
+        if town is None or not self._keep("radius", level, Within(_center_of(town), kilometers)):
             return
         figures = {float(one.replace(",", ".")) for one in _FIGURE.findall(self._sentence)}
         if kilometers not in figures:  # « près de Nantes », « within 10 miles »
             said = f"Scout a mis {number(kilometers)} km autour, à changer si besoin."
             self._say(center, said)
 
-    def _trip(self, level: Level, trip: _Trip) -> None:
-        """Nobody measures it yet: a circle takes its place, unless there is one already."""
-        far = f"{trip.minutes} min {_BY[trip.by]}"
-        why = "Scout ne mesure pas encore les trajets."
-        if "radius" in self._filled:
-            self._say(f"{trip.to}, {far}", f"{why} Il garde le rayon demandé.")
-            return
-        town = self._town(trip.to, far=far)
+    def _trip(self, asked: _Trip) -> Trip | None:
+        """None once ``unclear`` says why there is none."""
+        wanted = asked.minutes if asked.minutes and asked.minutes > 0 else None
+        far = f"{wanted} min {BY[asked.by]}" if wanted else BY[asked.by]
+        name = " ".join(asked.name.split()).strip(_SIGNS)[:_LONGEST_NAME].strip()
+        if not bare(asked.to):
+            self._say(f"{name or 'Trajet'}, {far}", "dites où c'est dans le formulaire.")
+            return None
+        town = self._town(asked.to, far=far)
         if town is None:
-            return
-        kilometers = trip.minutes / _MINUTES_PER_KILOMETER[trip.by]
-        kilometers = round(kilometers, 1 if kilometers < 10 else 0)
-        if self._keep("radius", level, _around(town, kilometers)):
-            said = f"{why} Il a mis {number(kilometers)} km autour, à changer si besoin."
-            self._say(f"{trip.to}, {far}", said)
+            return None
+        name = name if bare(name) else town.name
+        name = f"{name[0].upper()}{name[1:]}"
+        minutes = wanted and min(MINUTES, key=lambda one: (abs(one - wanted), -one))
+        why = "Scout a pris le centre de la commune. Donnez l'adresse exacte dans le formulaire."
+        if minutes != wanted:
+            why = f"Scout a mis {minutes} min, la durée la plus proche qu'il mesure. {why}"
+        self._say(f"{name}, {far}", why)
+        level = asked.level if minutes else Level.IGNORED
+        return Trip(name, _center_of(town), asked.by, minutes, level)
 
     # --- Towns ---------------------------------------------------------------------------
 
@@ -323,8 +351,8 @@ def _is_the_known_one(name: str, towns: Sequence[Town]) -> bool:
     return first.population > 10 * max(second.population, 1)
 
 
-def _around(town: Town, kilometers: float) -> Within:
-    return Within(Place(town.name, town.latitude, town.longitude, town.insee), kilometers)
+def _center_of(town: Town) -> Place:
+    return Place(town.name, town.latitude, town.longitude, town.insee)
 
 
 def _problem(criterion: Criterion) -> str | None:

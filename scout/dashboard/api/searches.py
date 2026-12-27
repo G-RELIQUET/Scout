@@ -2,13 +2,14 @@
 
 import re
 from collections.abc import Sequence
-from datetime import timedelta
 
 from fastapi import APIRouter
 
 from scout.brain import understand_search
 from scout.core.criteria import (
     CRITERIA,
+    MINUTES,
+    MOST_TRIPS,
     Between,
     Communes,
     Criterion,
@@ -22,7 +23,7 @@ from scout.core.criteria import (
     Search,
     Setting,
     TravelMode,
-    TravelTime,
+    Trip,
     WantedOrRefused,
     Within,
     Words,
@@ -34,10 +35,11 @@ from scout.core.errors import (
     CriteriaError,
     ToFix,
 )
-from scout.core.french import duration, euros, measure, number, without_promise
+from scout.core.french import euros, in_short, measure, number, without_promise
 from scout.core.geo import Towns
 from scout.core.listing import LABELS, Kind
 from scout.core.state import ControlKind
+from scout.core.travel import BY
 from scout.dashboard.api import wording
 from scout.dashboard.api.tools import Id, Tools, Unable, Using
 from scout.dashboard.schemas import (
@@ -47,13 +49,13 @@ from scout.dashboard.schemas import (
     SearchSaved,
     SearchSent,
     SentenceReceived,
+    TripsForm,
     UnderstoodSent,
 )
 
 router = APIRouter()
-_LAST_MILESTONE = 4  # finished. What later ones judge is shown as not ready
-_BY = {TravelMode.CAR: "en voiture", TravelMode.WALK: "à pied"}
-_MAIN = ("kind", "cities", "radius", "travel_time", "price")
+_LAST_MILESTONE = 7  # finished. What later ones judge is shown as not ready
+_MAIN = ("kind", "cities", "radius", "price")
 _LIMIT_REACHED = (
     "Votre consommation Claude a atteint la limite fixée pour Scout, qui vous laisse le reste."
     " Remplissez le formulaire vous-même, ou réessayez après la remise à zéro."
@@ -67,6 +69,16 @@ def criteria() -> list[CriterionForm]:
     Not « Transaction »: with sales only, there is nothing to choose.
     """
     return [_form(spec) for spec in CRITERIA.values() if len(spec.options) != 1]
+
+
+@router.get("/trips")
+def trips() -> TripsForm:
+    """What the form offers for the places that count for the user."""
+    return TripsForm(
+        most=MOST_TRIPS,
+        minutes=[Option(value=str(one), label=in_short(one)) for one in MINUTES],
+        by=[Option(value=by, label=BY[by].capitalize()) for by in TravelMode],
+    )
 
 
 @router.get("/searches")
@@ -165,7 +177,7 @@ def _sent(search: Search) -> SearchSent:
 def _summary(search: Search) -> str:
     """All that it requires, for the user to see at a glance what Scout has understood.
 
-    « Maison, à 15 km de Nantes, 350 000 € maximum · pièces : 3 minimum · jardin ».
+    « Maison, à 15 km de Nantes, 350 000 € maximum · Travail : 30 min en voiture · jardin ».
     """
     order = list(CRITERIA)
     required = sorted(
@@ -173,10 +185,17 @@ def _summary(search: Search) -> str:
     )
     main = {c.key: _in_words(c.setting) for c in required if c.key in _MAIN}
     place = " ou ".join(filter(None, (main.get("cities"), main.get("radius"))))  # either will do
-    kind, trip, price = (main.get(key, "") for key in ("kind", "travel_time", "price"))
-    first = ", ".join(filter(None, (kind.capitalize(), place, trip, price)))
+    first = ", ".join(
+        filter(None, (main.get("kind", "").capitalize(), place, main.get("price", "")))
+    )
+    near = [_nearness(trip) for trip in search.trips if trip.level is Level.REQUIRED]
     others = [_requirement(c) for c in required if c.key not in {*_MAIN, "transaction"}]
-    return " · ".join(filter(None, (first, *others)))
+    return " · ".join(filter(None, (first, *near, *others)))
+
+
+def _nearness(trip: Trip) -> str:
+    """« Travail : 30 min en voiture »."""
+    return f"{trip.name} : {in_short(trip.minutes or 0)} {BY[trip.by]}"
 
 
 def _requirement(criterion: Criterion) -> str:
@@ -238,8 +257,6 @@ def _in_words(setting: Setting) -> str:
             return f"{first.name} et {len(others)} autres communes"
         case Within(center=center, kilometers=distance):
             return f"à {measure(distance, 'km')} {wording.of(center.label)}"
-        case TravelTime(to=place, minutes=minutes, by=by):
-            return f"à {duration(timedelta(minutes=minutes))} {wording.of(place.label)} {_BY[by]}"
         case Between(minimum=None, maximum=high):
             return f"{euros(high)} maximum"
         case Between(minimum=low, maximum=high):

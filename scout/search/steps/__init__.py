@@ -13,13 +13,13 @@ from collections.abc import Sequence
 from scout.core.errors import SiteUnreachableError
 from scout.core.french import about
 from scout.core.state import RunReport
-from scout.search.rules import nowhere, scope_of
 from scout.search.sources.base import Source, Target
 from scout.search.sources.city_page import TownSource
 from scout.search.steps.agencies import AgencyTour
 from scout.search.steps.captures import CapturePass, Reception
+from scout.search.steps.enriching import PublicPass, forget_trips
 from scout.search.steps.grouping import group_the_rest
-from scout.search.steps.judging import judge_again, judge_property
+from scout.search.steps.judging import judge_again, judge_property, look_for
 from scout.search.steps.kit import Doors, Judge, Kit, Visit, aside
 from scout.search.steps.mailbox import MailboxPass
 from scout.search.steps.reading import Reader, ReadingPass
@@ -32,14 +32,17 @@ __all__ = [
     "Judge",
     "Kit",
     "MailboxPass",
+    "PublicPass",
     "Reader",
     "ReadingPass",
     "Reception",
     "aside",
     "collect",
+    "forget_trips",
     "is_welcome",
     "judge_again",
     "judge_property",
+    "look_for",
 ]
 
 
@@ -52,7 +55,7 @@ async def collect(kit: Kit, sources: Sequence[Source | TownSource], web: Doors) 
     The local agencies have a pass of their own (``AgencyTour``), under the same rules.
 
     Survey
-    - The target is what the active searches ask for (``rules.scope_of``).
+    - The target is what the active searches ask for (``judging.look_for``).
     - A listing never seen is saved from its address. It is ``starting_stock`` unless
       the last complete survey would have shown it (``store.sources.coverage``).
     - A listing already known is marked ``still_online``, and saved again only when its
@@ -109,8 +112,9 @@ async def collect(kit: Kit, sources: Sequence[Source | TownSource], web: Doors) 
 
     No active search: nothing is done, and the report says
     that a search has to be set. In the same way, it names each search whose settings
-    leave it no town at all. Not one site answers: ``SiteUnreachableError``, whose message
-    speaks of the user's own connection.
+    leave it no town at all, or that waits for its trips, and each trip that will never be
+    known. Not one site answers:
+    ``SiteUnreachableError``, whose message speaks of the user's own connection.
     """
     searches = await aside(kit.store.searches.all, active_only=True)
     if not searches:
@@ -118,8 +122,9 @@ async def collect(kit: Kit, sources: Sequence[Source | TownSource], web: Doors) 
             errors=("Aucune recherche n'est active. Réglez la vôtre dans « Ma recherche ».",)
         )
     began = kit.clock.now()
-    target = Target(await aside(scope_of, searches, kit.towns), kit.towns)
-    lost = nowhere(searches, target.scope)
+    wanted = await aside(look_for, kit, searches)
+    lost = [*wanted.lost, *wanted.waiting]
+    target = Target(wanted.scope, kit.towns)
     if len(lost) == len(searches):
         return RunReport(errors=tuple(lost))
     states = {state.info.key: state for state in await aside(kit.store.sources.all)}
@@ -155,6 +160,7 @@ async def collect(kit: Kit, sources: Sequence[Source | TownSource], web: Doors) 
         joined=joined + sum(visit.joined for visit in visits),
         errors=(
             *lost,
+            *wanted.unknown,
             *(about(v.source.info.label, v.problem) for v in visits if v.problem is not None),
         ),
     )

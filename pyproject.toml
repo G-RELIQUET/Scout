@@ -47,6 +47,7 @@ scout = [
     "search/local/*.csv",
     "store/migrations/*.sql",
     "dashboard/static/*",
+    "dashboard/static/leaflet/*",
     "extension/*",
     "prompts/*.md",
 ]

@@ -207,6 +207,35 @@ def test_sorted_properties_come_back_the_last_ahead(store, add):
     }
 
 
+def test_the_homes_worth_knowing_more_of(store, search_id, add):
+    """Followed, then kept, then to check, the last to come first."""
+    kept, to_check = [add(KEPT, START + timedelta(hours=n)) for n in (3, 2)], add(TO_CHECK, LATER)
+    refused, discarded = add(TOO_DEAR), add(KEPT)
+    followed, gone = add(TOO_DEAR), add(KEPT)
+    lost = add(KEPT)
+    for home, choice, moment in (
+        (discarded, Choice.DISCARDED, LATER),
+        (followed, Choice.VISITED, START),
+        (gone, Choice.TO_CONTACT, LATER),
+    ):
+        store.decisions.save(home, Decision(choice=choice, decided_at=moment))
+    withdrawn = [one.id for home in (gone, lost) for one in store.board.estate(home).listings]
+    store.listings.withdraw(withdrawn, LATER)
+
+    def seen(**options) -> list[int]:
+        return [home[0].property_id for home in store.board.in_sight(**options)]
+
+    assert seen() == [gone, followed, *kept, to_check]
+    assert refused not in seen()
+    assert seen(limit=2) + seen(limit=2, offset=2) + seen(limit=2, offset=4) == seen()
+    # Another search keeps what the first one leaves to check: once, at its best place.
+    other = store.searches.save(replace(SEARCH, name="Autre"), START).id
+    store.matches.save(other, {to_check: KEPT, kept[0]: TOO_DEAR}, START)
+    assert seen() == [gone, followed, *kept, to_check]
+    store.searches.save(replace(SEARCH, id=search_id, active=False), START)
+    assert seen() == [gone, followed, to_check]
+
+
 def test_listings_of_interest_are_read_again_and_no_other(store, search_id, add):
     def opened(verdict: Verdict | None = KEPT, moment=START) -> int:
         return add(verdict, moment, whole_page=True)

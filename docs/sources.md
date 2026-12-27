@@ -206,13 +206,16 @@ Toutes gratuites et sans clé.
 | Communes, codes postaux | `geo.api.gouv.fr`, dans un fichier livré avec Scout | Oui |
 | Anciennes communes et lieux-dits | Base des codes postaux de La Poste, dans le même fichier. Licence Ouverte 2.0 | Oui |
 | Adresse vers coordonnées | Géoplateforme de l'IGN | Oui |
-| Temps de trajet en voiture | Géoplateforme de l'IGN, isochrones | Oui |
-| Prix des ventes passées | DVF, un fichier par commune sur `files.data.gouv.fr` | Oui |
-| Risques | Géorisques | Oui |
+| Temps de trajet en voiture ou à pied | Géoplateforme de l'IGN, isochrones | Oui |
+| Fond de carte | Géoplateforme de l'IGN, Plan IGN | Oui |
+| Prix des ventes passées | DVF géolocalisé : la fiche du jeu sur `www.data.gouv.fr`, les ventes par commune sur `tabular-api.data.gouv.fr`. Licence Ouverte 2.0, deux livraisons par an | Oui |
+| Risques | Géorisques : le rapport d'un point ou d'une commune. Fermé pour maintenance fin décembre 2026 | À refaire |
 | Diagnostics énergétiques | ADEME | Oui |
 | Agences immobilières | OpenStreetMap, dans un annuaire livré avec Scout. Licence ODbL, © les contributeurs d'OpenStreetMap | Oui |
 
-DVF ne couvre ni l'Alsace-Moselle ni Mayotte. Croiser le DPE d'une annonce avec la base de l'ADEME permettrait parfois de retrouver l'adresse exacte d'un vendeur. Scout ne le fait pas.
+Scout les interroge comme un site d'annonces : sous son nom, trois secondes entre deux requêtes, arrêt au premier refus. Ce que chacun reçoit : [sécurité et vie privée](architecture.md#sécurité-et-vie-privée).
+
+DVF ne couvre ni l'Alsace-Moselle ni Mayotte. Des ventes, Scout ne garde que le prix et la surface : ni l'adresse, ni la parcelle. Croiser le DPE d'une annonce avec la base de l'ADEME permettrait parfois de retrouver l'adresse exacte d'un vendeur. Scout ne le fait pas.
 
 ## Ajouter une source
 

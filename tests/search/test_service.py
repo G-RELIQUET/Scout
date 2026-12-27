@@ -30,14 +30,18 @@ from scout.core.criteria import (
     Level,
     NoneOf,
     OneOf,
+    Place,
     Present,
     Search,
+    Trip,
 )
+from scout.core.french import about
 from scout.core.geo import load_towns
 from scout.core.listing import Channel, Kind
 from scout.core.mailbox import Mailbox, MailboxStatus
 from scout.core.pairs import Comparison, Judge, Likeness
 from scout.core.paths import Home
+from scout.core.public import Said, Service
 from scout.core.settings import ClaudeSettings, SearchSettings, Settings
 from scout.core.state import (
     Control,
@@ -46,8 +50,10 @@ from scout.core.state import (
     LoopStatus,
     PauseReason,
     SourceInfo,
+    SourceStatus,
     TaskName,
 )
+from scout.core.travel import questions
 from scout.core.verdict import Outcome, Verdict
 from scout.search import local, service
 from scout.search.closed import is_closed
@@ -56,10 +62,18 @@ from scout.search.local.generic import Generic
 from scout.search.loop import TICK
 from scout.search.rules import judge, scope_of
 from scout.search.sources import SOURCES
-from scout.search.steps import AgencyTour, Kit, MailboxPass, Reception, judge_property
+from scout.search.steps import (
+    AgencyTour,
+    Kit,
+    MailboxPass,
+    PublicPass,
+    Reception,
+    collect,
+    judge_property,
+)
 from scout.store import Store
 from tests.brain.fake_claude import usage_report
-from tests.fakes import NANTES, START, FakeClock, a_listing, a_search
+from tests.fakes import NANTES, START, FakeClock, a_listing, a_search, a_square
 
 
 def test_a_failure_nobody_waits_for_goes_to_the_log_of_scout(caplog):
@@ -110,8 +124,10 @@ def test_only_the_reading_of_listings_waits_for_claude_and_ends_by_itself(kit):
     tour = AgencyTour(kit, web=None, readers=(), agencies=tuple)
     mailbox = MailboxPass(kit, vault=None, opens=None, every=timedelta(hours=1))
     parts = {"web": None, "reader": None, "reception": Reception(kit)}
-    tasks = service.tasks(Settings(), kit, SITES, **parts, tour=tour, mailbox=mailbox)
-    assert [task.name for task in tasks] == ["sites", "captures", "reading", "agencies", "mailbox"]
+    more = {"tour": tour, "mailbox": mailbox, "public": PublicPass(kit, web=None, services=())}
+    tasks = service.tasks(Settings(), kit, SITES, **parts, **more)
+    names = ["sites", "captures", "reading", "agencies", "mailbox", "public"]
+    assert [task.name for task in tasks] == names
     assert [task.name for task in tasks if task.needs_claude] == ["reading"]
     assert [task.name for task in tasks if task.wind_down is not None] == ["reading"]
     assert [task.name for task in tasks if task.wanted is None] == ["sites"]
@@ -257,7 +273,7 @@ def tell(kit: Kit) -> tuple[str, list[ControlKind]]:
 
 
 def looked_everywhere(kit: Kit, *keys: str) -> None:
-    asked = scope_of(kit.store.searches.all(active_only=True), kit.towns)
+    asked = scope_of(kit.store.searches.all(active_only=True), kit.towns, {})
     for key in keys:
         kit.store.sources.surveyed(key, START, listed=100, unplaced=0, coverage=asked)
 
@@ -352,6 +368,91 @@ def test_a_search_that_covers_no_town_is_said_at_once(kit, judged):
     assert answer.startswith("C'est noté. Scout part chercher")
     assert nothing in answer
     assert asked == [ControlKind.RUN_NOW]
+
+
+WORK = Trip("Travail", Place("Nantes", 47.2382, -1.5603), minutes=30, level=Level.REQUIRED)
+NO_TOWN = Criterion("cities", Level.IGNORED, Communes((NANTES,)))
+BY_TRIP = replace(a_search(NO_TOWN, name="Près du travail"), trips=(WORK,))
+"""Nothing but a trip says where to look."""
+
+
+@pytest.fixture
+def trips(kit) -> SourceInfo:
+    info = SourceInfo(
+        key=Service.TRIPS, label="Trajets", home="https://ign.example", kinds=frozenset()
+    )
+    kit.store.sources.register([site.info for site in SITES], [info])
+    return info
+
+
+def test_a_search_that_waits_for_its_trips_says_that_it_will_begin(kit, judged, trips):
+    kit.store.searches.save(BY_TRIP, START)
+    waits = "La recherche « Près du travail » attend ses temps de trajet"
+    answer, asked = tell(kit)
+    assert answer == (
+        f"C'est noté. {waits}, que l'IGN calcule. Scout ira voir les sites dès qu'il les aura."
+    )
+    assert asked == []
+    closed = "Ce service est fermé pour le moment. Scout réessaiera tout seul."
+    kit.store.sources.failed(Service.TRIPS, START, SourceStatus.UNREACHABLE, closed)
+    answer, _ = tell(kit)
+    assert answer == f"C'est noté. {waits}. {about('Trajets', closed)}"
+    kit.store.searches.save(a_search(), START)  # it keeps no other from being looked for
+    answer, asked = tell(kit)
+    assert answer.startswith("C'est noté. Scout part chercher")
+    assert waits in answer
+    assert asked == [ControlKind.RUN_NOW]
+
+
+def test_a_search_whose_trips_will_never_come_says_what_to_do(kit, judged, trips):
+    beside = replace(WORK, name="Famille", to=Place("Mer", 47.0, -3.0), level=Level.WISHED)
+    kit.store.searches.save(replace(BY_TRIP, trips=(beside, WORK)), START)
+    nothing = "C'est noté, mais Scout ne trouvera rien. La recherche « Près du travail » attend"
+
+    def no_road(trip: Trip) -> None:
+        said = {questions(trip)[45]: Said(problem="Aucune route ici.")}
+        kit.store.public.keep(Service.TRIPS, said, START)
+
+    no_road(beside)
+    assert "Aucune route" not in tell(kit)[0], "nothing waits for this one"
+    no_road(WORK)
+    assert tell(kit)[0] == f"{nothing} ses temps de trajet. « Travail » : aucune route ici."
+    kit.store.sources.enable(Service.TRIPS, False)
+    answer, asked = tell(kit)
+    assert answer.startswith(f"{nothing} ses temps de trajet, et vous les avez coupés dans")
+    assert asked == []
+
+
+def test_a_trip_that_will_never_be_known_is_told_even_when_the_others_are(kit, judged, trips):
+    """Every home would be « à vérifier », and nobody would know why."""
+    beside = replace(WORK, name="Famille", to=Place("Île inventée", 47.15, -2.1))
+    kit.store.searches.save(replace(BY_TRIP, trips=(WORK, beside)), START)
+    drawn = {
+        one: Said(answer=[list(point) for point in a_square(WORK.to, 0.01 * minutes).points])
+        for minutes, one in questions(WORK).items()
+    }
+    kit.store.public.keep(Service.TRIPS, drawn, START)
+    assert tell(kit)[0].endswith("les annonces qui répondent à vos critères.")
+    said = {questions(beside)[30]: Said(problem="Aucune route ici.")}
+    kit.store.public.keep(Service.TRIPS, said, START)
+    told = (
+        "La recherche « Près du travail » ne peut pas vérifier un trajet. « Famille » : aucune"
+        " route ici."
+    )
+    assert tell(kit)[0].endswith(told)
+    report = asyncio.run(collect(kit, [], None))
+    assert report.errors == (told,)
+
+
+def test_an_address_leaves_with_the_last_search_that_names_it(kit, judged, trips):
+    search = kit.store.searches.save(BY_TRIP, START)
+    said = {one: Said(problem="Aucune route ici.") for one in questions(WORK).values()}
+    kit.store.public.keep(Service.TRIPS, said, START)
+    tell(kit)
+    assert kit.store.public.asked(Service.TRIPS).keys() == said.keys()
+    kit.store.searches.save(replace(a_search(), id=search.id), START)
+    tell(kit)
+    assert kit.store.public.asked(Service.TRIPS) == {}
 
 
 def test_homes_taken_apart_are_judged_at_once_each_on_what_it_says(kit):
@@ -718,8 +819,8 @@ def test_a_life_annuity_is_discarded_and_a_pause_midway_loses_nothing(scout_run,
     scout.live(script)
     assert len(midway) > 1
     lots = {kind: Counter() for kind, _ in questions}
-    for kind, about in questions:
-        lots[kind].update(about)
+    for kind, asked in questions:
+        lots[kind].update(asked)
     assert lots[READ] == Counter(names), "each one read, and once"
     assert lots["weigh"] == Counter(others), "nothing is asked about a discarded one"
 

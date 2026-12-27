@@ -10,6 +10,7 @@ from scout.core.listing import LABELS, Fact, Facts, Kind, Listing, Origin, stron
 from scout.core.mentions import SAID
 from scout.core.pairs import Judge
 from scout.core.portals import BY_KEY
+from scout.core.public import Service
 from scout.core.state import Texts
 from scout.dashboard.schemas import FactLine
 from scout.store.homes import Joined
@@ -30,6 +31,26 @@ ASKED_BY_THE_SITE = {
     Texts.EXTRACT: "Ce site demande que ses textes ne soient ni recopiés en entier, ni lus par une"
     " IA. Scout n'en montre donc que le début, avec une photo, et ne les donne pas à Claude.",
 }
+SERVICES = {
+    Service.TRIPS: (
+        "Trajets",
+        "Le temps pour venir de chaque bien aux adresses qui comptent pour vous.",
+        "L'IGN voit ces adresses, sans leur nom. Quand une carte s'affiche, sur une fiche par"
+        " exemple, il en voit aussi la zone.",
+    ),
+    Service.SALES: (
+        "Ventes passées",
+        "Le prix de chaque bien, comparé aux ventes récentes de sa commune.",
+        "Le service de l'État voit les communes, et jamais les biens que vous regardez.",
+    ),
+    Service.RISKS: (
+        "Risques",
+        "Inondation, sols argileux et pollution autour de chaque bien.",
+        "Géorisques voit où est chaque bien, à cent mètres près, ou seulement sa commune.",
+    ),
+}
+"""In « Sources »: the name of each public service, what it is for, and what it sees."""
+
 UNDER_THE_TEXT = {
     Texts.NOT_BY_AI: "Claude ne l'a pas lue : ce site demande que ses textes ne soient pas lus par"
     " une IA.",

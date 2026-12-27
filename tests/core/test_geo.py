@@ -51,6 +51,21 @@ def test_a_name_leads_to_its_town(
     assert codes(towns.named(name, code)) == expected
 
 
+@pytest.mark.parametrize(
+    ("name", "today"),
+    [
+        ("Cordieux", "01262"),  # a former town, now a part of Montluel
+        ("L'Estaque", "13216"),  # a place of a district, that of Marseille
+        ("Paris 20", PARIS_20),  # a district stays one
+        ("Paris", PARIS),
+        ("Nantes", NANTES),
+    ],
+)
+def test_what_a_town_is_a_part_of_today(towns: Towns, name: str, today: str) -> None:
+    (town,) = towns.named(name)
+    assert towns.today(town).insee == today
+
+
 def test_a_shared_name_gives_every_town_and_its_code_settles_it(towns: Towns) -> None:
     assert codes(towns.named("Saint-Denis")) == {"11339", "30247", "93066", "97411"}
     assert codes(towns.named("Saint-Denis", "97400")) == {"97411"}

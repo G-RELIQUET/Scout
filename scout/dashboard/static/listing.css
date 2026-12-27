@@ -302,3 +302,74 @@
     scroll-padding-block: calc(var(--bar) + 5.5rem) 5.5rem;
   }
 }
+
+/* « Autour de ce bien » */
+.around {
+  & .atlas { height: 20rem; }
+  & .atlas .place { max-width: 14rem; }
+  & .atlas .place b { font-weight: 700; }
+  & h3 + p.soft { max-width: 30rem; }
+  & .pair > div { display: grid; align-content: start; gap: var(--s2); }
+  & .pair h3 { margin: 0; }
+  & .says { font-weight: 650; }
+  & .reasons .sign + span { overflow-wrap: anywhere; }
+  & a .icon { margin-left: var(--s1); vertical-align: middle; }
+}
+/* The price of a m² among those of past sales. `--at`: how far along, from the left. */
+.range {
+  font-size: var(--tiny);
+  line-height: 1.4;
+  font-variant-numeric: lining-nums tabular-nums;
+
+  & p { margin: 0; }
+  /* The words follow the point, without ever leaving the line. */
+  & .asked span {
+    display: inline-block;
+    margin-left: var(--at);
+    translate: calc(-1 * var(--at));
+    white-space: nowrap;
+    font-weight: 650;
+  }
+  & .scale {
+    position: relative;
+    height: 1.5rem;
+    background: linear-gradient(var(--strong) 0 0) center / 100% 2px no-repeat;
+
+    & span {
+      position: absolute;
+      top: 50%;
+      left: var(--at);
+      translate: -50% -50%;
+    }
+    & .half {
+      width: calc(var(--to) - var(--at));
+      height: 0.5rem;
+      translate: 0 -50%;
+      border-radius: var(--full);
+      background: var(--strong);
+    }
+    & .usual { width: 2px; height: 1rem; background: var(--ink); }
+    & .me {
+      width: 0.75rem;
+      height: 0.75rem;
+      border: 2px solid var(--paper);
+      border-radius: 50%;
+      background: var(--ink);
+      box-sizing: content-box;
+    }
+  }
+  & .marks {
+    position: relative;
+    height: 1.4em;
+    color: var(--soft);
+
+    & span { position: absolute; left: var(--at); }
+    & .low { translate: -100%; }
+  }
+}
+@media (forced-colors: active) {
+  .range .scale { border-block: 0; }
+  .range .scale .half { border: 1px solid CanvasText; }
+  .range .scale .usual { border-left: 2px solid CanvasText; }
+  .range .scale .me { border: 0.375rem solid CanvasText; width: 0; height: 0; }
+}

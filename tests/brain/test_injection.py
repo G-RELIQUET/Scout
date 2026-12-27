@@ -513,7 +513,7 @@ def test_a_town_is_written_as_the_page_writes_it(name, value):
 
 
 def understood(towns: Towns, sentence: str, **changes: Any) -> Understood:
-    answer = {"criteria": {}, "wishes": [], "unclear": []} | changes
+    answer = {"criteria": {}, "trips": [], "wishes": [], "unclear": []} | changes
     return asyncio.run(understand(FakeBrain(answer), sentence, towns, model=MODEL))
 
 

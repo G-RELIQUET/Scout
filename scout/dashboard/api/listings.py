@@ -16,10 +16,19 @@ from scout.core.mentions import mention
 from scout.core.portals import BY_KEY, PASTED
 from scout.core.scope import Scope, zone_of
 from scout.core.state import Texts
-from scout.core.verdict import Judgment, Outcome, wish_of
+from scout.core.verdict import Judgment, Outcome, rank_of, trip_of, wish_of
 from scout.dashboard.api import wording
+from scout.dashboard.api.around import around, trips_of, way_to
 from scout.dashboard.api.decisions import describe
-from scout.dashboard.api.tools import Chosen, Id, Offset, Tools, Unable, Using
+from scout.dashboard.api.tools import (
+    Chosen,
+    Id,
+    Offset,
+    Tools,
+    Unable,
+    Using,
+    after_the_decisions,
+)
 from scout.dashboard.schemas import (
     Apart,
     EstateCard,
@@ -34,21 +43,13 @@ from scout.dashboard.schemas import (
     Refused,
     SearchVerdict,
     Tracked,
+    TripTime,
 )
 from scout.store.board import Estate, Tab
 from scout.store.homes import Joined
 from scout.store.listings import OUT_OF_SIGHT
 
-
-async def _after_the_decisions(tools: Using) -> None:
-    """Who decides and leaves at once is ahead of the database: their choice waits for the loop
-    to stop writing. The next page waits too, or it would not know of it.
-    """
-    async with tools.turn:
-        pass
-
-
-router = APIRouter(dependencies=[Depends(_after_the_decisions)])
+router = APIRouter(dependencies=[Depends(after_the_decisions)])
 PAGE = 30
 _FOLLOWED = (Choice.TO_CONTACT, Choice.VISIT_PLANNED, Choice.VISITED, Choice.GIVEN_UP)
 _OUTCOMES = {
@@ -83,6 +84,7 @@ def inbox(
         raise Unable(404, "Cette recherche n'existe plus. Choisissez-en une autre.")
     drawer = tools.store.board.inbox(search_id, tab, because=because, limit=PAGE, offset=offset)
     sites, here = _sites(tools), Place(search_id=search_id, tab=tab)
+    times = way_to(tools, search.trips)
     return Inbox(
         estates=[
             _card(
@@ -91,13 +93,14 @@ def inbox(
                 sites,
                 _verdict(search, estate, sites),
                 here,
+                times,
             )
             for estate in drawer.estates
         ],
         total=drawer.total,
         counts=drawer.counts,
         refusals=[
-            Refused(key=key, label=CRITERIA[key].label, estates=estates)
+            Refused(key=key, label=_label(key), estates=estates)
             for key, estates in drawer.refusals.items()
         ],
     )
@@ -130,9 +133,9 @@ def estate(tools: Using, estate_id: Id, search_id: Chosen = None) -> EstatePage:
         if search.id in found.verdicts
     }
     first = verdicts.get(search_id) or next(iter(verdicts.values()), None)
-    names = sites.names(found.listings)
+    names, times = sites.names(found.listings), way_to(tools, trips_of(searches))
     return EstatePage(
-        card=_card(tools, found, sites, first, _drawer(found, searches)),
+        card=_card(tools, found, sites, first, _drawer(found, searches), times),
         listings=[
             _listing(tools, listing, sites, names[listing.id], found.joined.get(listing.id))
             for listing in found.listings
@@ -140,7 +143,8 @@ def estate(tools: Using, estate_id: Id, search_id: Chosen = None) -> EstatePage:
         facts=wording.facts(found.listings, names, sites.quotable(found.listings)),
         missing=_missing(found, sites),
         verdicts=list(verdicts.values()),
-        outside=None if verdicts else _outside(found, searches, tools.towns),
+        outside=None if verdicts else _outside(tools, found, searches),
+        around=around(tools, found.whole.known, searches),
         apart=[
             Apart(
                 id=other.home,
@@ -164,9 +168,10 @@ def tracked(
     """
     board, sites = tools.store.board, _sites(tools)
     active = tools.store.searches.all(active_only=True)
+    times = way_to(tools, trips_of(active))
     return Tracked(
         estates=[
-            _card(tools, _tidy(estate, tools.towns), sites, None, _drawer(estate, active))
+            _card(tools, _tidy(estate, tools.towns), sites, None, _drawer(estate, active), times)
             for estate in board.decided(choice, limit=PAGE, offset=offset)
         ],
         counts=board.choices(),
@@ -234,12 +239,14 @@ def _tidy(estate: Estate, towns: Towns) -> Estate:
     return replace(estate, listings=tuple(map(rename, estate.listings)))
 
 
-def _outside(estate: Estate, searches: Sequence[Search], towns: Towns) -> str | None:
+def _outside(tools: Tools, estate: Estate, searches: Sequence[Search]) -> str | None:
     """None too when its verdict is yet to come: the zone may have changed a moment ago."""
     online = [listing for listing in estate.listings if listing.withdrawn_at is None]
     if not online:
         return None
-    known, zones = as_one(online).known, [zone_of(search, towns) for search in searches]
+    known, towns = as_one(online).known, tools.towns
+    reaches = tools.store.public.reaches(trips_of(searches))
+    zones = [zone_of(search, towns, reaches) for search in searches]
     if any(Scope((zone,)).concerns(known, towns) for zone in zones):
         return None
     return wording.outside([known.kind is None or known.kind in zone.kinds for zone in zones])
@@ -259,6 +266,7 @@ def _card(
     sites: _Sites,
     verdict: SearchVerdict | None,
     drawer: Place | None,
+    times: Callable[[Facts], list[TripTime]],
 ) -> EstateCard:
     first, whole = estate.listings[0], estate.whole
     known = whole.known
@@ -281,6 +289,7 @@ def _card(
         rooms=known.rooms,
         bedrooms=known.bedrooms,
         energy_class=known.energy_class,
+        trips=times(known),
         photo=next(map(tools.photo, whole.photos), None),
         photo_count=len(whole.photos) or None if known.photo_count is None else known.photo_count,
         links=[
@@ -365,7 +374,6 @@ def _missing(estate: Estate, sites: _Sites) -> list[Missing]:
 
 def _verdict(search: Search, estate: Estate, sites: _Sites) -> SearchVerdict:
     verdict, may_quote = estate.verdicts[search.id], sites.quotable(estate.listings)
-    order = {key: rank for rank, key in enumerate(CRITERIA)}
     return SearchVerdict(
         search_id=search.id,
         search=search.name,
@@ -375,18 +383,21 @@ def _verdict(search: Search, estate: Estate, sites: _Sites) -> SearchVerdict:
         summary=verdict.summary,
         reasons=[
             _reason(judgment, may_quote)
-            for judgment in sorted(
-                verdict.judgments, key=lambda each: order.get(each.key, len(order))
-            )
+            for judgment in sorted(verdict.judgments, key=lambda each: rank_of(each.key))
         ],
     )
+
+
+def _label(key: str) -> str:
+    """A wish and a trip have the words of the user."""
+    return wish_of(key) or trip_of(key) or CRITERIA[key].label
 
 
 def _reason(judgment: Judgment, may_quote: Callable[[str], bool]) -> Reason:
     quote = judgment.quote if judgment.quote and may_quote(judgment.quote) else None
     return Reason(
         key=judgment.key,
-        label=wish_of(judgment.key) or CRITERIA[judgment.key].label,
+        label=_label(judgment.key),
         level=judgment.level,
         finding=judgment.finding,
         strict=judgment.strict,

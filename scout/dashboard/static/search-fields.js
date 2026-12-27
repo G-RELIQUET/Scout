@@ -1,6 +1,6 @@
 /** The fields of « Ma recherche », and how to name or compare what they hold.
  *
- * `control(criterion)` is the one for its setting, among the twelve of `CriterionForm`:
+ * `control(criterion)` is the one for its setting, among the eleven of `CriterionForm`:
  * - `element`, what the form shows. An « input » event leaves it whenever the user changes it;
  * - `read()`, the setting in the shape that the API expects, or null when nothing is given;
  * - `write(setting)`, which fills the fields;
@@ -9,6 +9,8 @@
  * - `words()`, the setting in a few words, and `names()`, what is chosen in a list;
  * - `settle()`, a promise: a town typed in full counts as chosen, even without a click;
  * - `hint`, for those whose name does not say enough.
+ *
+ * `wishes()` and `trips(offered)` are the two things that are not criteria.
  */
 
 import {
@@ -49,7 +51,6 @@ const CONTROLS = {
   from_floor: fromFloor,
   communes,
   within: around,
-  travel_time: around,
   words,
 };
 
@@ -113,7 +114,7 @@ function understood(text) {
   return /^\d+(\.\d+)?$/.test(plain) ? Number(plain) : NaN;
 }
 
-/** A number and its unit. `whole` is for floors and minutes. `named` false: only a screen
+/** A number and its unit. `whole` is for floors. `named` false: only a screen
  *  reader says its name. */
 function amount(name, unit = "", { whole = false, named = true } = {}) {
   const input = h("input", {
@@ -425,6 +426,7 @@ function places(label, keep, { only = false } = {}) {
   const warning = h("p", { class: "hint", id: `address-${(finders += 1)}` },
     "Les villes se proposent pendant la frappe. Une adresse n'est cherchée que si vous " +
     "cliquez : elle est alors envoyée à l'IGN, le service public des cartes.");
+  let lost = null; // the text whose address could not be asked for
   const look = h("button", {
     class: "button",
     type: "button",
@@ -456,7 +458,15 @@ function places(label, keep, { only = false } = {}) {
     changed();
   }
   async function findAddress() {
-    const found = left().length < 3 ? [] : await api(path("/addresses", { text: left() }));
+    const text = left();
+    let found = [];
+    try {
+      if (text.length >= 3) found = await api(path("/addresses", { text }));
+    } catch (error) {
+      lost = text;
+      throw error;
+    }
+    lost = null;
     input.focus();
     if (found.length) field.propose(found);
     else say("Aucune adresse trouvée. Écrivez le numéro, la rue et la ville.", { alert: true });
@@ -481,6 +491,8 @@ function places(label, keep, { only = false } = {}) {
     element,
     input,
     settle,
+    /** The address of this very text was asked for in vain: not the fault of the user. */
+    stranded: () => left() !== "" && left() === lost,
     read: () => chosen,
     write,
     problem() {
@@ -503,27 +515,19 @@ function communes() {
   };
 }
 
-/** So many kilometres around a place, or so many minutes to get there. */
-function around({ setting, unit }) {
-  const trip = setting === "travel_time";
-  const [length, end] = trip ? ["minutes", "to"] : ["kilometers", "center"];
-  const far = amount(trip ? "Durée" : "Distance", unit, { whole: trip, named: false });
-  const place = places(
-    trip ? "Ville ou adresse à rejoindre" : "Ville ou adresse au centre du rayon",
-    ({ name, label, latitude, longitude, insee }) => ({
-      label: String(name ?? label), latitude: Number(latitude), longitude: Number(longitude),
-      insee: insee && String(insee), // of the town that holds it, when it is known
-    }),
-    { only: true },
-  );
-  const by = trip && h("select", { "aria-label": "Moyen de transport" },
-    h("option", { value: "car" }, "en voiture"),
-    h("option", { value: "walk" }, "à pied"),
-  );
+const keepPlace = ({ name, label, latitude, longitude, insee }) => ({
+  label: String(name ?? label), latitude: Number(latitude), longitude: Number(longitude),
+  insee: insee && String(insee), // of the town that holds it, when it is known
+});
+
+/** So many kilometres around a place. */
+function around({ unit }) {
+  const far = amount("Distance", unit, { named: false });
+  const place = places("Ville ou adresse au centre du rayon", keepPlace, { only: true });
   const there = () => place.read()[0];
   // Written once the place is known, to be changed: before, it would look like an answer. It goes
   // with the place, unless the user has changed it.
-  const usual = trip ? 30 : 15;
+  const usual = 15;
   let known = false;
   place.element.addEventListener("input", () => {
     const before = known;
@@ -532,30 +536,264 @@ function around({ setting, unit }) {
     if (before && !known && far.read() === usual) far.write(null);
   });
   return {
-    element: h("div", { class: "around row" },
-      far.element, by, trip ? "jusqu'à" : "autour de", place.element),
+    element: h("div", { class: "around row" }, far.element, "autour de", place.element),
     settle: place.settle,
-    read: () =>
-      there() ? { [length]: far.read(), [end]: there(), ...(trip && { by: by.value }) } : null,
-    write(given) {
-      far.write(given[length]);
-      place.write([given[end]]);
+    read: () => (there() ? { kilometers: far.read(), center: there() } : null),
+    write({ kilometers, center }) {
+      far.write(kilometers);
+      place.write([center]);
       known = true;
-      if (trip) by.value = given.by ?? "car";
     },
     problem(end) {
       const wrong = place.problem() ?? unreadable(far);
       if (wrong || Boolean(there()) === (far.read() !== null)) return wrong;
       if (there()) return { text: "indiquez une valeur.", inputs: [far.input] };
-      const text = trip
-        ? "choisissez la ville ou l'adresse à rejoindre, ou effacez cette durée."
-        : "choisissez la ville ou l'adresse au centre, ou effacez cette distance.";
+      const text = "choisissez la ville ou l'adresse au centre, ou effacez cette distance.";
       return end ? { text, inputs: [place.input] } : null;
     },
     names: () => place.read().map((one) => one.label),
-    words() {
-      const how = trip ? by.selectedOptions[0].text : `autour ${joined("de", there().label)}`;
-      return `${measured(far.read(), unit)} ${how}`;
+    words: () => `${measured(far.read(), unit)} autour ${joined("de", there().label)}`,
+  };
+}
+
+// --- Trips ----------------------------------------------------------------------------------
+
+const PROPOSED = ["Travail", "Famille"];
+
+/** The places that count, each with the time that it may take to come to it. `offered` is a
+ *  `TripsForm`.
+ *
+ * A trip that is taken away leaves its place to a line that brings it back, until the search is
+ * saved. One whose address the service could not give does not hold up the rest: the search is
+ * saved without it, `left()` names it, and it stays here.
+ */
+export function trips({ most, minutes, by }) {
+  let items = []; // in the order of the screen, those taken away included
+  let made = 0;
+  let sent = []; // those of the last `read()`: the server numbers its complaints by it
+  const list = h("div", { class: "trips", hidden: true });
+  const adder = button(null, [icon("add"), "Ajouter une adresse"], add);
+  const more = h("div", { class: "row more" }, adder);
+  const full = h("p", { class: "hint" },
+    `${most} adresses au plus. Retirez-en une pour en ajouter une autre.`);
+  const all = h("p", { class: "hint" },
+    "Avec plusieurs limites obligatoires, Scout cherche là où elles sont toutes tenues.");
+  const element = h("div", { id: "trips", class: "stack" }, list, all, more, full);
+  const changed = () => element.dispatchEvent(new Event("input", { bubbles: true }));
+
+  const live = () => items.filter((item) => !item.gone);
+  const named = (item) => item.name.value.trim();
+  const called = (item) => named(item) || `Adresse ${live().indexOf(item) + 1}`;
+  const there = (item) => item.place.read()[0];
+
+  function trip(saved) {
+    const id = `trip-${(made += 1)}`;
+    const name = h("input", { maxlength: 40, autocomplete: "off", placeholder: "École" });
+    const place = places("Adresse", keepPlace, { only: true });
+    const how = h("div", { class: "levels", role: "radiogroup", "aria-label": "Moyen de transport" },
+      by.map(({ value, label }) => h("label", {},
+        h("input", { type: "radio", name: `${id}-by`, value, checked: value === "car" }), label)),
+    );
+    const limit = h("select", {},
+      h("option", { value: "" }, "Seulement l'afficher"),
+      minutes.map(({ value, label }) => h("option", { value }, `${label} au plus`)),
+    );
+    const level = levels({ key: id, setting: "within" });
+    const strict = h("input", { type: "checkbox" });
+    const silence =
+      h("label", { class: "check small" }, strict, "Écarter si l'annonce n'en dit rien");
+    const side = h("div", { class: "side stack" }, level.element, silence);
+    const legend = h("legend", { tabindex: -1 });
+    const trouble = h("p", { class: "error", id: `${id}-error`, hidden: true });
+    const remover = h("button", { class: "button small", type: "button" }, "Retirer");
+    const box = h("fieldset", { id, class: "criterion trip", "aria-describedby": trouble.id },
+      legend,
+      h("div", { class: "fields stack" },
+        h("label", { class: "field" }, h("span", {}, "Nom"), name),
+        h("div", { class: "field" }, h("span", { "aria-hidden": "true" }, "Adresse"),
+          place.element),
+        how,
+        h("label", { class: "field" }, h("span", {}, "Temps à ne pas dépasser"), limit),
+        trouble,
+      ),
+      side,
+      h("div", { class: "away row" }, remover), // after the level, when all is on one column
+    );
+    const said = h("p");
+    const undo = button("small", "", () => putBack(item));
+    const card = h("div", { class: "gone", tabindex: -1, hidden: true }, said, undo);
+    const item = {
+      id, name, place, how, limit, level, strict, silence, side, legend, trouble, remover, box,
+      card, said, undo, isNew: !saved, gone: false, wanted: level.usual,
+      element: h("div", {}, box, card),
+    };
+    remover.addEventListener("click", () => takeAway(item));
+    if (saved) {
+      name.value = saved.name;
+      place.write([saved.to]);
+      for (const box of how.querySelectorAll("input")) box.checked = box.value === (saved.by ?? "car");
+      limit.value = saved.minutes ?? "";
+      level.write(saved.level ?? "ignored");
+      strict.checked = saved.strict ?? false;
+      if (level.read() !== "ignored") item.wanted = level.read();
+    }
+    return item;
+  }
+
+  function show() {
+    const shown = live();
+    for (const item of shown) {
+      fill(item.legend, called(item));
+      item.remover.setAttribute("aria-label", `Retirer « ${called(item)} »`);
+      item.side.hidden = !item.limit.value && item.level.read() === "ignored";
+      item.silence.hidden = item.level.read() !== "required";
+    }
+    list.hidden = !items.length;
+    more.hidden = shown.length >= most;
+    full.hidden = shown.length < most;
+    all.hidden = shown.filter((item) => item.level.read() === "required").length < 2;
+  }
+
+  function add() {
+    const item = trip();
+    const taken = new Set(live().map((one) => named(one).toLowerCase()));
+    item.name.value = PROPOSED.find((one) => !taken.has(one.toLowerCase())) ?? "";
+    items.push(item);
+    list.append(item.element);
+    changed();
+    tell(`Adresse ajoutée, ${live().length} sur ${most}`);
+    item.name.focus();
+    item.name.select();
+  }
+
+  function takeAway(item) {
+    const name = called(item);
+    item.gone = true;
+    item.box.hidden = true;
+    item.card.hidden = false;
+    fill(item.said, `« ${name} » est retiré.`);
+    fill(item.undo, "Annuler",
+      h("span", { class: "hidden-text" }, ` le retrait de « ${name} »`));
+    changed();
+    tell(`« ${name} » est retiré.`);
+    item.card.focus(); // not the button: a second press would undo
+  }
+
+  function putBack(item) {
+    if (live().length >= most) {
+      return say(`${most} adresses au plus. Retirez-en une autre d'abord.`, { alert: true });
+    }
+    item.gone = false;
+    item.box.hidden = false;
+    item.card.hidden = true;
+    changed();
+    tell(`« ${called(item)} » est remis.`);
+    item.legend.focus();
+  }
+
+  const given = (item) => ({
+    name: named(item),
+    to: there(item),
+    by: item.how.querySelector(":checked").value,
+    minutes: item.limit.value ? Number(item.limit.value) : null,
+    level: item.level.read(),
+    strict: item.strict.checked,
+  });
+
+  function blame(item, text, inputs = []) {
+    item.trouble.hidden = !text;
+    fill(item.trouble, text && capital(text));
+    for (const input of item.box.querySelectorAll("input, select")) {
+      const wrong = inputs.includes(input);
+      input.ariaInvalid = wrong ? "true" : null;
+      if (wrong) input.setAttribute("aria-describedby", item.trouble.id);
+      else input.removeAttribute("aria-describedby");
+    }
+  }
+
+  const isTwice = (item) => live()
+    .filter((one) => named(one).toLowerCase() === named(item).toLowerCase()).length > 1;
+  const TWICE = "deux trajets portent ce nom. Donnez-leur des noms différents.";
+
+  /** What stops this trip from being sent, or null. */
+  function wrong(item) {
+    const typed = item.place.problem();
+    if (typed) return item.isNew && item.place.stranded() ? null : typed;
+    if (!named(item)) {
+      const text = "donnez un nom à ce trajet, par exemple « Travail ».";
+      return { text, inputs: [item.name] };
+    }
+    if (isTwice(item)) return { text: TWICE, inputs: [item.name] };
+    if (!there(item)) {
+      return { text: "indiquez l'adresse, ou retirez ce trajet.", inputs: [item.place.input] };
+    }
+    if (!item.limit.value && item.level.read() !== "ignored") {
+      const text = "indiquez le temps à ne pas dépasser, ou choisissez « Indifférent ».";
+      return { text, inputs: [item.limit] };
+    }
+    return null;
+  }
+
+  element.addEventListener("input", ({ target }) => {
+    const item = items.find((one) => one.box.contains(target));
+    if (item) {
+      // As for a criterion: a limit makes it count, and « Seulement l'afficher » frees it.
+      if (item.level.boxes.includes(target)) {
+        if (target.value !== "ignored") item.wanted = target.value;
+      } else if (target === item.limit) {
+        const level = item.limit.value ? item.wanted : "ignored";
+        const isNews = item.limit.value && item.level.read() === "ignored";
+        if (isNews || !item.limit.value) item.level.write(level);
+        if (isNews) tell(`${called(item)} : ${item.level.words()}`);
+      }
+      blame(item, null);
+    }
+    show();
+  });
+  element.addEventListener("change", ({ target }) => {
+    const item = items.find((one) => one.name === target);
+    if (item && named(item) && isTwice(item)) {
+      blame(item, TWICE, [item.name]);
+      tell(`« ${called(item)} » : ${TWICE}`);
+    }
+  });
+  show();
+
+  return {
+    element,
+    read() {
+      sent = live().filter(there);
+      return sent.map(given);
+    },
+    write(all) {
+      items = all.map(trip);
+      fill(list, items.map((item) => item.element));
+      show();
+    },
+    /** One that has no address yet is not saved either. */
+    begun: () => live().some((item) => !there(item)),
+    requiresOne: () => live().some((item) => there(item) && item.level.read() === "required"),
+    settle: () => Promise.all(live().map((item) => item.place.settle())),
+    problems: () => live().flatMap((item) => {
+      const found = wrong(item);
+      blame(item, found?.text, found?.inputs);
+      return found ? [{ key: item.id, text: `« ${called(item)} » : ${found.text}` }] : [];
+    }),
+    /** What the server says of the trip number `place`: the id of its fieldset, or nothing. */
+    blame(place, text) {
+      const item = sent[place];
+      if (!item) return undefined;
+      const inputs = !there(item) ? [item.place.input]
+        : /nom/.test(text) ? [item.name] : [item.limit];
+      blame(item, text.replace(`« ${named(item)} » : `, ""), inputs);
+      return item.id;
+    },
+    left: () => live().filter((item) => !there(item)).map(called),
+    /** Once the search is saved, there is nothing to bring back. */
+    saved() {
+      for (const item of items.filter((one) => one.gone)) item.element.remove();
+      items = live();
+      show();
     },
   };
 }

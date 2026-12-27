@@ -15,6 +15,7 @@ from scout.core.criteria import (
     Place,
     Present,
     Search,
+    Trip,
     Within,
     WorstClass,
 )
@@ -24,12 +25,13 @@ from scout.core.listing import EnergyClass, Kind
 from scout.core.settings import Settings
 from scout.core.state import Gauge, Window
 from scout.demo.claude import StandIn
+from scout.demo.services import SERVICES
 from scout.demo.sites import SITES, InventedWeb, Network, ShopReader, offices
 from scout.search import service
 from scout.search.group import compare
 from scout.search.loop import Loop
 from scout.search.rules import judge, scope_of
-from scout.search.steps import AgencyTour, Kit, ReadingPass, Reception, collect
+from scout.search.steps import AgencyTour, Kit, PublicPass, ReadingPass, Reception, collect
 from scout.store import Store
 from scout.store.board import Tab
 
@@ -47,6 +49,15 @@ EXAMPLE = Search(
         Criterion("energy_class", Level.WISHED, WorstClass(EnergyClass.D)),
     ),
     wishes=("Une rue calme", "Pas de gros travaux"),
+    trips=(
+        Trip(
+            "Travail",
+            Place("Gare de Nantes", 47.2173, -1.5418, "44109"),
+            minutes=30,
+            level=Level.WISHED,
+        ),
+        Trip("Famille", Place("Clisson", 47.0871, -1.2826, "44043")),
+    ),
 )
 
 EARLIER = (timedelta(days=5), timedelta(hours=26), timedelta(minutes=40))
@@ -67,6 +78,7 @@ class _Parts(NamedTuple):
     web: InventedWeb
     reception: Reception
     tour: AgencyTour
+    public: PublicPass
 
 
 class Stage:
@@ -76,15 +88,16 @@ class Stage:
         self._store = store
         self._opening = opening
         self._towns = towns or load_towns()
-        store.sources.register(info for info, _ in SITES)
+        services = (site for service in SERVICES for site in service.sites)
+        store.sources.register((info for info, _ in SITES), services)
 
     def loop(self, settings: Settings, clock: Clock) -> Loop:
-        kit, sites, web, reception, tour = self._parts(clock, pause=0.3)
+        kit, sites, web, reception, tour, public = self._parts(clock, pause=0.3)
         reader = StandIn(self._store, clock, pause=2).reader
         return Loop(
             self._store,
             _InventedGauge(clock),
-            service.tasks(settings, kit, sites, web, reader, reception, tour=tour),
+            service.tasks(settings, kit, sites, web, reader, reception, tour=tour, public=public),
             clock,
             service.handlers(kit, sites),
             settings=settings,
@@ -96,11 +109,12 @@ class Stage:
         search = self._store.searches.save(EXAMPLE, moments[0])
         for moment in moments:
             clock = _Stopped(moment)
-            kit, sites, web, reception, tour = self._parts(clock, pause=0)
+            kit, sites, web, reception, tour, public = self._parts(clock, pause=0)
             asyncio.run(collect(kit, sites, web))
             asyncio.run(tour.run())
             reader = StandIn(self._store, clock, pause=0).reader
             asyncio.run(ReadingPass(kit, reader, reception).run())
+            asyncio.run(public.run())
         stock = self._store.board.inbox(search.id, Tab.STOCK).estates
         for estate, (choice, reason, note) in zip(stock, PAST_CHOICES, strict=False):
             decision = Decision(choice=choice, decided_at=moments[1], reason=reason, note=note)
@@ -112,11 +126,14 @@ class Stage:
         web = InventedWeb(self._store, clock, pause)
         readers = (ShopReader(clock, self._opening, self._towns),)
         tour = AgencyTour(kit, web, readers, self._agencies)
-        return _Parts(kit, sites, web, Reception(kit, sites, readers), tour)
+        public = PublicPass(kit, web, SERVICES)
+        return _Parts(kit, sites, web, Reception(kit, sites, readers), tour, public)
 
     def _agencies(self) -> tuple[Agency, ...]:
         """In the towns of the searches: the user may have just changed them."""
-        scope = scope_of(self._store.searches.all(active_only=True), self._towns)
+        searches = self._store.searches.all(active_only=True)
+        reaches = self._store.public.reaches(trip for one in searches for trip in one.trips)
+        scope = scope_of(searches, self._towns, reaches)
         codes = frozenset().union(*(zone.towns for zone in scope.zones))
         return offices(codes, self._towns)
 

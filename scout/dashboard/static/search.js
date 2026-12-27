@@ -10,7 +10,7 @@ import {
   number, path, problem as failure, Refusal, reload, say, start,
 } from "/static/base.js";
 import {
-  bare, capital, control, levels, same, searchName, tell, wishes,
+  bare, capital, control, levels, same, searchName, tell, trips, wishes,
 } from "/static/search-fields.js";
 
 /** What Scout can't do without. The rest is folded. */
@@ -38,10 +38,18 @@ const ALWAYS = {
  *  what is asked for as « Obligatoire ». */
 const NEEDED = [
   ["un type de bien", ({ kind }) => kind],
-  ["un endroit", ({ cities, radius }) => cities || radius],
+  ["un endroit", ({ cities, radius, trip }) => cities || radius || trip],
   ["un prix maximum", ({ price }) => price?.maximum > 0],
 ];
 const LIST = new Intl.ListFormat("fr");
+
+const WAYS = [
+  "Les adresses qui comptent : Scout affiche le temps pour y aller depuis chaque bien. Une " +
+    "limite obligatoire suffit à dire où chercher, sans ville ni rayon.",
+  "Ces adresses restent sur cet ordinateur. Seul l'IGN, le service public des cartes, les " +
+    "voit, sans leur nom. Quand une carte s'affiche, il en voit aussi la zone.",
+  "Les temps sont sans bouchons, de cinq en cinq minutes, et sans les transports en commun.",
+];
 
 // --- One criterion ------------------------------------------------------------------------
 
@@ -154,13 +162,14 @@ function group(title, criteria) {
 /** The question on the left, the answers on the right. */
 const part = (title, hint, ...answers) =>
   h("section", { class: "part" },
-    h("div", { class: "stack" }, h("h2", {}, title), hint && h("p", { class: "hint" }, hint)),
+    h("div", { class: "stack" }, h("h2", {}, title),
+      [hint ?? []].flat().map((one) => h("p", { class: "hint" }, one))),
     h("div", { class: "answers" }, answers),
   );
 
 /** The whole search, on the screen and in the shape of `SearchReceived`. `end` is the place
  *  of the buttons that need a saved search. Until it is `named`, its name follows it. */
-function searchForm(specs, search) {
+function searchForm({ specs, offered }, search) {
   const criteria = specs.map(criterion);
   const byKey = new Map(criteria.map((one) => [one.spec.key, one]));
   const rest = criteria.filter((one) => !FIRST.includes(one.spec.key));
@@ -181,6 +190,8 @@ function searchForm(specs, search) {
   const about = { id: "active", "aria-describedby": "active-hint" };
   const active = h("input", { ...about, type: "checkbox", role: "switch", class: "switch" });
   const hopes = wishes();
+  const ways = trips(offered);
+  questions.splice(2, 0, part("Vos trajets", WAYS, ways.element)); // next to « Où ? »
   const end = h("div", { class: "row" });
   const element = h("form", { novalidate: true, autocomplete: "off" },
     questions,
@@ -216,6 +227,7 @@ function searchForm(specs, search) {
       name: name.value.trim(),
       active: active.checked,
       wishes: hopes.read(),
+      trips: ways.read(),
       criteria: [...form.apart, ...criteria.map((one) => one.read()).filter(Boolean)],
     }),
     refresh(typed = null) {
@@ -227,14 +239,24 @@ function searchForm(specs, search) {
       name.value = searchName(names("kind"), names("cities"), names("radius")[0]);
     },
     unfold: () => groups.forEach((one) => one.unfold()), // those where something is set
-    settle: () => Promise.all([hopes.settle(), ...criteria.map((one) => one.fields.settle())]),
-    problems: () => [...criteria, hopes].map((one) => one.problem()).filter(Boolean),
-    blame: (key, text) => byKey.get(key)?.blame(text),
+    settle: () =>
+      Promise.all([hopes.settle(), ways.settle(), ...criteria.map((one) => one.fields.settle())]),
+    problems: () => [
+      ...criteria.map((one) => one.problem()), ...ways.problems(), hopes.problem(),
+    ].filter(Boolean),
+    /** Writes it there. What is returned is where to go, when the key does not name it. */
+    blame(key, text) {
+      const trip = /^trip:(\d+)$/.exec(key ?? "");
+      if (trip) return ways.blame(Number(trip[1]), text);
+      byKey.get(key)?.blame(text);
+    },
+    trips: ways,
     begun: (key) => byKey.get(key).begun(),
     hoping: () => hopes.begun(),
     lacks() {
       const required = criteria.map((one) => one.read()).filter((one) => one?.level === "required");
       const asked = Object.fromEntries(required.map(({ key, setting }) => [key, setting]));
+      asked.trip = ways.requiresOne();
       return NEEDED.filter(([, has]) => !has(asked)).map(([words]) => words);
     },
   };
@@ -253,20 +275,21 @@ function searchForm(specs, search) {
   active.checked = search?.active ?? true;
   hopes.write(search?.wishes ?? []);
   for (const one of given.get(true) ?? []) byKey.get(one.key).write(one);
+  ways.write(search?.trips ?? []);
   form.refresh();
   return form;
 }
 
 /** The form of a search that was not made here. The page has no level to show for the kind and
  *  the price: one that is only wished could not be mended. What it `raised` is to be said. */
-function formOf(specs, search) {
+function formOf(asked, search) {
   const raised = [];
   for (const one of search.criteria.filter(({ key }) => key in ALWAYS)) {
-    const { label } = specs.find(({ key }) => key === one.key);
+    const { label } = asked.specs.find(({ key }) => key === one.key);
     if (one.level === "wished") raised.push(`« ${label} » : ${ALWAYS[one.key]}`);
     one.level = "required";
   }
-  return Object.assign(searchForm(specs, search), { raised });
+  return Object.assign(searchForm(asked, search), { raised });
 }
 
 const lines = (texts) =>
@@ -316,7 +339,7 @@ function sentence(said, mayGo, use) {
       const { search, unclear } =
         await api("/searches/understand", { method: "POST", body: { text } });
       if (!field.isConnected) return; // meanwhile, the user has saved, or opened a file
-      const found = search.criteria.length > 0 || search.wishes.length > 0;
+      const found = [search.criteria, search.trips, search.wishes].some((one) => one.length > 0);
       const agreed = !found || (await mayGo());
       if (!field.isConnected) return;
       if (!agreed) {
@@ -392,11 +415,11 @@ function land(place) {
 // --- Files -------------------------------------------------------------------------------------
 
 /** The form of the search in this file. What it can't show exactly, it refuses. */
-async function readFile(file, specs) {
+async function readFile(file, asked) {
   try {
     const text = file.size < 500_000 ? await file.text() : "";
     const { id, summary, ...search } = JSON.parse(text); // two that the API adds, and never reads
-    const form = formOf(specs, search);
+    const form = formOf(asked, search);
     const known = form.apart.every((one) => one.key === "transaction");
     const readable = form.read().wishes.every((one) => typeof one === "string");
     const shown = same(form.read(), { active: true, ...search });
@@ -405,6 +428,35 @@ async function readFile(file, specs) {
   throw new Refusal(0,
     "Scout ne sait pas lire ce fichier. Choisissez une recherche exportée depuis cette page, " +
     "avec la même version de Scout.");
+}
+
+/** Its addresses say where the user works and whom they see: asked before they leave in a file.
+ *  A promise of « with », « without », or nothing when the user gives up. */
+function mayShare(names) {
+  return new Promise((resolve) => {
+    const closed = () => {
+      dialog.remove();
+      resolve(dialog.returnValue);
+    };
+    const words = { "aria-labelledby": "share-title", "aria-describedby": "share-text" };
+    const dialog = h("dialog", { class: "dialog", ...words, onclose: closed },
+      h("form", { method: "dialog", class: "stack" },
+        h("h2", { id: "share-title" }, "Ce fichier peut contenir vos adresses"),
+        h("p", { id: "share-text" }, names.length > 1
+          ? `Les adresses de ${LIST.format(names)} seraient écrites dans le fichier. La ` +
+            "personne à qui vous le donnez les lirait."
+          : `L'adresse de ${names[0]} serait écrite dans le fichier. La personne à qui vous le ` +
+            "donnez la lirait."),
+        h("div", { class: "row" },
+          h("button", { class: "button main", value: "without" }, "Exporter sans les adresses"),
+          h("button", { class: "button", value: "with" }, "Exporter avec les adresses"),
+          h("button", { class: "button", value: "", autofocus: true }, "Annuler"),
+        ),
+      ),
+    );
+    document.body.append(dialog);
+    dialog.showModal();
+  });
 }
 
 function download(search) {
@@ -442,17 +494,18 @@ function reveal(id, { mend = false } = {}) {
 }
 
 async function render(main) {
-  const [specs, searches] = await Promise.all([api("/criteria"), api("/searches")]);
+  const [specs, offered, searches] =
+    await Promise.all([api("/criteria"), api("/trips"), api("/searches")]);
   const id = asked("id");
   const found = searches.find((one) => String(one.id) === id);
   const current = id === "new" ? null : (found ?? searches[0] ?? null);
-  const form = searchForm(specs, current);
-  draw(main, { specs, searches, current, form, saved: form.read() });
+  const form = searchForm({ specs, offered }, current);
+  draw(main, { specs, offered, searches, current, form, saved: form.read() });
   reveal(location.hash.slice(1));
   if (id && id !== "new" && !found) say("Cette recherche n'existe plus.", { alert: true });
 }
 
-/** `page` is what is on the screen: every criterion, the searches, the current one or null
+/** `page` is what is on the screen: every criterion, what is `offered` for a trip, the searches, the current one or null
  *  when it is new, its form, what Scout holds of it (`saved`), and the `file` or the sentence
  *  (`said`) that it came from. */
 function draw(main, page) {
@@ -483,6 +536,7 @@ function draw(main, page) {
       before.name !== after.name && "Nom",
       before.active !== after.active && (after.active ? "Recherche active" : "Recherche arrêtée"),
       ...specs.filter(differs).map((spec) => spec.label),
+      (form.trips.begun() || !same(before.trips ?? [], after.trips)) && "Trajets",
       (form.hoping() || !same(before.wishes ?? [], after.wishes)) && "Souhaits",
     ].filter(Boolean);
   }
@@ -536,8 +590,8 @@ function draw(main, page) {
 
   /** Everything to fix, in one place, each with the way there. See `ToFix`. */
   function complain(problems) {
-    for (const { key, text } of problems) form.blame(key, text);
-    const found = problems.map(({ key, text }) => {
+    const placed = problems.map(({ key, text }) => ({ key: form.blame(key, text) ?? key, text }));
+    const found = placed.map(({ key, text }) => {
       const go = (event) => { event.preventDefault(); reveal(key, { mend: true }); };
       return h("li", {}, key ? h("a", { href: `#${key}`, onclick: go }, text) : text);
     });
@@ -567,7 +621,7 @@ function draw(main, page) {
 
   /** What Claude understood of a sentence takes the place of this form. Nothing is saved. */
   function use(search, said) {
-    const next = formOf(specs, search);
+    const next = formOf(page, search);
     next.named = false; // Scout proposes a name, as for any new search
     next.refresh();
     next.unfold();
@@ -590,6 +644,7 @@ function draw(main, page) {
     Object.assign(page, news);
     if (page.current) phrase?.element.remove(); // from now on, it is changed where it is
     fill(complaints);
+    form.trips.saved();
     form.refresh();
     introduce();
     refresh();
@@ -600,6 +655,7 @@ function draw(main, page) {
     const { current, searches: list } = page;
     const [method, address] = current ? ["PUT", `/searches/${current.id}`] : ["POST", "/searches"];
     const wanted = form.read();
+    const left = form.trips.left(); // their address could not be asked for
     if (current && !changes().length) return say("Tout est déjà enregistré.");
     if (current && !(await mayReplace(current))) return;
     try {
@@ -608,6 +664,10 @@ function draw(main, page) {
       form.named = true;
       hold({ current: search, searches: all, saved: wanted, file: null });
       history.replaceState(null, "", path("/recherche", { id: all.length > 1 ? search.id : null }));
+      if (left.length) {
+        const names = LIST.format(left.map((one) => `« ${one} »`));
+        say(`C'est enregistré, sans ${names} : l'adresse reste à choisir.`, { alert: true });
+      }
       if (changes().length) return; // typed since: the pill says so
       // The pill stays for the answer. The way to go on is one key further.
       fill(told, "C'est enregistré.");
@@ -646,13 +706,17 @@ function draw(main, page) {
   }
 
   async function write() {
-    if (await ready()) download(form.read());
+    if (!(await ready())) return;
+    const search = form.read();
+    const names = search.trips.map((one) => `« ${one.name} »`);
+    const how = names.length ? await mayShare(names) : "with";
+    if (how) download(how === "with" ? search : { ...search, trips: [] });
   }
 
   async function load() {
     const [file] = picker.files;
     picker.value = ""; // the same file, chosen again, is a change too
-    const read = await readFile(file, specs);
+    const read = await readFile(file, page);
     const why = "Ce que vous avez changé n'est pas encore enregistré.";
     if (unsaved() && !(await confirmed("Remplacer votre saisie\u00a0?", why, "Remplacer"))) return;
     history.replaceState(null, "", "/recherche?id=new");

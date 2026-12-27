@@ -14,11 +14,12 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints
 from scout.brain.understand_search import LONGEST
 from scout.core.agency import Standing
 from scout.core.capture import CaptureStatus
-from scout.core.criteria import Level
+from scout.core.criteria import Level, TravelMode
 from scout.core.decision import Choice, Refusal
 from scout.core.errors import ToFix
 from scout.core.listing import Channel, EnergyClass, Kind
 from scout.core.mailbox import MailboxStatus
+from scout.core.public import Service
 from scout.core.state import LoopStatus, PauseReason, RequestPurpose, RunOutcome, SourceStatus
 from scout.core.verdict import Finding, Outcome
 from scout.store.board import Tab
@@ -101,6 +102,16 @@ class Place(Sent):
     tab: Tab
 
 
+class TripTime(Sent):
+    """How long it takes to come from a home to a place that counts for the user."""
+
+    name: str  # in their own words: « Travail »
+    by: TravelMode
+    time: str | None  # « 20 min », « plus de 3 h »
+    rough: bool  # nobody says where the home is exactly: some minutes more or less
+    missing: str | None  # French, why there is no time
+
+
 class EstateCard(Sent):
     """A property in a list. Its figures are those of its first listing."""
 
@@ -119,6 +130,7 @@ class EstateCard(Sent):
     rooms: int | None
     bedrooms: int | None
     energy_class: EnergyClass | None
+    trips: list[TripTime]  # those of the search on the screen, in its order
     photo: str | None
     photo_count: int | None
     links: list[Link]  # one per listing, online first
@@ -209,6 +221,92 @@ class Apart(Sent):
     sources: list[str]  # the site of each of those that were here: « Safti »
 
 
+class Spot(Sent):
+    """Where a home is, as far as anyone tells."""
+
+    latitude: float
+    longitude: float
+    around: int  # it is within so many metres of there
+    says: str  # « Position approximative, à un kilomètre près. »
+
+
+class Pin(Sent):
+    """A place that counts for the user, on the map of a home."""
+
+    name: str
+    latitude: float
+    longitude: float
+    time: str | None
+
+
+class MarketSent(Sent):
+    """The price of a home held against the past sales of its town, in euros per m²."""
+
+    says: str  # « 8 % de plus que les ventes récentes »
+    asked: int
+    low: int  # a quarter of the sales are below
+    usual: int
+    high: int  # a quarter are above
+    sales: str  # « 170 maisons de 108 à 180 m² vendues dans cette commune, … »
+    source: str  # who publishes them, and until when
+
+
+class DangerSent(Sent):
+    finding: Finding  # ``met``: nothing is known there. ``not_met``: it is
+    text: str
+
+
+class Around(Sent):
+    """What public data say around a home. What lacks says why: ``no_…`` is French."""
+
+    spot: Spot | None
+    pins: list[Pin]
+    trips: list[TripTime]  # of every search that the user has going
+    trips_source: str | None
+    market: MarketSent | None
+    no_market: str | None
+    dangers: list[DangerSent]
+    no_dangers: str | None
+    dangers_source: str | None  # with the day it was asked
+    dangers_page: str | None  # the report itself, for a person to read
+
+
+class HomeOnMap(Sent):
+    """A property to sort, or that the user follows."""
+
+    id: int
+    title: str
+    price: int | None
+    living_area: float | None
+    spot: Spot
+    tab: Tab | None  # the drawer where it waits. None: the user has already chosen
+    outcome: Outcome | None  # for the search on the screen. None: of no concern to it
+    choice: Choice | None
+    online: bool
+
+
+class Circle(Sent):
+    latitude: float
+    longitude: float
+    meters: int
+
+
+class Area(Sent):
+    """Where a search looks: around a place, or within reach of an address. One of the two."""
+
+    name: str  # « 15 km autour de Nantes », « Travail : 30 min en voiture au plus »
+    circle: Circle | None = None
+    outline: list[tuple[float, float]] | None = None  # latitude and longitude, in order
+
+
+class MapSent(Sent):
+    homes: list[HomeOnMap]
+    nowhere: int  # more homes, of which nothing says for sure in what town they are
+    hidden: int  # more homes, beyond what a map can show
+    pins: list[Pin]  # the places that count for this search
+    areas: list[Area]
+
+
 class EstatePage(Sent):
     card: EstateCard
     listings: list[ListingSent]  # in the order of ``card.links``
@@ -216,6 +314,7 @@ class EstatePage(Sent):
     missing: list[Missing]
     verdicts: list[SearchVerdict]  # one per search that it concerns
     outside: str | None  # why it concerns none of them, when it is for sale
+    around: Around
     apart: list[Apart]
 
 
@@ -251,7 +350,6 @@ class CriterionForm(Sent):
     communes            ``{"communes": [{"insee": "44109", "name": "Nantes",
                         "postcode": "44000"}]}``
     within              ``{"center": PLACE, "kilometers": 15}``
-    travel_time         ``{"to": PLACE, "minutes": 30, "by": "car"}``, or "walk"
     words               ``{"required": ["véranda"], "forbidden": []}``
     ==================  ===============================================================
 
@@ -272,7 +370,6 @@ class CriterionForm(Sent):
         "from_floor",
         "communes",
         "within",
-        "travel_time",
         "words",
     ]
     options: list[Option]
@@ -291,12 +388,32 @@ class CriterionReceived(Received):
     setting: dict[str, Any]
 
 
+class TripsForm(Sent):
+    """What the form offers for the places that count."""
+
+    most: int  # trips in one search
+    minutes: list[Option]  # the longest times that one may ask for, « 1 h 15 » for 75
+    by: list[Option]
+
+
+class TripReceived(Received):
+    """A place that counts for the user, and how long it may take to come to it."""
+
+    name: str = Field(max_length=40)  # in their own words: « Travail »
+    to: dict[str, Any]  # PLACE
+    by: TravelMode = TravelMode.CAR
+    minutes: int | None = None  # one of ``TripsForm.minutes``
+    level: Level = Level.IGNORED  # which only shows the time
+    strict: bool = False
+
+
 class SearchReceived(Received):
     """What the form sends, and what an exported file holds."""
 
     name: str = Field(max_length=80)
     active: bool = True
     wishes: list[ShortText] = Field([], max_length=20)
+    trips: list[TripReceived] = Field([], max_length=20)
     criteria: list[CriterionReceived] = Field(max_length=100)
 
 
@@ -305,7 +422,8 @@ class SearchSent(Sent):
     name: str
     active: bool
     wishes: list[str]
-    criteria: list[dict[str, Any]]  # as in ``SearchReceived``
+    trips: list[dict[str, Any]]  # as in ``SearchReceived``, like the criteria
+    criteria: list[dict[str, Any]]
     summary: str  # all that it requires: « Maison, Nantes, 350 000 € maximum · pièces : 3 … »
 
 
@@ -388,6 +506,20 @@ class AgencySent(Sent):
 class AgenciesSent(Sent):
     enabled: bool  # the user's choice for all of them at once
     agencies: list[AgencySent]  # the nearest first
+
+
+class ServiceSent(Sent):
+    """A public service that Scout asks around the homes."""
+
+    key: Service
+    name: str  # « Trajets »
+    use: str  # what it is for
+    sees: str  # what it learns of the user and of the homes, in one sentence
+    enabled: bool
+    status: SourceStatus
+    problem: str | None  # French. None when all is well
+    paused_until: datetime | None
+    tried_at: datetime | None
 
 
 class RequestSent(Sent):

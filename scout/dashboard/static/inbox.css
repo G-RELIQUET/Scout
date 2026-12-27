@@ -48,6 +48,10 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--s4);
+
+  & .slot {
+    flex: 1; /* the two ways stay together at the end */
+  }
 }
 @media (width < 36rem) {
   :is(.title, .told) > .button {
@@ -66,7 +70,7 @@
 }
 /* A finger has no keys. */
 @media (hover: none) and (pointer: coarse) {
-  .told > .button {
+  .told > button {
     display: none;
   }
 }

@@ -1,0 +1,207 @@
+/* What the pages with a map share, then « Carte » itself. After leaflet.css, whose own letters
+   and colours give way to ours. */
+
+.atlas {
+  position: relative;
+  isolation: isolate; /* the layers of the map stay under the menus of the page */
+  overflow: hidden;
+  border-radius: var(--card);
+
+  & .ground {
+    position: absolute;
+    inset: 0;
+    z-index: 0; /* or the marks of Leaflet would stand over what we lay on the map */
+    font: inherit;
+    background: light-dark(#eee, #1a1a1a);
+  }
+  & .ground:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
+  & .leaflet-tile-pane { filter: grayscale(1) contrast(0.86) brightness(1.08); }
+  & .zoom {
+    position: absolute;
+    top: var(--s3);
+    right: var(--s3);
+    z-index: 1;
+    display: grid;
+    gap: var(--s1);
+  }
+  & .zoom .button {
+    width: 2.75rem;
+    padding: 0;
+    background: var(--raised);
+    box-shadow: var(--float);
+  }
+  & .credit,
+  & .trouble span {
+    padding: 0.125rem 0.375rem;
+    border-radius: 0.375rem;
+    background: var(--raised);
+    color: var(--soft);
+    font-size: var(--tiny);
+  }
+  & .credit { position: absolute; right: var(--s2); bottom: var(--s1); z-index: 1; margin: 0; }
+  & .trouble {
+    position: absolute;
+    inset: var(--s3) 4rem auto var(--s3);
+    z-index: 1;
+    margin: 0;
+    pointer-events: none;
+  }
+  & .trouble span { box-decoration-break: clone; }
+
+  /* What stands on the map, centred on its point. */
+  & .at {
+    position: absolute;
+    translate: -50% -50%;
+    white-space: nowrap;
+    font-size: var(--small);
+    line-height: 1;
+  }
+  & .place {
+    display: flex;
+    gap: var(--s2);
+    max-width: 12rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid transparent;
+    border-radius: var(--full);
+    background: var(--ink);
+    color: var(--paper);
+    box-shadow: var(--float);
+    font-weight: 500;
+
+    & span { overflow: hidden; text-overflow: ellipsis; }
+  }
+  & .dot {
+    display: block;
+    width: 1rem;
+    height: 1rem;
+    border: 3px solid var(--paper);
+    border-radius: 50%;
+    background: var(--ink);
+  }
+  & .zone,
+  & .near {
+    stroke: var(--ink);
+    fill: var(--ink);
+  }
+  & .zone { stroke-opacity: 0.55; fill-opacity: 0.05; }
+  & .near { fill-opacity: 0.12; }
+}
+
+@media (prefers-color-scheme: dark) {
+  .atlas .leaflet-tile-pane { filter: grayscale(1) invert(0.92) contrast(0.86); }
+}
+@media (forced-colors: active) {
+  .atlas { border: 1px solid; }
+  .atlas .dot { border-color: CanvasText; }
+  .atlas :is(.zone, .near) { stroke: CanvasText; }
+}
+
+/* « Carte » takes all that the bar leaves. */
+body:has(> .whole) {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+.page.whole {
+  flex: 1 0 24rem;
+  width: 100%;
+  max-width: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: var(--s3) var(--side);
+
+  & > .over {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s2) var(--s4);
+
+    & h1 { margin: 0; font-size: var(--h2); }
+    & nav { display: flex; flex-wrap: wrap; gap: var(--s1); }
+    & > .button:last-child { margin-left: auto; }
+  }
+  & > .atlas { flex: 1; min-height: 14rem; }
+  & > .under { max-height: 7rem; overflow-y: auto; }
+  & > .under p { margin: 0; }
+  & > .skeleton { flex: 1; }
+}
+
+.whole .atlas {
+  /* A price, or the number of homes at one spot. */
+  & .spot {
+    padding: 0.5rem 0.75rem;
+    border: 1px solid transparent;
+    border-radius: var(--full);
+    background: var(--raised);
+    color: var(--ink);
+    box-shadow: var(--float);
+    font: inherit;
+    font-size: var(--small);
+    font-weight: 650;
+    cursor: pointer;
+
+    &[data-kept] { background: var(--ink); color: var(--paper); }
+    &[aria-expanded="true"] { outline: 3px solid var(--ink); outline-offset: 2px; }
+  }
+  /* Too close to another: a point, until one comes closer. It keeps 24 px to aim at. */
+  & .spot[data-dot]:not(:focus-visible) {
+    width: 1.5rem;
+    height: 1.5rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    font-size: 0;
+
+    &::before {
+      content: "";
+      display: block;
+      box-sizing: border-box;
+      width: 0.875rem;
+      height: 0.875rem;
+      margin: auto;
+      border: 2px solid var(--paper);
+      border-radius: 50%;
+      background: var(--ink);
+    }
+  }
+  & .summary-card {
+    position: absolute;
+    left: var(--s3);
+    bottom: var(--s6);
+    z-index: 2;
+    width: min(22rem, 100% - 2 * var(--s3));
+    max-height: calc(100% - var(--s7));
+    overflow-y: auto;
+    padding: var(--s4) var(--s5);
+    border: 1px solid transparent;
+    border-radius: var(--card);
+    background: var(--raised);
+    box-shadow: var(--float);
+    overflow-wrap: anywhere; /* a title of one long word */
+
+    & ul { display: grid; gap: var(--s4); margin: var(--s3) 0; }
+    & h2 { margin: 0; font-size: 1rem; }
+    & h2 a { display: inline-block; padding-block: 0.1875rem; }
+    & p { margin: 0; }
+    & .close { float: right; margin: 0 0 var(--s2) var(--s2); }
+  }
+  & .nothing {
+    position: absolute;
+    inset: 30% var(--s4) auto;
+    z-index: 1;
+    width: fit-content;
+    margin-inline: auto;
+    padding: var(--s4) var(--s5);
+    border-radius: var(--card);
+    background: var(--raised);
+    box-shadow: var(--float);
+    text-align: center;
+  }
+}
+@media (forced-colors: active) {
+  .whole .atlas .spot[data-kept] { border-width: 3px; }
+  .whole .atlas .spot[data-dot]::before { border: 0.4375rem solid CanvasText; }
+  .whole .atlas :is(.summary-card, .nothing) { border: 1px solid; }
+}

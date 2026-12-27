@@ -162,6 +162,14 @@ def test_the_page_says_all_that_is_known_of_a_running_loop(status, loop):
             "Scout est en marche. Il lit ce que vous venez de lui envoyer.",
         ),
         (
+            {"working_on": ("public",), "next_pass_at": START + HOUR},
+            "Scout est en marche. Il interroge les services publics en ce moment.",
+        ),
+        (
+            {"working_on": ("public", "reading"), "next_pass_at": START + HOUR},
+            "Scout est en marche. Il fait lire des annonces à Claude en ce moment.",
+        ),
+        (
             {"working_on": ("autre",), "next_pass_at": START + HOUR},
             f"Scout est en marche. Il retournera voir les sites {when(START + HOUR, START)}.",
         ),
@@ -509,6 +517,28 @@ def test_only_a_scout_that_goes_on_promises_to_try_again(status, loop, ran, stor
     clock.computer_sleeps(2 * MINUTE)
     silence, *others = status()["problems"]
     assert (silence[:32], others) == ("Scout ne donne plus de nouvelles", alone)
+
+
+def test_the_trouble_of_a_public_service_is_said_until_it_ends(status, loop, ran, store):
+    closed = f"Ce service est fermé pour le moment. {TRIES_AGAIN}"
+    sites = [
+        SourceInfo(key=key, label=label, home=f"https://{key}.example", kinds=frozenset())
+        for key, label in (("risks", "Risques"), ("trips", "Trajets (IGN)"))
+    ]
+    store.sources.register([], sites)
+    for site in sites:
+        store.sources.failed(site.key, START, SourceStatus.UNREACHABLE, closed)
+    loop(status=LoopStatus.PAUSED, pause_reason=PauseReason.USER)
+    told = [f"{site.label} : ce service est fermé pour le moment." for site in reversed(sites)]
+    assert status()["problems"] == told, "it promises nothing before the end of the pause"
+    loop()
+    ran(f"Risques : {closed}", task=TaskName.PUBLIC)
+    told = [f"{one} {TRIES_AGAIN}" for one in told]
+    assert status()["problems"] == told
+    store.sources.enable("trips", enabled=False)
+    assert status()["problems"] == told[1:]
+    store.sources.worked("risks", START)
+    assert status()["problems"] == [], "whatever the last pass said"
 
 
 def test_a_search_changed_since_is_no_longer_the_problem_of_the_last_pass(

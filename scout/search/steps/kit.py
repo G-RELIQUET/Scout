@@ -13,6 +13,7 @@ from scout.core.errors import SiteUnreachableError
 from scout.core.geo import Towns
 from scout.core.listing import Listing
 from scout.core.pairs import Comparison
+from scout.core.public import Known
 from scout.core.state import SourceInfo
 from scout.core.verdict import Verdict
 from scout.search.sources.base import Fetch, Source, Target
@@ -26,7 +27,7 @@ T = TypeVar("T")
 
 DAY = timedelta(days=1)
 
-Judge = Callable[[Search, Listing, Towns, datetime], Verdict]
+Judge = Callable[[Search, Listing, Towns, datetime, Known], Verdict]
 Compare = Callable[[Listing, Listing], Comparison]
 
 

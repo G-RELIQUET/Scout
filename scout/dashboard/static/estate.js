@@ -68,12 +68,33 @@ export function figures(card) {
     card.bedrooms !== null && count(card.bedrooms, "chambre"),
     card.land_area && `terrain de ${area(card.land_area)}`,
   ].filter(Boolean);
-  return h("ul", { class: "figures" },
+  const list = h("ul", { class: "figures" },
     card.city && h("li", { class: "town" }, town),
     card.energy_class && h("li", { class: "energy" }, "DPE ", dpe(card.energy_class)),
     lines.map((one) => h("li", {}, one)),
   );
+  return [list, trips(card.trips)];
 }
+
+const BY = { car: "en voiture", walk: "à pied" };
+
+/** « Travail 20 min · Famille 35 min »: how long to the places that count. One sign for all when
+ *  they are reached the same way. A time that lacks says why to who asks. */
+function trips(all) {
+  if (!all.length) return null;
+  const same = all.every((one) => one.by === all[0].by);
+  return h("ul", { class: "figures trips small" }, all.map((one, rank) =>
+    h("li", { title: one.missing },
+      (!same || rank === 0) && icon(one.by),
+      h("span", { "aria-hidden": "true" }, one.name, " ", h("b", {}, one.time ?? "?")),
+      h("span", { class: "hidden-text" }, heard(one)),
+    )));
+}
+
+const heard = ({ name, by, time, missing }) => {
+  if (!time) return `${name}, temps inconnu ${BY[by]}. ${missing}`;
+  return `${name}, ${time.startsWith("plus") ? "" : "environ "}${time} ${BY[by]}`;
+};
 
 /** The letter of the energy label, in its official colour. */
 const dpe = (letter) => h("span", { class: "dpe", data: { class: letter } }, letter);
@@ -81,10 +102,10 @@ const dpe = (letter) => h("span", { class: "dpe", data: { class: letter } }, let
 const FINDINGS = { met: "Oui : ", not_met: "Non : ", unknown: "À vérifier : " };
 
 /** The sign of a finding: a check, a cross or a question. */
-export function sign(finding) {
+export function sign(finding, words = FINDINGS[finding]) {
   return h("span", { class: "sign", data: { finding } },
     icon(finding),
-    h("span", { class: "hidden-text" }, FINDINGS[finding]),
+    h("span", { class: "hidden-text" }, words),
   );
 }
 
@@ -317,6 +338,7 @@ export function reach(line) {
  *  - `leaving(event)`: for every click in the list.
  *  - `recall()`: where the user was, told once, or null. As many `rows` have to be there again.
  *  - `comeBack(place)`: once they are. If the property was sorted meanwhile, to its neighbour.
+ *    From elsewhere than a row (the map, see `comesFrom`), there is none to go back to.
  *  - `again()`: loads the page again, at the same place, for it is no longer true. */
 export function wayBack(list) {
   history.scrollRestoration = "manual"; // the list is not there yet when a browser scrolls
@@ -345,7 +367,7 @@ export function wayBack(list) {
     sessionStorage.removeItem(PLACE);
     return place;
   };
-  const comeBack = ({ ids, top }) => {
+  const comeBack = ({ ids = [], top }) => {
     const line = ids.map((id) => list.querySelector(`:scope > [data-id="${id}"]`)).find(Boolean);
     if (!line) return;
     const row = line.firstElementChild;

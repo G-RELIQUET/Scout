@@ -2,14 +2,20 @@
 
 import logging
 from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from threading import Lock
 from types import MappingProxyType
+from typing import NamedTuple
 
-from scout.core.criteria import Level, Search
+from scout.core.criteria import Level, Search, Trip
+from scout.core.french import about
 from scout.core.home import as_one
 from scout.core.listing import Channel, Listing
-from scout.core.verdict import Finding, Judgment, Opinion, Outcome, Verdict
-from scout.search.rules import highest_price, scope_of
+from scout.core.public import Known, Service
+from scout.core.scope import Scope, awaited, zone_of
+from scout.core.travel import Reach, address_of, questions
+from scout.core.verdict import Finding, Judgment, Opinion, Outcome, Verdict, trip_key
+from scout.search.rules import highest_price, nowhere, scope_of
 from scout.search.scoring import Silence, scored
 from scout.search.sources.base import Target
 from scout.search.steps.kit import Kit, aside
@@ -54,22 +60,86 @@ def for_sale(listings: Iterable[Listing]) -> list[Listing]:
     return [one for one in listings if one.withdrawn_at is None]
 
 
-def active_searches(kit: Kit) -> list[tuple[Search, Target]]:
-    """Each one with the listings that concern it."""
+class Wanted(NamedTuple):
+    """What the active searches ask of the sites."""
+
+    scope: Scope
+    lost: list[str]  # a sentence for each search that asks for nothing, as the user has set it
+    waiting: list[str]  # and for each one that will begin by itself, once its trips are known
+    unknown: list[str]  # and for each trip that the IGN can't tell, of those that look anyway
+
+
+def look_for(kit: Kit, searches: Sequence[Search]) -> Wanted:
+    reaches = _reaches(kit, searches)
+    late = [(one, trips) for one in searches if (trips := awaited(one, reaches))]
+    ready = [one for one in searches if not awaited(one, reaches)]
+    scope = scope_of(ready, kit.towns, reaches)
+    unknown = [one for search in ready for one in _never_known(kit, search, reaches)]
+    wanted = Wanted(scope, nowhere(ready, scope), [], unknown)
+    for search, trips in late:
+        is_lost, why = _why_it_waits(kit, trips)
+        sentence = f"La recherche « {search.name} » attend ses temps de trajet{why}"
+        (wanted.lost if is_lost else wanted.waiting).append(sentence)
+    return wanted
+
+
+def _never_known(kit: Kit, search: Search, reaches: Mapping[str, Reach]) -> Iterable[str]:
+    """The homes would all be « à vérifier » for this trip, and nobody would know why."""
+    for trip in search.trips:
+        if trip.level is not Level.REQUIRED or not trip.minutes or address_of(trip) in reaches:
+            continue
+        if problems := kit.store.public.problems(Service.TRIPS, questions(trip).values()):
+            why = about(f"« {trip.name} »", next(iter(problems.values())))
+            yield f"La recherche « {search.name} » ne peut pas vérifier un trajet. {why}"
+
+
+def _why_it_waits(kit: Kit, trips: Iterable[Trip]) -> tuple[bool, str]:
+    """The end of the sentence, and whether nothing will come of it until the user acts."""
+    state = kit.store.sources.services().get(Service.TRIPS)
+    if state is not None and not state.enabled:
+        return True, ", et vous les avez coupés dans « Sources ». Scout ne cherche rien pour elle."
+    for trip in trips:
+        if problems := kit.store.public.problems(Service.TRIPS, questions(trip).values()):
+            return True, f". {about(f'« {trip.name} »', next(iter(problems.values())))}"
+    if state is not None and state.problem:
+        return False, f". {about(state.info.label, state.problem)}"
+    return False, ", que l'IGN calcule. Scout ira voir les sites dès qu'il les aura."
+
+
+@dataclass(frozen=True, slots=True)
+class Active:
+    """The active searches at one moment, each with the listings that concern it."""
+
+    searches: tuple[tuple[Search, Target], ...]
+    public: Known  # how far their trips reach
+
+
+def active_searches(kit: Kit) -> Active:
     searches = kit.store.searches.all(active_only=True)
-    return [(one, Target(scope_of([one], kit.towns), kit.towns)) for one in searches]
+    reaches = _reaches(kit, searches)
+    zones = ((one, Scope((zone_of(one, kit.towns, reaches),))) for one in searches)
+    return Active(
+        searches=tuple((one, Target(scope, kit.towns)) for one, scope in zones),
+        public=Known(reaches=reaches),
+    )
 
 
-def may_please(kit: Kit, searches: Sequence[tuple[Search, Target]], listing: Listing) -> bool:
+def may_please(kit: Kit, active: Active, listing: Listing) -> bool:
     """False when each of these searches already discards it, or isn't concerned."""
-    verdicts = (_verdict(kit, search, target, listing) for search, target in searches)
+    verdicts = (
+        _verdict(kit, one, target, listing, active.public) for one, target in active.searches
+    )
     return any(one is not None and one.outcome is not Outcome.DISCARDED for one in verdicts)
 
 
-def almost_affordable(searches: Sequence[tuple[Search, Target]], listing: Listing) -> bool:
+def almost_affordable(active: Active, listing: Listing) -> bool:
     """Whether a drop of its price by a tenth, as sellers often grant, would please one of these."""
-    price, limits = listing.known.price, [highest_price(search) for search, _ in searches]
+    price, limits = listing.known.price, [highest_price(one) for one, _ in active.searches]
     return price is not None and any(limit and price * 0.9 <= limit for limit in limits)
+
+
+def _reaches(kit: Kit, searches: Sequence[Search]) -> Mapping[str, Reach]:
+    return kit.store.public.reaches(trip for search in searches for trip in search.trips)
 
 
 def _judge_batch(kit: Kit, after: int) -> tuple[int, int | None]:
@@ -87,12 +157,20 @@ def _judge(kit: Kit, homes: Iterable[Sequence[Listing]]) -> int:
     changed, whole = 0, {key: as_one(home) for key, home in online.items()}
     said = kit.store.opinions.of([one.id for home in online.values() for one in home])
     opinions = {key: _opinions(home, said) for key, home in online.items()}
-    reserved = kit.store.sources.reserved()
-    for search, target in active_searches(kit):
+    reserved, active = kit.store.sources.reserved(), active_searches(kit)
+    around = kit.store.public.about([one.known for one in whole.values()], (), kit.towns)
+    public = replace(around, reaches=active.public.reaches)  # already read
+    for search, target in active.searches:
         in_vain = kit.store.matches.given_up(search.id, online)
         verdicts = {
             key: _verdict(
-                kit, search, target, whole[key], opinions[key], _silence(home, in_vain, reserved)
+                kit,
+                search,
+                target,
+                whole[key],
+                public,
+                opinions[key],
+                _silence(home, in_vain, reserved),
             )
             for key, home in online.items()
         }
@@ -130,13 +208,14 @@ def _verdict(
     search: Search,
     target: Target,
     listing: Listing,
+    public: Known,
     opinions: Mapping[str, Opinion] = MappingProxyType({}),
     silence: Silence = Silence.NOT_YET,
 ) -> Verdict | None:
     if not target.scope.concerns(listing.known, kit.towns):
         return None
     try:
-        verdict = kit.judge(search, listing, kit.towns, kit.clock.now())
+        verdict = kit.judge(search, listing, kit.towns, kit.clock.now(), public)
         return scored(verdict, search.wishes, opinions, silence, page_read=listing.page_read)
     except Exception:  # an odd listing must not keep the others from their verdict
         log.exception("listing %s can't be judged by search %s", listing.id, search.id)
@@ -146,9 +225,11 @@ def _verdict(
 def _to_check(search: Search) -> Verdict:
     """For a listing that Scout fails to judge: the user is the one to look."""
     reason = "Un défaut de Scout l'a empêché de vérifier ce critère"
+    asked = [(c.key, c.level) for c in search.criteria]
+    asked += [(trip_key(trip.name), trip.level) for trip in search.trips]
     judgments = tuple(
-        Judgment(c.key, c.level, Finding.UNKNOWN, reason)
-        for c in search.criteria
-        if c.level is not Level.IGNORED
+        Judgment(key, level, Finding.UNKNOWN, reason)
+        for key, level in asked
+        if level is not Level.IGNORED
     )
     return Verdict(Outcome.TO_CHECK, judgments)

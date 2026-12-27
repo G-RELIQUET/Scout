@@ -459,8 +459,10 @@ def _describe_loop(findings: _Findings) -> str:
         return "en marche, lecture de vos alertes en cours"
     if TaskName.CAPTURES in news.working_on:
         return "en marche, lecture de vos envois en cours"
-    if news.working_on:
+    if TaskName.READING in news.working_on:
         return "en marche, lecture des annonces en cours"
+    if TaskName.PUBLIC in news.working_on:
+        return "en marche, services publics interrogés en ce moment"
     if news.next_pass_at:
         return f"en marche, prochain passage {when(news.next_pass_at, now)}"
     return "en marche"
@@ -560,6 +562,7 @@ _TASKS = {
     TaskName.READING: "lecture par Claude",
     TaskName.MAILBOX: "boîte aux alertes",
     TaskName.CAPTURES: "annonces envoyées",
+    TaskName.PUBLIC: "services publics",
 }
 
 

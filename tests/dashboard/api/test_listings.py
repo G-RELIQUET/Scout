@@ -180,6 +180,7 @@ def test_a_card_shows_what_its_listing_says(card, search_id, store):
         "rooms": 5,
         "bedrooms": 3,
         "energy_class": "D",
+        "trips": [],
         "photo": photos[0],
         "photo_count": 14,
         "links": [{"source": "Safti", "url": "https://agence.example/annonces/A1", "online": True}],
@@ -775,6 +776,7 @@ def test_discarded_properties_only_show_when_asked_for(sort_out, tracked):
         ("searches/{search}/inbox", lambda answer: answer["estates"] == []),
         ("estates/{home}", lambda answer: answer["card"]["decision"]["choice"] == "discarded"),
         ("tracked?choice=discarded", lambda answer: len(answer["estates"]) == 1),
+        ("map?search_id={search}", lambda answer: answer["homes"] == []),
     ],
 )
 def test_the_next_page_knows_what_was_just_decided(

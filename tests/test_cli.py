@@ -349,6 +349,7 @@ def test_status_names_every_task_in_french(world, ran_before, capsys, task):
             TaskName.READING: "lecture par Claude",
             TaskName.MAILBOX: "boîte aux alertes",
             TaskName.CAPTURES: "annonces envoyées",
+            TaskName.PUBLIC: "services publics",
         }[task]
     )
     world.snapshot = replace(RUNNING, working_on=(task,))
@@ -360,6 +361,7 @@ def test_status_names_every_task_in_french(world, ran_before, capsys, task):
             TaskName.READING: "en marche, lecture des annonces en cours",
             TaskName.MAILBOX: "en marche, lecture de vos alertes en cours",
             TaskName.CAPTURES: "en marche, lecture de vos envois en cours",
+            TaskName.PUBLIC: "en marche, services publics interrogés en ce moment",
         }[task]
     )
 

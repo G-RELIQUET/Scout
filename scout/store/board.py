@@ -73,6 +73,25 @@ _INBOX = f"""
     WHERE m.search_id = ? AND m.property_id NOT IN (SELECT property_id FROM decisions)
 """  # noqa: S608, only names from this program
 
+_FOLLOWED = (Choice.TO_CONTACT, Choice.VISIT_PLANNED, Choice.VISITED)
+_IN_SIGHT = f"""
+    WITH online AS (
+        SELECT property_id, min(first_seen_at) AS arrived_at
+        FROM listings WHERE withdrawn_at IS NULL GROUP BY property_id
+    )
+    SELECT property_id FROM (
+        SELECT property_id, 0 AS place, decided_at AS moment
+        FROM decisions WHERE choice IN ({", ".join("?" * len(_FOLLOWED))})
+        UNION ALL
+        SELECT m.property_id, iif(m.outcome = '{Outcome.KEPT}', 1, 2), online.arrived_at
+        FROM matches AS m JOIN online USING (property_id)
+        WHERE m.outcome <> '{Outcome.DISCARDED}'
+            AND m.search_id IN (SELECT id FROM searches WHERE active)
+            AND m.property_id NOT IN (SELECT property_id FROM decisions)
+    )
+    GROUP BY property_id ORDER BY min(place), max(moment) DESC, property_id DESC
+"""  # noqa: S608, only names from this program
+
 
 class Board:
     def __init__(self, database: Database) -> None:
@@ -147,6 +166,16 @@ class Board:
         with self._database.read() as connection:
             home = where_is(connection, property_id)
             return None if home is None else _estate(connection, home)
+
+    def in_sight(self, limit: int = 200, offset: int = 0) -> list[tuple[Listing, ...]]:
+        """The listings of each home worth knowing more of, ``in_order``: those that the user
+        follows, then those that an active search keeps, then those that it leaves to check.
+        The last to come first."""
+        with self._database.read() as connection:
+            rows = connection.execute(
+                f"{_IN_SIGHT} LIMIT ? OFFSET ?", (*_FOLLOWED, limit, offset)
+            ).fetchall()
+            return [_listings(connection, row["property_id"]) for row in rows]
 
     def for_sale(self, after: int = 0, limit: int = 500) -> list[tuple[Listing, ...]]:
         """The listings of each home that has one online, ``in_order``, by property. For the

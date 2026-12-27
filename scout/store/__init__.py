@@ -20,6 +20,7 @@ from scout.store.loop_state import LoopState
 from scout.store.mailbox import Mailboxes
 from scout.store.matches import Matches
 from scout.store.opinions import Opinions
+from scout.store.public import PublicAnswers
 from scout.store.requests import Requests
 from scout.store.runs import Runs
 from scout.store.searches import Searches
@@ -42,6 +43,7 @@ class Store:
         self.listings = Listings(database)
         self.homes = Homes(database)
         self.opinions = Opinions(database)
+        self.public = PublicAnswers(database)
         self.matches = Matches(database)
         self.decisions = Decisions(database)
         self.board = Board(database)

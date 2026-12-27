@@ -41,6 +41,11 @@ _CONDITIONS = {
 }
 
 
+def usual_price(town: Town) -> float:
+    """Euros per m². Dearer in a large town."""
+    return 1_900 + 900 * log10(1 + town.population / 5_000)
+
+
 @dataclass(frozen=True)
 class Invented:
     """One listing. The home follows from its kind, its town and its number, whoever sells it.
@@ -102,8 +107,7 @@ class Invented:
 
     @cached_property
     def _value(self) -> float:
-        usual = 1_900 + 900 * log10(1 + self.town.population / 5_000)
-        per_m2 = usual * self._dice("value").triangular(0.75, 1.3, 1)
+        per_m2 = usual_price(self.town) * self._dice("value").triangular(0.75, 1.3, 1)
         truth = self._all
         if self.kind is Kind.LAND:
             return 25_000 + truth["land_area"] * per_m2 / 28
@@ -160,13 +164,28 @@ class Invented:
         dice = self._own_dice("omissions")
         always = ("living_area", "land_area", "rooms")
         stated = {k: v for k, v in self._all.items() if k in always or dice.random() < 0.82}
-        return stated | {
-            "transaction": Transaction.SALE,
-            "kind": self.kind,
-            "city": self.town.name,
-            "postcode": self.town.postcodes[0],
-            "price": self.price(now),
+        return (
+            self._position
+            | stated
+            | {
+                "transaction": Transaction.SALE,
+                "kind": self.kind,
+                "city": self.town.name,
+                "postcode": self.town.postcodes[0],
+                "price": self.price(now),
+            }
+        )
+
+    @property
+    def _position(self) -> dict[str, float]:
+        """One agency tells the street, another blurs it, and a third only names the town."""
+        where = self._dice("position")
+        found = {
+            "latitude": self.town.latitude + where.uniform(-0.012, 0.012),
+            "longitude": self.town.longitude + where.uniform(-0.016, 0.016),
         }
+        digits = self._own_dice("position").choice((4, 4, 2, None))
+        return {} if digits is None else {name: round(at, digits) for name, at in found.items()}
 
     @property
     def photos(self) -> tuple[str, ...]:

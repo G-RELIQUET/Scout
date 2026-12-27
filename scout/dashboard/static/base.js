@@ -105,6 +105,7 @@ const ICONS = {
   open: "M6 9l6 6 6-6",
   out: "M10 6H6v12h12v-4M13 5h6v6M19 5l-8 8",
   add: "M12 5v14M5 12h14",
+  less: "M5 12h14",
   remove: "M7 7l10 10M17 7L7 17",
   undo: "M8 7l-4 4 4 4M4 11h10a5 5 0 0 1 0 10h-3",
   trash: "M5 7h14M10 4h4M7 7l1 13h8l1-13M10.5 11v5M13.5 11v5",
@@ -119,6 +120,13 @@ const ICONS = {
   info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5.5M12 7.6v.1",
   search: "M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L20 20",
   keyboard: "M3 6h18v12H3zM7 10h.1M11 10h.1M15 10h.1M18 10h.1M8 14h8",
+  map: "M3.5 6.5L9 4l6 2.5L20.5 4v13.5L15 20l-6-2.5L3.5 20zM9 4v13.5M15 6.5V20",
+  car:
+    "M4 16v-3.5l2-5h12l2 5V16M4 16h16M4 16v2.5h3V16M17 16v2.5h3V16M4.5 12.5h15M7.5 14.2h.1" +
+    "M16.5 14.2h.1",
+  walk:
+    "M12.8 6a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2zM12.5 8.5l-2.3 5.7 3.6 2.6 1.2 4.4" +
+    "M10.2 14.2L8 21M7.5 12l1.4-2.8 3.6-.7 2 2.8 2.8.9",
 };
 
 /** A small drawing beside a word. Alone in a button, the button needs an `aria-label`. */

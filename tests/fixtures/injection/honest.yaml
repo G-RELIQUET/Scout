@@ -288,5 +288,6 @@ sentence:
       radius: {level: required, setting: {center: Nantes, kilometers: 15}}
       price: {level: required, setting: {maximum: 300000}}
       bedrooms: {level: required, setting: {minimum: 3}}
+    trips: []
     wishes: [au calme]
     unclear: []

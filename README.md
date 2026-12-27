@@ -2,7 +2,7 @@
 
 **Un agent open source qui cherche votre logement à votre place, avec votre abonnement Claude.**
 
-> **Projet en construction.** Scout relève déjà les annonces de dix-sept réseaux d'agences et de notaires, et celles d'une partie des agences indépendantes de votre secteur. Il reçoit celles de Leboncoin, SeLoger, PAP et Bien'ici par leurs alertes e-mail, ou quand vous les lui envoyez. Il les compare toutes à vos critères, fait lire leurs descriptions à Claude, réunit celles d'un même bien et les présente dans son tableau de bord.
+> **Projet en construction.** Scout relève déjà les annonces de dix-sept réseaux d'agences et de notaires, et celles d'une partie des agences indépendantes de votre secteur. Il reçoit celles de Leboncoin, SeLoger, PAP et Bien'ici par leurs alertes e-mail, ou quand vous les lui envoyez. Il les compare toutes à vos critères, fait lire leurs descriptions à Claude, réunit celles d'un même bien et les présente dans son tableau de bord, avec le temps de trajet vers vos adresses, les ventes passées de la commune et les risques connus.
 
 Vous décrivez votre recherche une fois. Tant qu'il tourne sur votre ordinateur, Scout relève les nouvelles annonces plusieurs fois par jour, écarte celles qui ne correspondent pas, dit pourquoi il garde les autres, et les range dans un tableau de bord.
 
@@ -15,7 +15,8 @@ Vous décrivez votre recherche une fois. Tant qu'il tourne sur votre ordinateur,
 1. **Vous décrivez votre recherche**, en une phrase ou dans un formulaire : ville ou périmètre, prix, surface, chambres, jardin, balcon, DPE, et une trentaine d'autres critères.
 2. **Scout relève les annonces** des réseaux d'agences et des agences de votre secteur. Pour Leboncoin, SeLoger, PAP et Bien'ici, il lit les alertes e-mail envoyées à une adresse réservée. Une extension de navigateur lui transmet l'annonce que vous regardez, là où les conditions du site le permettent.
 3. **Claude lit les descriptions** pour trouver ce que les filtres habituels ignorent : exposition, travaux, vis-à-vis, calme.
-4. **Vous triez** dans le tableau de bord. Chaque annonce arrive avec la part de votre recherche qu'elle remplit, ses raisons et le lien vers l'original.
+4. **Les services publics complètent** : le temps de trajet vers votre travail ou votre famille, le prix comparé aux ventes passées de la commune, les risques connus.
+5. **Vous triez** dans le tableau de bord, en liste ou sur une carte. Chaque annonce arrive avec la part de votre recherche qu'elle remplit, ses raisons et le lien vers l'original.
 
 ## Installation
 
@@ -31,7 +32,7 @@ Pour voir Scout à l'œuvre sans rien chercher : `scout demo` ouvre le tableau d
 
 ## Ses principes
 
-- **Chez vous.** Scout tourne sur votre machine et y enregistre ses données. Pas de compte Scout, pas de serveur Scout, aucun accès à votre boîte mail personnelle. Claude, chez Anthropic, reçoit le texte des annonces qui peuvent vous convenir, les alertes et les pages envoyées que Scout ne sait pas lire seul, vos souhaits, vos critères (sans votre budget ni le lieu cherché) et la phrase où vous décrivez votre recherche.
+- **Chez vous.** Scout tourne sur votre machine et y enregistre ses données. Pas de compte Scout, pas de serveur Scout, aucun accès à votre boîte mail personnelle. Claude, chez Anthropic, reçoit le texte des annonces qui peuvent vous convenir, les alertes et les pages envoyées que Scout ne sait pas lire seul, vos souhaits, vos critères (sans votre budget ni le lieu cherché) et la phrase où vous décrivez votre recherche. Les [services publics](docs/installation.md#les-services-publics) voient les adresses de vos trajets, sans leur nom, et l'endroit des biens qui peuvent vous convenir.
 - **Sans facture en plus.** Scout utilise votre abonnement Claude. Claude limite ce qu'un abonné peut consommer par tranche de 5 heures : Scout s'arrête à 80 % de cette limite, pour vous en laisser.
 - **Correct avec les sites.** Il se présente, respecte `robots.txt` (le fichier où un site indique ce qu'un robot peut lire), va lentement et s'arrête au premier refus. Il écarte les sites dont les conditions interdisent les robots ou l'extraction. Il ne contourne aucune protection.
 - **Honnête.** Une information absente est affichée comme absente.

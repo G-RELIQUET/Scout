@@ -442,7 +442,7 @@ def test_a_sentence_waits_for_the_limits_of_its_own_model(home, port, monkeypatc
             return usage_report(**{spent: 100})
 
         async def ask(self, prompt: str, *, model: str, **_: object) -> Reply:
-            return Reply({"criteria": {}, "wishes": [], "unclear": []}, model, 1, 1, 1)
+            return Reply({"criteria": {}, "trips": [], "wishes": [], "unclear": []}, model, 1, 1, 1)
 
     answers = []
 

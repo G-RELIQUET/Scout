@@ -68,6 +68,18 @@ Scout n'ouvre jamais les pages de ces grands sites : ils refusent les robots. Le
 
 **Ne branchez pas votre boîte mail personnelle.** Un mot de passe de messagerie ouvre toute la boîte. Avec une adresse qui ne reçoit que des alertes, il n'y a rien d'autre à lire.
 
+## Les services publics
+
+Autour de chaque bien, Scout ajoute ce que disent trois services de l'État. Il ne leur envoie ni votre nom, ni votre recherche, et chacun se coupe dans la page « Sources ».
+
+| Service | Ce qu'il apporte | Ce qu'il voit |
+|---|---|---|
+| Itinéraires de l'IGN | Le temps vers les adresses qui comptent pour vous, en voiture ou à pied, de cinq en cinq minutes. Ni bouchons, ni transports en commun | Ces adresses, sans leur nom |
+| Ventes passées (DVF) | Le prix au m², comparé à celui des ventes récentes de la commune | Les communes. Jamais un bien |
+| Géorisques | Inondation, sols argileux, pollution | L'endroit de chaque bien, à cent mètres près, ou seulement sa commune |
+
+Le fond des cartes vient aussi de l'IGN. C'est votre navigateur qui le demande quand une carte s'affiche : l'IGN voit donc la zone affichée, autour du bien quand vous ouvrez sa fiche.
+
 ## Ce que Scout consomme
 
 Chercher ne consomme rien : c'est votre ordinateur qui ouvre les sites. Seul ce que Scout demande à Claude compte dans votre abonnement : lire une annonce, la résumer, la comparer à une autre qui lui ressemble, comprendre la recherche que vous écrivez en une phrase, ou lire une alerte ou une annonce envoyée que Scout ne sait pas lire seul. Des annonces que Scout trouve sur les sites, Claude ne lit que celles qui peuvent vous convenir. Il n'y revient que si leur page change ou si vous changez vos souhaits.

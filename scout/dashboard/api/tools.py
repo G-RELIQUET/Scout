@@ -89,7 +89,16 @@ async def in_turn(tools: Using) -> AsyncIterator[None]:
         yield
 
 
+async def after_the_decisions(tools: Using) -> None:
+    """Who decides and leaves at once is ahead of the database: their choice waits for the loop
+    to stop writing. The next page waits too, or it would not know of it.
+    """
+    async with tools.turn:
+        pass
+
+
 _LARGEST = 2**63 - 1  # that SQLite holds. Beyond, the address is wrong: 422
 Id = Annotated[int, Path(le=_LARGEST)]
+Asked = Annotated[int, Query(le=_LARGEST)]
 Chosen = Annotated[int | None, Query(le=_LARGEST)]
 Offset = Annotated[int, Query(ge=0, le=_LARGEST)]

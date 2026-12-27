@@ -9,7 +9,7 @@ import {
   refill, start, tellOthers,
 } from "/static/base.js";
 import {
-  draft, estateRow, named, queue, reach, readOn, REFUSALS, skeletonRows, stepField, STEPS, wayBack,
+  comesFrom, draft, estateRow, named, queue, reach, readOn, REFUSALS, skeletonRows, stepField, STEPS, wayBack,
   whereItIs,
 } from "/static/estate.js";
 
@@ -37,9 +37,11 @@ async function render(main) {
   const [searches] = await Promise.all([api("/searches"), extend(place?.rows)]);
   searching = searches.some((one) => one.active);
   tabs.hidden = !items.size && totalOf(counts) === 0 && !choice; // on the first day, five zeros
+  const map = link("/carte?from=suivi", [icon("map"), "Carte"], "small");
+  map.addEventListener("click", () => comesFrom(location.pathname + location.search));
   const head = discarded
     ? [link(here(), [icon("left"), "Retour au suivi"], "small back"), title]
-    : [title, tabs];
+    : [h("div", { class: "title" }, title, !tabs.hidden && map), tabs];
   fill(main, head, h("div", { onclick: leaving }, list, foot));
   redraw();
   if (place) comeBack(place);

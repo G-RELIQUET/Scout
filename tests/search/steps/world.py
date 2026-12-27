@@ -22,6 +22,7 @@ from scout.core.errors import (
 from scout.core.geo import Towns, load_towns
 from scout.core.listing import Channel, Fact, Kind, Listing, ListingDraft, Origin
 from scout.core.pairs import Comparison, Likeness
+from scout.core.public import Known
 from scout.core.state import RequestPurpose, RunReport, SourceInfo, SourceState
 from scout.core.verdict import Finding, Judgment, Outcome, Verdict, decide
 from scout.search.sources.base import Page, Survey, Target
@@ -197,7 +198,7 @@ def _status(advert: Advert) -> int | None:
     return 200
 
 
-def judge(search: Search, listing: Listing, towns: Towns, now: datetime) -> Verdict:
+def judge(search: Search, listing: Listing, towns: Towns, now: datetime, public: Known) -> Verdict:
     """Three criteria are enough for the steps. The real rules have their own tests."""
     known = listing.known
     age = (now - listing.first_seen_at).days

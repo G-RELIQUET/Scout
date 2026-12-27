@@ -8,9 +8,20 @@ from copy import copy
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from scout.core.criteria import Between, Commune, Communes, Criterion, Level, OneOf, Search
+from scout.core.criteria import (
+    MINUTES,
+    Between,
+    Commune,
+    Communes,
+    Criterion,
+    Level,
+    OneOf,
+    Place,
+    Search,
+)
 from scout.core.listing import Channel, Fact, Listing, Origin
 from scout.core.state import RunOutcome, RunReport
+from scout.core.travel import Outline, Reach
 
 START = datetime(2026, 12, 23, 9, 0, tzinfo=UTC)
 NANTES = Commune("44109", "Nantes", "44000")
@@ -53,6 +64,23 @@ def a_listing(*texts: Fact, options: dict[str, Any] | None = None, **fields: Any
         }
         | (options or {})
     )
+
+
+def a_square(center: Place, half: float) -> Outline:
+    """Around this place, this many degrees each way."""
+    x, y = center.longitude, center.latitude
+    corners = (
+        (x - half, y - half),
+        (x + half, y - half),
+        (x + half, y + half),
+        (x - half, y + half),
+    )
+    return Outline.of(corners)
+
+
+def a_reach(center: Place, speed: float = 0.01) -> Reach:
+    """What the IGN would say of a place that one comes to at ``speed`` degrees a minute."""
+    return Reach({minutes: a_square(center, speed * minutes) for minutes in MINUTES})
 
 
 def worked_daily(store: Any, now: datetime, days: int = 7) -> None:

@@ -21,6 +21,8 @@ from scout.core.criteria import (
     Place,
     Present,
     Search,
+    TravelMode,
+    Trip,
     Within,
 )
 from scout.core.errors import BrainReplyError, BudgetReachedError
@@ -31,6 +33,7 @@ REQUIRED, WISHED = Level.REQUIRED, Level.WISHED
 SENTENCE = "Maison à Rezé, 350 000 € maximum, si possible un jardin, au calme"
 OFFERED = search_format()["properties"]["criteria"]["properties"]
 BY_HAND = "Choisissez la ville dans le formulaire."
+NOTHING = {"criteria": {}, "trips": [], "wishes": [], "unclear": []}
 
 
 @pytest.fixture(scope="module")
@@ -43,7 +46,7 @@ def ask(towns):
     """Understand this sentence, for which Claude gives this answer."""
 
     def understood(answer=None, sentence=SENTENCE, *, strict=True, **parts):
-        whole = {"criteria": {}, "wishes": [], "unclear": []} | parts if answer is None else answer
+        whole = NOTHING | parts if answer is None else answer
         brain = FakeBrain(whole, strict=strict)
         return asyncio.run(understand(brain, sentence, towns, model="sonnet"))
 
@@ -68,7 +71,7 @@ def names(found, key="cities") -> list[str]:
 
 def test_the_question_is_the_sentence_alone(towns):
     """The instructions go on the command line, which other programs of the computer can read."""
-    brain = FakeBrain({"criteria": {}, "wishes": [], "unclear": []})
+    brain = FakeBrain(NOTHING)
     asyncio.run(understand(brain, SENTENCE, towns, model="sonnet"))
     (question,) = brain.asked
     assert (question["task"], question["prompt"]) == (TASK, SENTENCE)
@@ -114,19 +117,22 @@ def test_what_stops_claude_is_said_as_it_is(towns, error):
     [
         None,
         "Voici le formulaire.",
-        {"criteria": {}, "wishes": []},
-        {"criteria": [], "wishes": [], "unclear": []},
-        {"criteria": {}, "wishes": "au calme", "unclear": []},
-        {"criteria": {}, "wishes": [3], "unclear": []},
-        {"criteria": {}, "wishes": [], "unclear": [], "email": "a@b.example"},
-        {"criteria": {"colour": asked()}, "wishes": [], "unclear": []},
-        {"criteria": {"market_gap": asked(maximum=5)}, "wishes": [], "unclear": []},
-        {"criteria": {"garden": asked("ignored")}, "wishes": [], "unclear": []},
-        {"criteria": {"garden": {"level": "required"}}, "wishes": [], "unclear": []},
-        {"criteria": {"rooms": asked(minimum="trois")}, "wishes": [], "unclear": []},
-        {"criteria": {"rooms": asked(exactly=3)}, "wishes": [], "unclear": []},
-        {"criteria": {"cities": asked(towns=["Rezé"])}, "wishes": [], "unclear": []},
-        {"criteria": {"radius": asked(center="Rezé")}, "wishes": [], "unclear": []},
+        {"criteria": {}, "wishes": [], "unclear": []},
+        NOTHING | {"criteria": []},
+        NOTHING | {"wishes": "au calme"},
+        NOTHING | {"wishes": [3]},
+        NOTHING | {"email": "a@b.example"},
+        NOTHING | {"criteria": {"colour": asked()}},
+        NOTHING | {"criteria": {"market_gap": asked(maximum=5)}},
+        NOTHING | {"criteria": {"garden": asked("ignored")}},
+        NOTHING | {"criteria": {"garden": {"level": "required"}}},
+        NOTHING | {"criteria": {"rooms": asked(minimum="trois")}},
+        NOTHING | {"criteria": {"rooms": asked(exactly=3)}},
+        NOTHING | {"criteria": {"cities": asked(towns=["Rezé"])}},
+        NOTHING | {"criteria": {"radius": asked(center="Rezé")}},
+        NOTHING | {"trips": [{"to": "Rezé", "minutes": 20}]},
+        NOTHING | {"trips": [{"name": "", "to": "Rezé", "by": "train", "level": "required"}]},
+        NOTHING | {"trips": [{"name": "", "to": "Rezé", "by": "car", "level": "ignored"}]},
     ],
 )
 def test_an_answer_outside_the_format_is_refused_as_a_whole(ask, caplog, wrong):
@@ -156,7 +162,6 @@ def example(key: str) -> dict:
         "WorstClass": {"worst": options[-1] if options else None},
         "Communes": {"towns": [{"name": "Rezé", "postcode": "44400"}, {"name": "Vertou"}]},
         "Within": {"center": "Rezé", "kilometers": 15},
-        "TravelTime": {"to": "Rezé", "minutes": 20, "by": "car"},
         "Words": {"required": ["véranda"], "forbidden": ["lotissement"]},
     }[spec.setting.__name__]
 
@@ -166,7 +171,7 @@ def test_every_criterion_of_the_format_goes_into_the_form(ask, key):
     level = "wished" if key == "garden" else "required"
     found = ask(criteria={key: asked(level, **example(key))}, sentence="15 km")
     (criterion,) = found.search.criteria
-    assert criterion.key == ("radius" if key == "travel_time" else key)
+    assert criterion.key == key
     assert criterion.level == level
     assert not criterion.strict
     assert Search.from_plain(found.search.to_plain()) == found.search
@@ -368,41 +373,90 @@ def test_a_distance_around_an_unsure_place_is_left_out(ask):
     assert said.startswith("« gare de Nantes, 3 km » : Scout ne connaît aucune ville de ce nom.")
 
 
+# --- Trips ---------------------------------------------------------------------------------------
+
+ADDRESS = "Scout a pris le centre de la commune. Donnez l'adresse exacte dans le formulaire."
+
+
+def trip(name="travail", to="Rezé", by="car", level="required", **more) -> dict:
+    return {"name": name, "to": to, "by": by, "level": level} | more
+
+
+def test_a_trip_goes_from_the_center_of_its_town(ask, towns):
+    found = ask(trips=[trip(minutes=30), trip("parents", "Angers", "walk", "wished", minutes=45)])
+    work, home = towns.named("Rezé")[0], towns.named("Angers")[0]
+    assert found.search.trips == (
+        Trip(
+            "Travail",
+            Place("Rezé", work.latitude, work.longitude, work.insee),
+            TravelMode.CAR,
+            30,
+            REQUIRED,
+        ),
+        Trip(
+            "Parents",
+            Place("Angers", home.latitude, home.longitude, home.insee),
+            TravelMode.WALK,
+            45,
+            WISHED,
+        ),
+    )
+    assert found.search.criteria == ()
+    assert found.unclear == (
+        f"« Travail, 30 min en voiture » : {ADDRESS}",
+        f"« Parents, 45 min à pied » : {ADDRESS}",
+    )
+    assert not [one for one in found.search.problems() if one.key.startswith("trip")]
+
+
+def test_a_trip_without_a_limit_only_shows_its_time(ask):
+    (shown,) = ask(trips=[trip()]).search.trips
+    assert (shown.minutes, shown.level) == (None, Level.IGNORED)
+
+
 @pytest.mark.parametrize(
-    ("minutes", "by", "kilometers", "said"),
-    [
-        (20, "car", 15, "« Angers, 20 min en voiture »"),
-        (25, "car", 19, "« Angers, 25 min en voiture »"),
-        (10, "car", 7.5, "« Angers, 10 min en voiture »"),
-        (30, "walk", 2.5, "« Angers, 30 min à pied »"),
-        (10, "walk", 0.8, "« Angers, 10 min à pied »"),
-    ],
+    ("asked_for", "kept"), [(22, 20), (23, 25), (65, 60), (68, 75), (3, 5), (240, 180)]
 )
-def test_a_trip_becomes_a_distance_until_scout_measures_trips(
-    ask, towns, minutes, by, kilometers, said
-):
-    found = ask(criteria={"travel_time": asked("wished", to="Angers", minutes=minutes, by=by)})
-    assert found.search.criteria == (circle(towns, "Angers", kilometers, WISHED),)
-    shown = f"{kilometers:g}".replace(".", ",")
-    assert found.unclear == (
-        f"{said} : Scout ne mesure pas encore les trajets. Il a mis {shown} km autour, à changer"
-        " si besoin.",
+def test_a_time_that_scout_cannot_tell_becomes_the_closest_one(ask, asked_for, kept):
+    found = ask(trips=[trip(minutes=asked_for)])
+    assert [one.minutes for one in found.search.trips] == [kept]
+    (said,) = found.unclear
+    assert said == (
+        f"« Travail, {asked_for} min en voiture » : Scout a mis {kept} min, la durée la plus"
+        f" proche qu'il mesure. {ADDRESS}"
     )
 
 
-def test_a_distance_already_asked_for_is_not_replaced_by_a_trip(ask, towns):
-    found = ask(
-        criteria={
-            "travel_time": asked(to="Rezé", minutes=20, by="car"),
-            "radius": asked(center="Angers", kilometers=15),
-        },
-        sentence="à 15 km d'Angers et 20 min de Rezé",
-    )
-    assert found.search.criteria == (circle(towns, "Angers", 15),)
-    assert found.unclear == (
-        "« Rezé, 20 min en voiture » : Scout ne mesure pas encore les trajets. Il garde le rayon"
-        " demandé.",
-    )
+@pytest.mark.parametrize("minutes", [0, -5])
+def test_no_time_at_all_is_no_limit(ask, minutes):
+    (shown,) = ask(trips=[trip(minutes=minutes)]).search.trips
+    assert (shown.minutes, shown.level) == (None, Level.IGNORED)
+
+
+def test_a_place_that_nobody_can_find_is_said(ask):
+    """« 30 minutes from work »: of what town?"""
+    found = ask(trips=[trip(to="", minutes=30), trip("École", "Trifouilly", minutes=10)])
+    assert found.search.trips == ()
+    where, unknown = found.unclear
+    assert where == "« travail, 30 min en voiture » : dites où c'est dans le formulaire."
+    assert unknown.startswith("« Trifouilly, 10 min en voiture » : Scout ne connaît aucune ville")
+
+
+def test_a_trip_without_a_name_has_that_of_its_town(ask):
+    assert [one.name for one in ask(trips=[trip(" ", minutes=30)]).search.trips] == ["Rezé"]
+
+
+def test_two_trips_of_the_same_name_are_told_apart(ask):
+    """The form would refuse them both."""
+    found = ask(trips=[trip("parents", "Rezé"), trip("Parents", "Angers"), trip("parents", "Rezé")])
+    assert [one.name for one in found.search.trips] == ["Parents", "Parents, Angers"]
+
+
+def test_a_form_holds_five_trips(ask):
+    names = ["Travail", "Parents", "École", "Gare", "Piscine", "Forêt"]
+    found = ask(trips=[trip(name) for name in names])
+    assert [one.name for one in found.search.trips] == names[:5]
+    assert found.unclear[-1] == "« Forêt » : un formulaire garde 5 trajets différents au plus."
 
 
 # --- Wishes, and what is left aside ----------------------------------------------------------

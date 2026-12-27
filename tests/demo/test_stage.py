@@ -5,19 +5,26 @@ import threading
 import time
 from collections import Counter
 from datetime import UTC, datetime, timedelta
+from statistics import median
 
 import pytest
 
 from scout import demo
 from scout.core.agency import Standing
+from scout.core.criteria import MINUTES, Place, TravelMode, Trip
 from scout.core.decision import KEPT_CHOICES
 from scout.core.geo import load_towns
 from scout.core.listing import Kind, Origin
+from scout.core.market import Market, market_of
+from scout.core.public import Service
+from scout.core.risks import place_of
 from scout.core.scope import Scope, Zone
 from scout.core.state import LoopStatus, SourceInfo, SourceStatus
+from scout.core.travel import Outline, address_of, questions, reaches, ride_of
 from scout.demo.claude import StandIn
 from scout.demo.homes import Invented
 from scout.demo.photos import drawn
+from scout.demo.services import SERVICES
 from scout.demo.sites import AGENCIES, SITES, Network, Shop, offices
 from scout.demo.stage import EARLIER, Stage
 from scout.search.sources.base import Page, Target
@@ -228,6 +235,50 @@ def test_the_agencies_near_the_search_have_been_looked_at(store):
     read = [one for one in agencies if one.look.standing is Standing.READ]
     assert {one.state.status for one in read} == {SourceStatus.WORKING}
     assert all(one.town for one in agencies)
+
+
+def test_the_public_services_have_spoken_of_what_is_to_be_sorted(store, towns):
+    (search,) = store.searches.all(active_only=True)
+    homes = [
+        estate.whole.known
+        for tab in (Tab.NEW, Tab.STOCK)
+        for estate in store.board.inbox(search.id, tab).estates
+    ]
+    known = store.public.about(homes, search.trips, towns)
+    assert len(known.reaches) == len(search.trips) == 2
+    assert {place_of(home, towns) for home in homes} == known.dangers.keys()
+    compared = [market_of(home, towns, known.sales) for home in homes]
+    gaps = [one.gap for one in compared if isinstance(one, Market)]
+    assert len(gaps) > len(homes) / 2
+    assert -0.3 < median(gaps) < 0.2, "nobody would believe such prices"
+    times = [
+        ride_of(home, towns, trip, known.reaches[address_of(trip)])
+        for home in homes
+        for trip in search.trips
+    ]
+    assert len({one.minutes for one in times}) > 4
+    assert {bool(one.margin) for one in times} == {True, False}, "one agency tells the street"
+    asked = [one.url for one in store.requests.latest(500) if one.site in set(Service)]
+    assert asked and all(url.split("/")[2].endswith(".example") for url in asked)
+
+
+@pytest.mark.parametrize("by", TravelMode)
+def test_the_longer_the_trip_the_farther_one_comes_from(towns, by):
+    trip = Trip("Travail", Place("Guéret", 46.1694, 1.8717), by)
+    (service,) = (one for one in SERVICES if one.service is Service.TRIPS)
+    said = {one: service._say(one, towns).answer for one in questions(trip).values()}
+    assert said == {one: service._say(one, towns).answer for one in said}, "never twice the same"
+    reach = reaches([trip], {one: Outline.of(points) for one, points in said.items()})
+    minutes = reach[address_of(trip)].minutes
+    for north, east in ((1, 0), (0, 1), (-1, 0), (0, -1), (1, 1)):
+        way = [
+            minutes(trip.to.latitude + north * far, trip.to.longitude + east * far)
+            for far in (step / 200 for step in range(40))
+        ]
+        known = [one for one in way if one is not None]
+        assert way[: len(known)] == known == sorted(known)
+        assert known[0] == MINUTES[0]
+        assert len(set(known)) > 2
 
 
 @pytest.mark.parametrize("blank", [False, True])

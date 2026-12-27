@@ -48,6 +48,7 @@ class TaskName(StrEnum):
     AGENCIES = "agencies"  # goes round the sites of the local agencies
     MAILBOX = "mailbox"  # reads the alerts that the big sites have sent
     CAPTURES = "captures"  # reads what the user sends
+    PUBLIC = "public"  # asks the public services
 
 
 HEARTBEAT_LOST_AFTER = timedelta(seconds=90)
@@ -118,6 +119,7 @@ class RunReport:
     joined: int = 0  # listings found to be about a home that Scout already had
     read: int = 0  # descriptions read by Claude
     weighed: int = 0  # homes that got its sentence
+    asked: int = 0  # questions that the public services answered
     errors: tuple[str, ...] = ()  # French sentences
 
 

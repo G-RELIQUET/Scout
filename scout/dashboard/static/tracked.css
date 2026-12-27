@@ -1,6 +1,6 @@
 /* « Suivi »: see tracked.js. */
 
-.page > h1 {
+.page > .title {
   margin-bottom: var(--s5);
 }
 .page > .tabs {

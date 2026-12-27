@@ -21,6 +21,7 @@ from scout.core.criteria import (
     OneOf,
     Present,
     Search,
+    Trip,
     WantedOrRefused,
     Within,
     Words,
@@ -38,28 +39,34 @@ from scout.core.listing import (
     Listing,
     Newness,
     Origin,
+    Risk,
     Transaction,
     strongest,
 )
+from scout.core.market import NoMarket, market_of
 from scout.core.mentions import mention
+from scout.core.public import Known
+from scout.core.risks import place_of
 from scout.core.scope import Scope, town_at, zone_of
-from scout.core.verdict import Finding, Judgment, Verdict, decide
+from scout.core.travel import Reach, address_of, ride_of
+from scout.core.verdict import Finding, Judgment, Verdict, decide, rank_of, trip_key
 from scout.search import reasons
 from scout.search.reasons import Choices, Scale, listed, quoted, rank, storey
 
+_NOTHING = Known()
 _PLURAL = re.compile(r"(?<=\w{3})s\b|(?<=[aeo]u)x\b")  # neither « bus » nor « prix »
 
 
-def scope_of(searches: list[Search], towns: Towns) -> Scope:
-    """What these searches ask of a site."""
-    return Scope(tuple(zone_of(search, towns) for search in searches))
+def scope_of(searches: list[Search], towns: Towns, reaches: Mapping[str, Reach]) -> Scope:
+    """What these searches ask of a site. ``reaches``: see ``zone_of``."""
+    return Scope(tuple(zone_of(search, towns, reaches) for search in searches))
 
 
 def nowhere(searches: list[Search], scope: Scope) -> list[str]:
     """A sentence for each of these searches that ``scope`` leaves without any town."""
     return [
-        f"La recherche « {search.name} » ne couvre aucune commune. Vérifiez ses villes, son rayon"
-        " et ses communes exclues."
+        f"La recherche « {search.name} » ne couvre aucune commune. Vérifiez ses villes, son rayon,"
+        " ses trajets et ses communes exclues."
         for search, zone in zip(searches, scope.zones, strict=True)
         if not zone.towns
     ]
@@ -80,11 +87,14 @@ def _set(search: Search, key: str) -> Any:
     return criterion.setting if criterion and criterion.level is not Level.IGNORED else None
 
 
-def judge(search: Search, listing: Listing, towns: Towns, now: datetime) -> Verdict:
-    """What Scout concludes, with one ``Judgment`` per criterion the user set.
+def judge(
+    search: Search, listing: Listing, towns: Towns, now: datetime, public: Known = _NOTHING
+) -> Verdict:
+    """What Scout concludes, with one ``Judgment`` per criterion and per trip the user set.
 
     General rules
-    - Ignored criteria leave no judgment. The others come in the order of ``CRITERIA``.
+    - Ignored criteria leave no judgment, nor do the trips that are only shown. The others
+      come in the order of ``rank_of``.
     - The value is the one of ``listing.known``. The judgment takes the origin and the
       quote of the fact that gave it.
     - Not stated is ``UNKNOWN``, never « no ». Except where the kind makes the question
@@ -142,7 +152,12 @@ def judge(search: Search, listing: Listing, towns: Towns, now: datetime) -> Verd
     - ``age``: from ``published_at``, else from ``first_seen_at``. The latter is only the
       latest possible date for a listing of the starting stock: too old is not met, else
       unknown.
-    - ``judged_from`` 7: unknown, « Scout ne sait pas encore vérifier ce critère ».
+    - ``risks``: what the report of the State says of the very place, when it is known. For
+      the whole town only, a risk that is somewhere in it is unknown. ``market_gap``: from
+      the recent sales of the town, a price below them is always met.
+    - A trip: from the position, else from the centre of the town, and the reason says
+      « environ ». Too close to the limit to tell without the address: unknown.
+    - What a public service has not said yet is unknown, and ``strict`` waits for it.
 
     The outcome is ``decide(judgments)``. The score and the summary stay None.
     """
@@ -156,19 +171,21 @@ def judge(search: Search, listing: Listing, towns: Towns, now: datetime) -> Verd
         towns=towns,
         now=now,
         margin=margin and margin.maximum,
+        public=public,
     )
     asked = [c for c in search.criteria if c.level is not Level.IGNORED and c.key != "price_margin"]
     if known.transaction is Transaction.RENT and all(c.key != "transaction" for c in asked):
         asked.append(_ONLY_SALES)
-    judgments = {c.key: _judge_one(c, case) for c in sorted(asked, key=lambda c: _ORDER[c.key])}
+    judgments = {c.key: _judge_one(c, case) for c in asked}
     if {"cities", "radius"} <= {c.key for c in asked if c.level is Level.REQUIRED}:
         judgments["radius"] = _either(judgments.pop("cities"), judgments["radius"])
-    return Verdict(decide(judgments.values()), tuple(judgments.values()))
+    trips = [_judge_trip(one, case) for one in search.trips if one.level is not Level.IGNORED]
+    found = sorted([*judgments.values(), *trips], key=lambda one: rank_of(one.key))
+    return Verdict(decide(found), tuple(found))
 
 
 # --- One criterion ----------------------------------------------------------------
 
-_ORDER = {key: place for place, key in enumerate(CRITERIA)}
 _TRUST = {origin: place for place, origin in enumerate(Origin)}  # 0 for the most trusted
 _FINDING = {True: Finding.MET, False: Finding.NOT_MET, None: Finding.UNKNOWN}
 _ONLY_SALES = Criterion("transaction", Level.REQUIRED, OneOf(frozenset({Transaction.SALE})))
@@ -185,6 +202,7 @@ class _Case:
     towns: Towns
     now: datetime
     margin: float | None  # % above the maximum price
+    public: Known  # what the public services have said so far
 
     @property
     def placed_by(self) -> tuple[str, ...]:
@@ -214,6 +232,7 @@ class _Answer(NamedTuple):
     reason: str
     by: tuple[str, ...] = ()  # the facts it rests on
     quote: str | None = None  # else the one of these facts
+    is_final: bool = True  # False: Scout has yet to ask, its silence proves nothing
 
 
 _Rule = Callable[[Any, _Case], _Answer | None]
@@ -221,22 +240,40 @@ _Rule = Callable[[Any, _Case], _Answer | None]
 
 
 def _judge_one(criterion: Criterion, case: _Case) -> Judgment:
-    kind, rule = case.known.kind, _RULES.get(criterion.key)
-    if rule is None:
-        answer = _Answer(None, reasons.NOT_YET)
-    elif criterion.key in _MEANINGLESS.get(kind, ()):
+    kind = case.known.kind
+    if criterion.key in _MEANINGLESS.get(kind, ()):
         answer = _Answer(True, f"ne concerne pas les {LABELS[kind]}s", ("kind",))
     else:
+        rule = _RULES[criterion.key]
         answer = rule(criterion.setting, case) or _silence(criterion, case)
+    # A listing is not to blame for what Scout has not looked for yet.
+    strict = criterion.strict and answer.is_final and case.looked_everywhere(criterion.key)
+    return _written(criterion.key, criterion.level, answer, case, strict=strict)
+
+
+def _judge_trip(trip: Trip, case: _Case) -> Judgment:
+    reach = case.public.reaches.get(address_of(trip))
+    if reach is None:
+        answer = _Answer(None, "temps de trajet pas encore connu", is_final=False)
+    elif (ride := ride_of(case.known, case.towns, trip, reach)) is None:
+        answer = _somewhere(case) or _Answer(None, reasons.SILENCE["radius"])
+    else:
+        by = ("latitude", "longitude") if case.known.latitude is not None else case.placed_by
+        met = None if trip.minutes is None else ride.within(trip.minutes)
+        answer = _Answer(met, reasons.ride(trip, ride), by)
+    strict = trip.strict and answer.is_final and case.looked_everywhere("radius")
+    return _written(trip_key(trip.name), trip.level, answer, case, strict=strict)
+
+
+def _written(key: str, level: Level, answer: _Answer, case: _Case, *, strict: bool) -> Judgment:
     given = [case.facts[name] for name in answer.by if name in case.facts]
     weakest = max(given, key=lambda fact: _TRUST[fact.origin], default=None)
     return Judgment(
-        key=criterion.key,
-        level=criterion.level,
+        key=key,
+        level=level,
         finding=_FINDING[answer.met],
         reason=answer.reason[:1].upper() + answer.reason[1:],
-        # A listing is not to blame for what Scout can't check yet.
-        strict=criterion.strict and rule is not None and case.looked_everywhere(criterion.key),
+        strict=strict,
         origin=weakest.origin if weakest else None,
         quote=answer.quote or (weakest.quote if weakest else None),
     )
@@ -629,6 +666,35 @@ def _age(asked: Between, case: _Case) -> _Answer | None:
     return _Answer(*_between(asked, days, reasons.AGE, said))
 
 
+# --- Settled by the public services -----------------------------------------------
+
+
+def _risks(asked: NoneOf, case: _Case) -> _Answer:
+    place = place_of(case.known, case.towns)
+    if place is None:
+        return _somewhere(case) or _Answer(None, reasons.SILENCE["excluded_cities"])
+    report = case.public.dangers.get(place)
+    if report is None:
+        return _Answer(None, "risques pas encore demandés à l'État", is_final=False)
+    wanted = [report.asked.get(risk) for risk in Risk if risk in asked.values]
+    if there := [one for one in wanted if one and one.here]:
+        return _Answer(False, f"{reasons.dangers(there)}, que vous excluez")
+    if maybe := [one for one in wanted if one and one.here is None]:
+        return _Answer(None, f"{reasons.dangers(maybe)}, à vérifier à l'adresse exacte")
+    if None in wanted:
+        return _Answer(None, "l'État n'en dit rien à cet endroit")
+    return _Answer(True, "aucun de ceux que vous excluez")
+
+
+def _market_gap(asked: Between, case: _Case) -> _Answer:
+    market, most = market_of(case.known, case.towns, case.public.sales), asked.maximum or 0
+    if isinstance(market, NoMarket):
+        why = market.reason.rstrip(".")
+        return _Answer(None, why[:1].lower() + why[1:], is_final=market.lasting)
+    met = round(market.gap * 100, 2) <= most
+    return _Answer(met, reasons.gap(market.gap, most), ("price", "living_area"))
+
+
 # --- The list ---------------------------------------------------------------------
 
 _ALWAYS_ONE_OF = ("newness", "condition", "seller")
@@ -698,9 +764,11 @@ _RULES: Mapping[str, _Rule] = {
     "ghg_class": _from("ghg_class", _no_worse, "GES"),
     "heating": _heating,
     "year_built": _from("year_built", _between, reasons.YEAR_BUILT),
+    "risks": _risks,
+    "market_gap": _market_gap,
     "seller": _from("seller", _one_of, reasons.SELLER),
     "words": _words,
     "with_photos": _with_photos,
     "age": _age,
 }
-"""How to judge each criterion. Without a line here: « Scout ne sait pas encore »."""
+"""How to judge each criterion."""

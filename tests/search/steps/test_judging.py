@@ -5,15 +5,19 @@ import threading
 
 import pytest
 
-from scout.core.criteria import Between, Criterion, Level
+from scout.core.criteria import Between, Communes, Criterion, Level, Place, Trip
 from scout.core.errors import PageClosedError
 from scout.core.listing import Channel, Fact, ListingDraft, Origin
 from scout.core.pairs import Comparison, Judge, Likeness
+from scout.core.public import Said, Service
 from scout.core.state import Texts
-from scout.core.verdict import Finding, Opinion, Outcome, wish_key
+from scout.core.travel import questions
+from scout.core.verdict import Finding, Opinion, Outcome, trip_key, wish_key
+from scout.search import rules
 from scout.search.steps import judge_again, judging
+from scout.search.steps.judging import look_for
 from scout.store.matches import TRIES
-from tests.fakes import START
+from tests.fakes import NANTES, START, a_search, a_square
 from tests.search.steps.world import (
     AT_MOST_TWO_DAYS_OLD,
     DAY,
@@ -24,6 +28,8 @@ from tests.search.steps.world import (
 )
 
 KEPT, DISCARDED = {1: Outcome.KEPT}, {1: Outcome.DISCARDED}
+WORK = Trip("Travail", Place("Nantes", 47.2382, -1.5603), minutes=30, level=Level.REQUIRED)
+SHOWN = Trip("Famille", Place("Angers", 47.4784, -0.5632))
 
 
 def at_most(price: int) -> Criterion:
@@ -290,25 +296,57 @@ def test_a_listing_that_can_not_be_judged_is_to_check_and_stops_nobody(read, cap
         return judge(search, listing, *rest)
 
     read.judge = breaks_on_one
-    read.search(at_most(150_000), id=1)
+    read.search(at_most(150_000), trips=(WORK, SHOWN), id=1)
     asyncio.run(judge_again(read.kit))
     assert [read.outcomes(f"A{n}") for n in range(1, 5)] == [KEPT] + [DISCARDED] * 3
     (verdict,) = read.store.matches.of(read.listing("A5").property_id).values()
     assert verdict.outcome is Outcome.TO_CHECK
-    assert "price" in [one.key for one in verdict.judgments]
+    keys = [one.key for one in verdict.judgments]
+    assert {"price", trip_key(WORK.name)} <= set(keys)
+    assert trip_key(SHOWN.name) not in keys
     assert all("défaut de Scout" in one.reason for one in verdict.judgments)
     assert caplog.records[0].exc_info[0] is KeyError
+
+
+def test_a_home_is_held_against_a_trip_once_the_ign_has_answered(world, site):
+    world.judge = rules.judge
+    site.sell("near", latitude=47.23456, longitude=-1.54321)
+    world.search(trips=(WORK,), id=1)
+    world.collect()
+
+    def said() -> Finding:
+        (verdict,) = world.store.matches.of(world.listing("near").property_id).values()
+        return next(one.finding for one in verdict.judgments if one.key == trip_key(WORK.name))
+
+    assert said() is Finding.UNKNOWN
+    outlines = {
+        one: Said(answer=[list(point) for point in a_square(WORK.to, 0.01 * minutes).points])
+        for minutes, one in questions(WORK).items()
+    }
+    world.store.public.keep(Service.TRIPS, outlines, START)
+    asyncio.run(judge_again(world.kit))
+    assert said() is Finding.MET
+
+
+def test_a_search_that_waits_for_its_trips_asks_nothing_of_the_sites(world):
+    """Else they would be visited over the wide circle that stands for a trip."""
+    town, no_town = a_search(), Criterion("cities", Level.IGNORED, Communes((NANTES,)))
+    waits = a_search(no_town, name="Près du travail", trips=(WORK,))
+    wanted = look_for(world.kit, [town, waits])
+    assert wanted.scope == look_for(world.kit, [town]).scope
+    assert (wanted.lost, len(wanted.waiting), wanted.unknown) == ([], 1, [])
+    assert look_for(world.kit, [waits]).scope.zones == ()
 
 
 def test_a_search_changed_between_two_batches_counts_for_the_next(read, monkeypatch):
     monkeypatch.setattr(judging, "_BATCH", 2)
     judged = []
 
-    def judge_and_change(search, listing, towns, now):
+    def judge_and_change(search, listing, *rest):
         if not judged:
             read.search(at_most(150_000), id=1)
         judged.append((listing.external_id, search.get("price").setting.maximum))
-        return judge(search, listing, towns, now)
+        return judge(search, listing, *rest)
 
     read.judge = judge_and_change
     asyncio.run(judge_again(read.kit))

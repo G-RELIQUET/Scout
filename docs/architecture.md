@@ -29,7 +29,7 @@ La recherche et la présentation sont deux processus. L'un peut s'arrêter ou pl
 | `scout/core` | Critères, annonce, bien, réglages, emplacements des fichiers, verrou, communes et distances, retrait des coordonnées, trousseau, grands portails et sites fermés. Aucun accès au réseau | Rien de Scout |
 | `scout/store` | Schéma, migrations, lectures et écritures | `core` |
 | `scout/brain` | Commande `claude`, jauge, format et contrôle des réponses | `core`, `store` |
-| `scout/search` | Boucle, étapes, sources, agences locales, regroupement, alertes e-mail, envois de l'utilisateur | `core`, `store`, `brain` |
+| `scout/search` | Boucle, étapes, sources, agences locales, regroupement, alertes e-mail, envois de l'utilisateur, données publiques | `core`, `store`, `brain` |
 | `scout/dashboard` | API locale, pages, réception de ce que l'utilisateur envoie | `core`, `store`, `brain` |
 | `scout/extension/` | Extension du navigateur : envoie à Scout, d'un clic, la page affichée. Aucun code Python | Rien |
 | `scout/cli.py`, `scout/demo/` | Commandes et démonstration : lancent une moitié ou l'autre | Tout |
@@ -46,18 +46,17 @@ Ce découpage sert aussi à travailler à plusieurs : chaque jalon se divise en 
 | 4. Filtrer | On applique les critères obligatoires déjà vérifiables, avec le motif d'exclusion | Non |
 | 5. Lire | Claude lit la description des annonces restantes, pour ce qui manque. Chaque information vient avec la phrase qui la prouve | **Oui** |
 | 6. Regrouper | Le même bien vendu par plusieurs agences devient une seule fiche | Rarement, en cas de doute |
-| 7. Enrichir | Ventes passées, risques, temps de trajet | Non |
+| 7. Enrichir | On demande aux services publics les ventes passées et les risques autour des biens qui restent, et d'où l'on arrive à temps aux adresses de la recherche | Non |
 | 8. Noter | Claude donne son avis sur les souhaits libres et résume le bien en une phrase. Scout calcule la [note](criteres.md#la-note) | **Oui** |
 | 9. Suivre | On relit les annonces retenues, une fois par jour au plus : baisse de prix, retrait. Et une fois par semaine, celles que seul leur prix écarte, de 10 % au plus : ce sont les prochaines à baisser | Non |
 
-Seule l'étape 7 reste à écrire (jalon 7).
-
-Cinq tâches font ce travail côte à côte, chacune à son rythme :
+Six tâches font ce travail côte à côte, chacune à son rythme :
 
 - **les réseaux**, toutes les deux heures : étapes 1 à 4, 6 et 9 ;
 - **les agences locales**, dix sites à la fois, chacun visité deux fois par jour : les mêmes étapes ;
 - **la boîte des alertes**, toutes les dix minutes, si l'utilisateur en a branché une ;
 - **les envois**, dès qu'il y en a un : la page transmise par l'extension, le texte collé ;
+- **les données publiques**, dès qu'une recherche reçoit un trajet, sinon tous les quarts d'heure : étape 7 ;
 - **la lecture par Claude**, dès qu'une annonce l'attend : étapes 5 et 8, et les doutes de l'étape 6.
 
 Une annonce hors budget est écartée à l'étape 4 : elle ne consomme rien. Un critère obligatoire qui dépend de la description ou des données publiques est vérifié dès que l'information arrive, après l'étape 5 ou 7.
@@ -182,6 +181,36 @@ Scout retient jusqu'où il a lu. Une coupure ne fait ni perdre ni relire une ale
 
 Chrome limite depuis la version 142 [l'accès des pages aux adresses locales](https://developer.chrome.com/blog/local-network-access). Essayé le 26 décembre 2026 avec Chrome 159 : la même adresse est fermée à une page d'un site public, et ouverte à l'extension, sans question ni réglage.
 
+## Les données publiques
+
+Trois services de l'État, gratuits et sans compte. Chacun se coupe dans « Sources ».
+
+| Service | Ce que Scout demande | Valable |
+|---|---|---|
+| Trajets, IGN | D'où l'on arrive à une adresse en 5 minutes, en 10, en 15, jusqu'à 3 heures : 18 contours par adresse | Un an |
+| Prix du marché, ventes DVF sur data.gouv.fr | Les ventes récentes dans la commune | Un mois |
+| Risques, Géorisques | Inondation, sols argileux et sols pollués, à cent mètres près autour du bien, ou dans sa commune | Six mois |
+
+- **Pour les biens qui comptent.** Ceux que l'utilisateur suit, que Scout retient ou qu'il laisse vérifier. Jamais pour les milliers qu'il écarte.
+- **Une réponse sert à tous.** Elle est gardée par commune, par lieu ou par adresse : un second bien au même endroit ne demande rien de plus.
+- **Les trajets se calculent ici.** L'IGN dessine les contours, une fois. Scout cherche ensuite dans lesquels tombe chaque bien, sans rien envoyer.
+- **Une recherche peut attendre.** Quand seuls des trajets obligatoires disent où chercher, Scout ne visite aucun site avant d'avoir leurs contours, soit une minute environ par adresse. Il le dit.
+- **Une panne n'efface rien.** Ce que le service a déjà donné reste. Scout le laisse une heure, puis réessaie. En attendant, le critère est « à vérifier » et la fiche dit pourquoi.
+- **La même porte que pour les annonces.** Trois secondes entre deux requêtes, arrêt au premier refus, une ligne par requête dans le journal.
+- **Une question ne bloque pas les autres.** Celle qui fait échouer un service passe après toutes les autres. S'il échoue encore à la même, alors qu'il répond aux autres, elle attend une semaine et le service n'est pas dit en panne.
+
+Géorisques répond pour l'adresse et pour la commune. Le mot de la commune ne vaut pour un bien que si le risque est cartographié commune par commune : séisme, radon. Voici ce que Scout conclut des trois risques qu'une recherche peut exclure. Un doute n'écarte jamais un bien.
+
+| Risque | Conforme | Non conforme | À vérifier |
+|---|---|---|---|
+| Inondation, submersion marine comprise | Aucun risque connu à cet endroit | Risque connu à cet endroit | Risque faible, ou connu ailleurs dans la commune |
+| Sols argileux | Aucun risque, ou un risque faible : la loi demande une étude du sol à partir du niveau moyen | Risque moyen ou fort | Risque connu ailleurs dans la commune |
+| Sols pollués | Aucun site recensé autour | Jamais : le rapport compte des sites voisins, il ne dit rien du terrain lui-même | Au moins un site recensé autour |
+
+La fiche montre aussi les autres risques présents, et mène au rapport complet de l'État.
+
+Chaque service a son fichier dans `scout/search/enrich/`, qui dit quoi demander et comment lire la réponse. L'étape `enriching` fait le reste : quand demander, quand redemander, quoi garder.
+
 ## Claude et le garde-fou des 80 %
 
 ### Lire la jauge
@@ -237,8 +266,8 @@ La documentation annonce que `--bare`, qui ignore la connexion Claude.ai, devien
 
 | Table | Contenu |
 |---|---|
-| `searches` | Recherches : nom, critères, niveaux, active ou non |
-| `sources` | Réglage et état de chaque site : dernier passage, ce qui y était cherché, dernière erreur, pause après un refus, ce que le site permet de faire de ses textes |
+| `searches` | Recherches : nom, critères, niveaux, trajets, active ou non |
+| `sources` | Réglage et état de chaque site et de chaque service public : dernier passage, ce qui y était cherché, dernière erreur, pause après un refus, ce que le site permet de faire de ses textes |
 | `agencies` | Une agence suivie, en plus de sa ligne dans `sources` : distance, dernier examen, lecteur trouvé, mentions légales et clause |
 | `town_pages` | Recherches par commune, pour les sites dont les adresses ne disent pas la ville |
 | `switches` | Ce que l'utilisateur éteint d'un bloc, comme les agences locales |
@@ -247,6 +276,7 @@ La documentation annonce que `--bare`, qui ignore la connexion Claude.ai, devien
 | `browsers` | Navigateurs reliés à Scout : nom, date, nom tiré au hasard par l'extension et empreinte de son jeton |
 | `mailbox` | La boîte des alertes : adresse, serveur, état, dernier message regardé. Son mot de passe est dans le trousseau |
 | `alerts`, `alert_cards` | Alertes reçues : portail, date, nombre d'annonces. Et, le temps que Claude les lise, les quelques lignes qu'aucune règle n'a comprises |
+| `public_answers` | Dernière réponse des services publics, par commune, par lieu ou par trajet, avec sa date. Ou pourquoi il n'y en a pas |
 | `properties` | Un bien. Chaque annonce en reçoit un dès son enregistrement ; le regroupement en réunit plusieurs. L'adresse d'une ancienne fiche mène toujours au bon bien |
 | `pairs` | Deux annonces qui se ressemblent : même bien ou non, pourquoi, et qui l'a dit (règles, Claude ou utilisateur) |
 | `listing_towns` | Communes où une annonce peut être : seules celles d'une même commune sont comparées |
@@ -261,7 +291,7 @@ La documentation annonce que `--bare`, qui ignore la connexion Claude.ai, devien
 | `requests` | Une ligne par requête : heure, site, adresse, réponse. Sert au rythme, au plafond quotidien et à la preuve |
 | `brain_calls` | Appels à Claude : tâche, modèle, tokens |
 
-`sources` et `requests` sont créées au jalon 2, `opinions` au jalon 4, `captures`, `browsers`, `mailbox`, `alerts` et `alert_cards` au jalon 5, `agencies`, `town_pages`, `switches`, `pairs` et `listing_towns` au jalon 6, les autres au jalon 1.
+`sources` et `requests` sont créées au jalon 2, `opinions` au jalon 4, `captures`, `browsers`, `mailbox`, `alerts` et `alert_cards` au jalon 5, `agencies`, `town_pages`, `switches`, `pairs` et `listing_towns` au jalon 6, `public_answers` au jalon 7, les autres au jalon 1.
 
 Verdicts possibles : **retenue**, **à vérifier** (une information obligatoire manque), **écartée** avec son motif. Les annonces écartées restent consultables, pour repérer un critère trop strict. Un bien qu'aucune recherche ne vise n'a pas de verdict.
 
@@ -274,14 +304,14 @@ Quand les critères changent, Scout recalcule les verdicts à partir des faits e
 | Nouveautés | Annonces à trier, avec les raisons. Le jour le plus récent d'abord et, dans chaque jour, les mieux notées. Trois onglets : nouvelles, déjà en ligne au premier passage, écartées par Scout | 3 et 4 |
 | Suivi | Biens gardés : à contacter, visite prévue, visité, sans suite. Notes et baisses de prix | 3 |
 | Ma recherche | Critères et niveaux, saisie par formulaire, puis par phrase | 3 et 4 |
-| Sources | Réseaux et agences locales : activer, voir les pannes et les clauses, brancher les alertes e-mail | 3, 5 et 6 |
+| Sources | Réseaux, agences locales et services publics : activer, voir les pannes et les clauses, brancher les alertes e-mail | 3, 5, 6 et 7 |
 | État | Jauge Claude, ce que Scout en a pris, pause, dernier passage, journal | 3 et 4 |
 | Ajouter une annonce | Coller une annonce, installer et relier l'extension, voir ce que sont devenus les derniers envois | 5 |
-| Carte | Les annonces sur un fond de carte | 7 |
+| Carte | Les biens à trier et ceux que l'utilisateur suit, les adresses qui comptent pour lui, et d'où l'on y arrive à temps | 7 |
 
 Pages en HTML, CSS et JavaScript sans étape de compilation : on modifie un fichier, on recharge. Une page est un cadre vide que son script remplit en interrogeant l'API. Les parts communes (couleurs, boutons, ligne d'un bien, textes) sont dans `base.css`, `base.js` et `estate.js`. Règles et vérifications : [design](design.md).
 
-`scout demo` montre tout cela sans rien relever. La boucle, la base, les critères et les pages sont les vrais ; seuls les sites, leur accès, la jauge et les réponses de Claude sont inventés, et les photos dessinées. Les annonces suivent la recherche : n'importe quelle commune en reçoit, d'un réseau comme des agences du coin, et un bien sur quatre est vendu par deux d'entre eux. `scout demo --blank` commence sans recherche, comme au premier jour.
+`scout demo` montre tout cela sans rien relever. La boucle, la base, les critères et les pages sont les vrais ; seuls les sites, leur accès, les données publiques, la jauge et les réponses de Claude sont inventés, et les photos dessinées. Les annonces suivent la recherche : n'importe quelle commune en reçoit, d'un réseau comme des agences du coin, et un bien sur quatre est vendu par deux d'entre eux. `scout demo --blank` commence sans recherche, comme au premier jour.
 
 ## Réglages techniques
 
@@ -306,14 +336,15 @@ dashboard:
 ## Sécurité et vie privée
 
 - **Tableau de bord fermé.** Il n'écoute que sur `127.0.0.1` et exige une clé, gardée dans un fichier que seul l'utilisateur peut lire. `scout dashboard` ouvre le navigateur avec un ticket valable une fois, cinq minutes, que la page échange contre la clé. Pas de cookie : un navigateur l'enverrait à tout programme de l'ordinateur. Une requête venue d'un autre site est refusée. Seule une extension reliée peut déposer une page, et rien d'autre : ni lire une annonce, ni changer un réglage. Un envoi trop gros est refusé, et un envoi trop lent est coupé au bout de trente secondes.
-- **Pages sans code étranger.** Rien n'est chargé d'ailleurs, sauf les photos. Une annonce ne peut pas glisser de code : ses textes sont affichés comme des textes, et le navigateur refuse tout le reste.
+- **Pages sans code étranger.** Rien n'est chargé d'ailleurs, sauf des images : les photos et le fond de carte. La carte est dessinée par Leaflet, le seul code de Scout que d'autres ont écrit : il est livré avec lui, tel que ses auteurs l'ont publié, et un test le vérifie. Seules les deux pages qui ont une carte s'en servent. Une annonce ne peut pas glisser de code : ses textes sont affichés comme des textes, et le navigateur refuse tout le reste.
 - **Textes non fiables.** Une annonce ou un e-mail peut contenir des consignes destinées à l'IA. Claude n'a aucun outil, et sa réponse ne déclenche aucune action.
 - **Réseau surveillé.** Une seule porte vers les sites, `scout/search/fetch.py`, qui applique toutes les [règles de collecte](sources.md#règles-que-le-code-impose-à-toutes-les-sources). Elle ne sort jamais du site demandé et ne mène jamais au réseau local de l'utilisateur.
 - **Pages piégées.** Le site d'une agence inconnue peut envoyer une page faite pour bloquer Scout. Sa taille, sa profondeur et le nombre de ses liens sont bornés, bien au-dessus de ce que montrent les vraies pages.
 - **Boîte mail dédiée.** Scout ne lit qu'une adresse réservée aux alertes, sans rien modifier ni supprimer. S'il y trouve surtout d'autres messages, il ne les ouvre pas et prévient. S'il n'y reconnaît aucune alerte, il dit de quels sites viennent ceux qu'il a trouvés. Le mot de passe va dans le trousseau du système, jamais en base ni dans les journaux ([détails](sources.md#alertes-e-mail-et-accès-à-la-messagerie)). Si l'ordinateur n'a pas de trousseau sûr, Scout refuse de le garder et le dit.
 - **Fausses alertes.** N'importe qui peut écrire à cette adresse. Un message qui imite un portail peut montrer une annonce inventée. S'il porte le numéro d'une annonce que Scout a déjà, il peut aussi changer son prix, la dire vendue, ou lui donner une photo si elle n'en a pas et que Scout n'a jamais vu sa page. Il ne peut rien de plus : ses liens ne sont gardés que s'ils mènent à ce portail, aucun n'est suivi, et son texte est traité comme celui d'une annonce. Sa photo, elle, s'affiche depuis l'adresse qu'il donne : celui qui l'a envoyé peut savoir qu'elle a été regardée.
 - **Coordonnées retirées.** Téléphones et e-mails sont effacés avant tout enregistrement, dans les descriptions, dans ce que l'extension envoie, dans ce qui suit « ? » dans l'adresse d'une page, et jusque dans les journaux de Scout, même écrits en code HTML. Un nom cité dans une description peut y rester, comme un numéro écrit d'une façon inhabituelle. Dans une page qui attend d'être lue, un numéro coupé en morceaux par la mise en page reste aussi, jusqu'à ce qu'elle soit effacée. Ce qui est effacé l'est vraiment : la base écrase la place au lieu de la dire libre (`secure_delete`).
-- **Ce qui sort de la machine.** Une adresse tapée dans « Ma recherche » va à l'IGN, sur un clic. Les sites consultés voient quelles annonces Scout ouvre, donc la zone recherchée. Les textes des annonces, vos souhaits, vos critères et la phrase que vous écrivez vont à Claude, avec votre abonnement. De vos critères de lieu et de budget, il apprend seulement si un bien les remplit : ni l'endroit, ni un montant. Mais une alerte rappelle parfois la recherche qui l'a fait partir, lieu et budget compris : il la voit quand il lit cette alerte. Pour comparer deux annonces, il en lit les deux textes. Il lit aussi les lignes d'une alerte que les règles ne comprennent pas, et les pages envoyées dans le même cas, si elles ont tout d'une annonce de vente. Plus tard, l'adresse d'un trajet ira à l'IGN (jalon 7).
+- **Ce qui sort de la machine.** Une adresse tapée dans « Ma recherche » va à l'IGN, sur un clic. Les sites consultés voient quelles annonces Scout ouvre, donc la zone recherchée. Les textes des annonces, vos souhaits, vos critères et la phrase que vous écrivez vont à Claude, avec votre abonnement. De vos critères de lieu et de budget, il apprend seulement si un bien les remplit : ni l'endroit, ni un montant. Mais une alerte rappelle parfois la recherche qui l'a fait partir, lieu et budget compris : il la voit quand il lit cette alerte. Pour comparer deux annonces, il en lit les deux textes. Il lit aussi les lignes d'une alerte que les règles ne comprennent pas, et les pages envoyées dans le même cas, si elles ont tout d'une annonce de vente.
+- **Ce que voient les services publics.** Pour calculer les temps, l'IGN reçoit l'adresse de chaque trajet, sans son nom ni le vôtre, et rien sur les biens. data.gouv.fr reçoit les communes des biens que Scout retient, Géorisques leur position à cent mètres près, ou leur commune. Le fond de carte vient de l'IGN, qui voit donc quel endroit la carte montre : autour du bien, sur sa fiche. Le journal des requêtes garde ces adresses trente jours, sur cet ordinateur seulement.
 - **Photos à distance.** Affichées depuis le site d'origine, sans lui indiquer d'où vient la visite. Scout n'accepte qu'une adresse en `https://` qui porte un nom public : ni `localhost`, ni un appareil du réseau de l'utilisateur. Limite : un nom public peut mener à une adresse locale, et rien ne le dit à la page.
 
 ## Ce que Scout doit à Sellbird
@@ -343,7 +374,7 @@ Scout/
 │   │   ├── sources/      un fichier par site
 │   │   ├── mail/         alertes e-mail : la boîte, le découpage, la lecture
 │   │   ├── local/        agences locales : annuaire, conditions, lecteurs
-│   │   └── enrich/       données publiques (jalon 7)
+│   │   └── enrich/       données publiques : un fichier par service
 │   ├── dashboard/        moitié « présentation »
 │   │   ├── api/          routes locales
 │   │   └── static/       HTML, CSS, JavaScript

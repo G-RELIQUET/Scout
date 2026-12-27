@@ -7,7 +7,10 @@ from scout.core.verdict import (
     Opinion,
     Outcome,
     decide,
+    rank_of,
     shortcomings,
+    trip_key,
+    trip_of,
     wish_key,
     wish_of,
 )
@@ -61,10 +64,33 @@ def test_a_home_falls_short_of_what_is_wished_and_not_met():
 def test_neither_the_place_nor_the_budget_says_why():
     failed = [
         Judgment(key, WISHED, NOT_MET, "350 000 €, 12 rue des Lilas")
-        for key in ("radius", "travel_time", "price_per_m2", "condo_fees")
+        for key in ("radius", "price_per_m2", "condo_fees", "market_gap")
     ]
     assert set(shortcomings(failed).values()) == {""}
     assert len(shortcomings(failed)) == 4
+
+
+def test_claude_hears_nothing_of_the_trips():
+    """Their names are those of the people and the places that count for the user."""
+    late = Judgment(trip_key("Parents"), WISHED, NOT_MET, "50 min en voiture, 30 min au maximum")
+    assert shortcomings([late]) == {}
+
+
+def test_the_trips_come_right_after_the_place():
+    keys = [wish_key("calme"), "price", trip_key("Travail"), "radius", "kind", "unknown"]
+    assert sorted(keys, key=rank_of) == [
+        "kind",
+        "radius",
+        trip_key("Travail"),
+        "price",
+        wish_key("calme"),
+        "unknown",
+    ]
+
+
+def test_a_trip_is_neither_a_criterion_nor_a_wish():
+    assert trip_of(trip_key("Travail")) == "Travail"
+    assert wish_of(trip_key("Travail")) is trip_of(wish_key("Travail")) is trip_of("price") is None
 
 
 @pytest.mark.parametrize("key", ["age", "price_drop"])

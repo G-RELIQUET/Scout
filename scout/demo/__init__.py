@@ -1,8 +1,8 @@
 """``scout demo``: the real Scout on invented listings, in a folder thrown away at the end.
 
-The loop, its steps, the database and the dashboard are those of every day. Three things
-are stand-ins: the sites, the way to them, and Claude with its gauge. Whatever the search,
-its towns get listings: anyone can try the form with their own criteria.
+The loop, its steps, the database and the dashboard are those of every day. Four things
+are stand-ins: the sites, the public services, the way to them, and Claude with its gauge.
+Whatever the search, its towns get listings: anyone can try the form with their own criteria.
 """
 
 import asyncio
@@ -50,8 +50,8 @@ def run(
             thread.start()
             try:
                 say(
-                    "Démonstration : les annonces, les sites, la jauge et les réponses de "
-                    "Claude sont inventés."
+                    "Démonstration : les annonces, les sites, les données publiques, la jauge "
+                    "et les réponses de Claude sont inventés."
                 )
                 claude = StandIn(store, clock, pause=2)
                 serve(home, settings, say, open_browser=open_browser, demo=drawn, brain=claude)

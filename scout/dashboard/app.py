@@ -49,6 +49,7 @@ EXTENSION = Path(__file__).parents[1] / "extension"
 PAGES: Mapping[str, str] = {
     "/": "inbox.html",
     "/bien": "listing.html",  # /bien?id=12
+    "/carte": "map.html",
     "/suivi": "tracked.html",
     "/recherche": "search.html",
     "/sources": "sources.html",

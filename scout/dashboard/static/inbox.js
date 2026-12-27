@@ -10,7 +10,7 @@ import {
   onStatus, path, refill, start, tellOthers, write,
 } from "/static/base.js";
 import {
-  draft, drawerAddress, DRAWERS, estateAddress, estateRow, figures, named, price, queue, reach,
+  comesFrom, draft, drawerAddress, DRAWERS, estateAddress, estateRow, figures, named, price, queue, reach,
   readOn, REFUSALS, skeletonRows, titleLink, wayBack,
 } from "/static/estate.js";
 
@@ -55,6 +55,7 @@ async function render(main) {
   const active = searches.filter((one) => one.active);
   if (!active.length) return fill(main, title, nothingAsked(searches.length));
   search = active.find((one) => String(one.id) === asked("search")) ?? active[0];
+  map.href = path("/carte", { search: search.id });
 
   const place = recall();
   const { refusals } = await extend(place?.rows);
@@ -117,8 +118,11 @@ function toggleKeys(event) {
 
 const told = h("p", { class: "hidden-text", role: "status" });
 const news = h("div", { class: "news", role: "status" });
+const map = link("/carte", [icon("map"), h("span", {}, "Carte")], "small");
+map.addEventListener("click", () => comesFrom(location.pathname + location.search));
 const notices = h("div", { class: "told" },
   h("div", { class: "slot" }, h("p", { class: "soft" }, TABS[tab][0]), news),
+  map,
   button("small", [icon("keyboard"), h("span", {}, "Raccourcis clavier")], toggleKeys,
     { "aria-expanded": false, "aria-controls": "keys" }),
 );

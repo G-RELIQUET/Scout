@@ -1,5 +1,5 @@
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -8,9 +8,12 @@ from scout.core.errors import TRIES_AGAIN
 from scout.core.french import (
     about,
     clock_time,
+    day_of,
     duration,
     euros,
+    in_short,
     measure,
+    month_of,
     number,
     percent,
     when,
@@ -172,3 +175,23 @@ def test_a_mail_provider_keeps_the_capital_of_its_name(problem):
 )
 def test_nobody_promises_what_a_stopped_scout_will_not_do(problem, text):
     assert without_promise(problem) == text
+
+
+@pytest.mark.parametrize(
+    ("day", "text", "month"),
+    [
+        (date(2027, 1, 5), "5 janvier 2027", "janvier 2027"),
+        (date(2027, 5, 1), "1er mai 2027", "mai 2027"),
+        (date(2026, 8, 31), "31 août 2026", "août 2026"),
+    ],
+)
+def test_a_day_in_full(day, text, month):
+    assert (day_of(day), month_of(day)) == (text, month)
+
+
+@pytest.mark.parametrize(
+    ("minutes", "text"),
+    [(5, "5 min"), (55, "55 min"), (60, "1 h"), (75, "1 h 15"), (125, "2 h 05"), (180, "3 h")],
+)
+def test_a_trip_in_short(minutes, text):
+    assert in_short(minutes).replace("\u00a0", " ") == text

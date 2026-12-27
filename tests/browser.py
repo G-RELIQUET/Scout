@@ -37,6 +37,8 @@ SWITCHES = (
     "--disable-background-networking",
     # When the screen of a Mac goes off, its pages would count as hidden: nothing is drawn then.
     "--disable-backgrounding-occluded-windows",
+    # The popup of an extension starts hidden. On a busy computer, a hidden page may never run.
+    "--disable-renderer-backgrounding",
     # Its own store of secrets. That of the computer may put a question on the screen, and the
     # first page then waits for an answer which nobody gives.
     "--use-mock-keychain",
