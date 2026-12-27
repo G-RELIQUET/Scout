@@ -72,6 +72,7 @@ def _plan(visit: Visit) -> tuple[list[Listing], list[Listing], int]:
         for one in store.listings.too_dear(visit.key, now - 7 * DAY)
         if almost_affordable(active, one)
     ]
+    too_dear += store.listings.refused_for_its_price(visit.key, now - 7 * DAY)
     # Whichever is the longest, it does not keep the others waiting.
     turns = zip_longest(to_follow, stock, too_dear)
     others = {one.id: one for turn in turns for one in turn if one is not None}
@@ -111,7 +112,8 @@ def _next(visit: Visit, queue: deque[Listing]) -> Listing | None:
         if listing.channel is not Channel.SITE:  # sent by the user: Scout never opens those
             continue
         decision = kit.store.decisions.get(listing.property_id)
-        if decision is not None and decision.choice not in KEPT_CHOICES:
+        unwanted = decision is not None and decision.choice not in KEPT_CHOICES
+        if unwanted and not (decision.is_for_its_price and listing.opened_at is not None):
             continue  # discarded by the user meanwhile
         if listing.opened_at is not None or may_please(kit, active, listing):
             return listing

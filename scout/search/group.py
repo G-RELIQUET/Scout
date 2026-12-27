@@ -28,6 +28,7 @@ from scout.core.listing import Facts, Kind, Listing, ListingDraft, Newness, Sale
 from scout.core.mentions import OUTRIGHT, mention
 from scout.core.pairs import Comparison, Likeness
 from scout.core.portals import has_one_seller
+from scout.core.price_story import is_after
 
 # --- The odds, in bits: at 0, as likely as not ------------------------------------------------
 
@@ -200,6 +201,17 @@ class _Place:
 
 
 def compare(one: ListingDraft, other: ListingDraft) -> Comparison:
+    """``of_two_homes``, but for what a site took down before it published the other one: the same
+    home put back on sale, perhaps, with a new text and for less. Rules that find too little then
+    say ``UNSURE``. It costs nothing: Claude is only asked about homes for sale, the user about
+    the others."""
+    found = of_two_homes(one, other)
+    if found.likeness is Likeness.UNLIKELY and _in_turn(one, other):
+        return _maybe_back(one, other) or found
+    return found
+
+
+def of_two_homes(one: ListingDraft, other: ListingDraft) -> Comparison:
     """Two listings of the same town, or of two towns next to each other, held side by side.
     Whatever their order.
 
@@ -227,7 +239,7 @@ def compare(one: ListingDraft, other: ListingDraft) -> Comparison:
     clues = [*_price(_prices(one, a), _prices(other, b)), *_facts(a, b)]
     clues += _measures(a, b, text_a, text_b)
     clues += _words(text_a, text_b, one_site)
-    clues.sort(key=lambda clue: (-abs(clue.bits), clue.words))
+    clues.sort(key=_the_heaviest)
     both_say = fsum(clue.bits for clue in clues)
     odds = both_say - _rarity(a, b, one_site)
     if odds < _WORTH_READING:
@@ -353,6 +365,39 @@ def _find_place(insee: str | None, city: str | None, postcode: str | None) -> _P
 
 
 # --- How rare such a pair is, and how strong a proof it takes ---------------------------------
+
+
+def _the_heaviest(clue: _Clue) -> tuple[float, str]:
+    return -abs(clue.bits), clue.words
+
+
+def _in_turn(one: ListingDraft, other: ListingDraft) -> bool:
+    """Whether a single office published one of them once the other was gone."""
+    if not (isinstance(one, Listing) and isinstance(other, Listing)):
+        return False
+    if one.source != other.source or not has_one_seller(one.source):
+        return False
+    return is_after(one, other) or is_after(other, one)
+
+
+def _maybe_back(one: ListingDraft, other: ListingDraft) -> Comparison | None:
+    """A doubt, when all but the price goes together. None: nothing to ask.
+
+    That the same office wrote both speaks for it here, not against it. The price is left out:
+    that it went down is why the home is back.
+    """
+    a, b = one.known, other.known
+    text_a, text_b = _text(one), _text(other)
+    one_is_for_life = {_for_life(a, text_a), _for_life(b, text_b)} == {True, False}
+    if one_is_for_life or _all_alike(a, b, text_a, text_b):
+        return None
+    clues = [*_facts(a, b), *_measures(a, b, text_a, text_b), *_words(text_a, text_b, True)]
+    clues.sort(key=_the_heaviest)
+    odds = fsum(clue.bits for clue in clues) - _rarity(a, b, one_site=False)
+    if odds < _WORTH_READING or any(clue.bits <= _SERIOUS for clue in clues):
+        return None
+    reasons = tuple(clue.words for clue in clues if clue.bits >= 1)[:3]
+    return Comparison(Likeness.UNSURE, reasons, odds)
 
 
 def _rarity(a: Facts, b: Facts, one_site: bool) -> float:

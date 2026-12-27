@@ -12,6 +12,7 @@ Chaque jalon livre quelque chose d'utilisable et se termine par une validation.
 | 5. Grands portails | Leboncoin, SeLoger et autres, par alertes e-mail et par extension | Écrit, en essai |
 | 6. Couverture maximale | Dix-sept réseaux, les agences locales, doublons regroupés | Écrit, en essai |
 | 7. Données publiques | Prix du marché, risques, temps de trajet, carte | Écrit, en essai |
+| Baisses de prix | Les biens qui coûtent moins qu'avant, même remis en vente | Écrit, en essai |
 | 8. Version 1.0 | Installation sans terminal | À venir |
 
 ## Ordre et travail en parallèle
@@ -148,6 +149,25 @@ Safti ouvre la voie : ville et date dans le plan de site, données complètes su
 
 **Fini quand** chaque fiche affiche ces informations avec leur source et leur date, ou indique pourquoi elles manquent.
 
+## Baisses de prix
+
+Ajouté le 27 décembre 2026, entre les jalons 7 et 8.
+
+**Contenu**
+
+- Une page « Baisses de prix », et le nombre de nouvelles baisses dans le menu.
+- Le prix suivi par bien : baissé, remis en vente sous une autre annonce, ou moins cher dans une autre agence.
+- Une question quand Scout n'est pas sûr que deux annonces parlent du même bien.
+- « Pour négocier », sur la fiche : les prix et leurs dates, la durée de la vente, l'écart avec le marché.
+
+**Fini quand**
+
+- une baisse simulée de chacune des trois sortes arrive sur la page au passage suivant ;
+- un bien écarté pour une autre raison que son prix n'y revient jamais ;
+- une question à laquelle on a répondu n'est plus posée.
+
+La notification sur l'ordinateur vient avec le jalon 8.
+
 ## Jalon 8. Version 1.0
 
 **Contenu**
@@ -156,7 +176,7 @@ Safti ouvre la voie : ville et date dans le plan de site, données complètes su
 - Lancement au démarrage, mise à jour.
 - Premier lancement guidé, connexion à Claude comprise.
 - Extension publiée dans les boutiques de Chrome et de Firefox.
-- Notification système, guide utilisateur.
+- Notification système, baisses de prix comprises, et guide utilisateur.
 - Audit de sécurité et avis d'un juriste sur la collecte.
 
 **Fini quand** une personne sans connaissance technique installe Scout, le connecte à Claude et voit ses premières annonces, seule.

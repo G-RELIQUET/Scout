@@ -87,6 +87,16 @@ Claude se trompe parfois, met quelques secondes à répondre et peut manquer.
 - Ce qui manque est dit avec sa raison. « Rien de connu » n'est jamais « aucun risque ».
 - Les temps de trajet tiennent sur une ligne sous les surfaces, avec une voiture ou un marcheur. « ? » quand le temps manque.
 
+## Les baisses de prix (« Baisses »)
+
+- Le nombre dans le menu est noir, sans rouge : une bonne nouvelle, pas une alarme. Dans une fenêtre très étroite, il devient un point.
+- Une ligne dit l'ancien prix et le pourcentage. Des étiquettes disent le reste : nouvelle baisse, remis en vente, depuis combien de jours.
+- Un bien écarté parce que trop cher porte un bouton de plus, « Toujours trop cher » : il s'en va, et ne revient que s'il baisse encore.
+- « Nouvelle baisse » reste affiché jusqu'à la prochaine visite de la page. Rien ne bouge sous les yeux : ce qui arrive entre-temps s'annonce en haut, avec « L'afficher ».
+- Dans le doute, une question et deux annonces côte à côte : « C'est le même bien » ou « Ce sont deux biens ». Celle qui est partie est grise.
+- « Pour négocier » donne des repères, jamais un conseil ni une promesse.
+- Six pages dans le menu : dans une fenêtre étroite, on lit « Recherche », et un lecteur d'écran dit toujours « Ma recherche ».
+
 ## Les trajets (« Ma recherche »)
 
 - « Vos trajets » suit « Où ? ». Une adresse par bloc, même grille qu'un critère : les trois niveaux à droite, absents tant que le temps est « Seulement l'afficher ».

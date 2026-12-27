@@ -41,6 +41,10 @@ _CONDITIONS = {
 }
 
 
+AGAIN = 10_000
+"""Added to the number of a home that its agency puts back on sale: another listing, same home."""
+
+
 def usual_price(town: Town) -> float:
     """Euros per m². Dearer in a large town."""
     return 1_900 + 900 * log10(1 + town.population / 5_000)
@@ -64,13 +68,27 @@ class Invented:
     def external_id(self) -> str:
         return f"{self.town.insee}-{self.kind}-{self.index}"
 
+    @property
+    def _home(self) -> str:
+        return f"{self.town.insee}-{self.kind}-{self.index % AGAIN}"
+
+    @property
+    def is_back(self) -> bool:
+        """The same agency had taken the home down, under another number."""
+        return self.index >= AGAIN
+
+    @cached_property
+    def _is_reworded(self) -> bool:
+        """Back with another text that says little: only the user can tell that it is the same."""
+        return self.is_back and self._dice("in short").random() < 0.5
+
     def _dice(self, use: str) -> Random:
         """One per use, so that changing a sentence does not change the prices."""
-        return Random(f"{self.external_id} {use}")  # noqa: S311, nothing secret
+        return Random(f"{self._home} {use}")  # noqa: S311, nothing secret
 
     def _own_dice(self, use: str) -> Random:
         """The same, for what another agency would do in its own way."""
-        return self._dice(f"{self.seller} {use}")
+        return self._dice(f"{self.seller} {use}{' again' * self._is_reworded}")
 
     # Its life on the site.
 
@@ -80,6 +98,8 @@ class Invented:
         in the first twenty minutes, early rather than late: the user sees Scout find them.
         """
         dice = self._own_dice("life")
+        if self.is_back:
+            return self.opening - timedelta(hours=dice.uniform(1, 25))
         if self.index % 3 < 2:
             return self.opening - timedelta(days=dice.uniform(5.5, 60))
         if dice.random() < 1 / 2:
@@ -89,8 +109,17 @@ class Invented:
     @cached_property
     def withdrawn_at(self) -> datetime | None:
         dice = self._own_dice("end")
+        if self.is_back:
+            return None
+        if self.comes_back:
+            return self.opening - timedelta(hours=dice.uniform(30, 90))
         gone = self.index % 3 == 1 and dice.random() < 0.15
         return self.opening - timedelta(hours=dice.uniform(1, 25)) if gone else None
+
+    @cached_property
+    def comes_back(self) -> bool:
+        """Its agency takes it down, then puts it back for less, under another number."""
+        return self.index % 3 == 0 and not self.is_back and self._own_dice("again").random() < 0.35
 
     def is_online(self, now: datetime) -> bool:
         return self.published_at <= now and not (self.withdrawn_at and self.withdrawn_at <= now)
@@ -100,6 +129,8 @@ class Invented:
         dice, own = self._dice("price"), self._own_dice("price")
         drop = dice.uniform(0.02, 0.06) if dice.random() < 0.33 else 0.0
         dropped = now >= self.opening - timedelta(hours=own.uniform(1, 20))
+        if self.is_back:
+            drop, dropped = self._dice("again").uniform(0.03, 0.09), True
         price = self._value * (1 - drop if dropped else 1) * own.choice((1, 1, 1.01, 1.02))
         return round(price / 500) * 500
 
@@ -163,7 +194,8 @@ class Invented:
         """What the page states, by name of ``Facts``. Real listings are never complete either."""
         dice = self._own_dice("omissions")
         always = ("living_area", "land_area", "rooms")
-        stated = {k: v for k, v in self._all.items() if k in always or dice.random() < 0.82}
+        often = 0.4 if self._is_reworded else 0.82
+        stated = {k: v for k, v in self._all.items() if k in always or dice.random() < often}
         return (
             self._position
             | stated
@@ -191,7 +223,7 @@ class Invented:
     def photos(self) -> tuple[str, ...]:
         truth = self._all
         year, garden, pool = (truth.get(name, 0) for name in ("year_built", "garden", "pool"))
-        return addresses(self.kind, year, garden=garden, pool=pool, name=self.external_id)
+        return addresses(self.kind, year, garden=garden, pool=pool, name=self._home)
 
     @property
     def title(self) -> str:
@@ -234,6 +266,9 @@ class Invented:
                 f"{this.capitalize()} de {rooms} vous attend {where}, à {name} : {size}.",
             )
         )
+        if self._is_reworded:
+            yield "Contactez l'agence pour en savoir plus."
+            return
         yield dice.choice(_CONDITIONS[truth["condition"]])
         if truth.get("garden"):
             land = f"{number(truth['land_area'])} m²"

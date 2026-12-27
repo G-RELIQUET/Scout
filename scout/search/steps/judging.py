@@ -10,6 +10,7 @@ from typing import NamedTuple
 from scout.core.criteria import Level, Search, Trip
 from scout.core.french import about
 from scout.core.home import as_one
+from scout.core.home import lowered as fallen
 from scout.core.listing import Channel, Listing
 from scout.core.public import Known, Service
 from scout.core.scope import Scope, awaited, zone_of
@@ -150,11 +151,17 @@ def _judge_batch(kit: Kit, after: int) -> tuple[int, int | None]:
 
 
 def _judge(kit: Kit, homes: Iterable[Sequence[Listing]]) -> int:
-    """Each home on its listings still online, ``in_order``. One that has none is left as it is."""
-    online = {home[0].property_id: home for each in homes if (home := for_sale(each))}
-    if not online:
+    """Each home on its listings still online, ``in_order``. One that has none is left as it is.
+
+    Those that are gone only tell what the home has cost, and whether that went down.
+    """
+    every = {each[0].property_id: each for each in homes if for_sale(each)}
+    if not every:
         return 0
-    changed, whole = 0, {key: as_one(home) for key, home in online.items()}
+    lowered = {tuple(one.id for one in each): fallen(each) for each in every.values()}
+    kit.store.drops.note(lowered, kit.clock.now())
+    online = {key: for_sale(each) for key, each in every.items()}
+    changed, whole = 0, {key: as_one(each) for key, each in every.items()}
     said = kit.store.opinions.of([one.id for home in online.values() for one in home])
     opinions = {key: _opinions(home, said) for key, home in online.items()}
     reserved, active = kit.store.sources.reserved(), active_searches(kit)

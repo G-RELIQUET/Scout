@@ -21,7 +21,7 @@ const USUAL = "champ de l'annonce"; // where most facts come from
 
 const id = Number(asked("id"));
 const list = cameFrom();
-const BACK = { "/carte": "Retour à la carte", "/suivi": "Retour au suivi", "/ajouter": "Retour à vos envois" };
+const BACK = { "/carte": "Retour à la carte", "/suivi": "Retour au suivi", "/baisses": "Retour aux baisses de prix", "/ajouter": "Retour à vos envois" };
 
 function goBack(kind) {
   const href = list ?? (decision ? "/suivi" : "/");
@@ -41,7 +41,7 @@ async function render(main) {
     if (![404, 422].includes(error.status)) throw error;
     return fill(main, nowhere());
   }
-  const { card, listings, facts, missing, apart, around } = page;
+  const { card, listings, facts, missing, apart, around, bargain } = page;
   if (card.id !== id) return moveTo(card);
   const first = card.verdict; // of the search that the user comes from
   const verdicts = [first, ...page.verdicts.filter((one) => one.search_id !== first?.search_id)];
@@ -77,6 +77,7 @@ async function render(main) {
       ),
       h("div", { class: "body" },
         verdicts.filter(Boolean).map((one, rank, all) => why(one, all.length > 1, rank > 0)),
+        bargain && toNegotiate(bargain),
         aroundIt(around, card),
         together(listings, apart),
         allFacts(facts, listings),
@@ -434,6 +435,21 @@ async function drawMap(frame, spot, pins) {
     frame.replaceWith(h("p", { class: "small soft" },
       "La carte ne s'affiche pas. Rechargez la page."));
   }
+}
+
+/** What its price has been, and what else pleads for a better one. Clues, never advice. */
+function toNegotiate({ says, steps, clues }) {
+  return h("section", { class: "stack bargain" },
+    h("h2", {}, "Pour négocier"),
+    says && h("p", { class: "says" }, says),
+    steps.length > 0 && h("ol", { class: "steps" }, steps.map((one) =>
+      h("li", {}, h("b", {}, euros(one.price)), h("span", {}, one.words),
+        h("span", { class: "small soft" }, dated(one.since))))),
+    clues.length > 0 && h("ul", { class: "marks" },
+      clues.map((one) => h("li", { class: "tag" }, one))),
+    h("p", { class: "small soft" }, "Scout ne connaît que les prix qu'il a vus. Ce sont des"
+      + " repères : ils ne disent pas ce que le vendeur acceptera."),
+  );
 }
 
 function market({ market, no_market }) {

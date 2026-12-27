@@ -146,6 +146,40 @@ class EstateCard(Sent):
     decision: DecisionSent | None
 
 
+class LoweredHome(EstateCard):
+    """A property that costs less than before."""
+
+    says: str  # « Au lieu de 320 000 €, soit −6,6 % »
+    clues: list[str]  # « 2ᵉ baisse », « En vente depuis 74 jours »
+    dropped_at: datetime
+    is_new: bool  # the user has not seen this price on the page of the drops
+
+
+class MaybeSame(Sent):
+    """Two homes that may be one, put back on sale for less. The user alone can tell."""
+
+    now: EstateCard
+    was: EstateCard  # no longer for sale
+    listing_id: int  # of ``now``: the one to put with the other, when they are the same
+    says: str  # « 21 000 € de moins, soit −6,6 % »
+    reasons: list[str]  # what they have in common, in French
+
+
+class Lowered(Sent):
+    estates: list[LoweredHome]
+    total: int
+    maybe: list[MaybeSame]  # the last ones only: at the most ten
+
+
+class SeenHome(Received):
+    id: int
+    dropped_at: datetime  # of the last drop that the page shows
+
+
+class SeenReceived(Received):
+    homes: list[SeenHome] = Field(max_length=500)
+
+
 class Refused(Sent):
     """How many properties one criterion discarded alone: a hint that it is too strict."""
 
@@ -307,6 +341,20 @@ class MapSent(Sent):
     areas: list[Area]
 
 
+class PriceStep(Sent):
+    price: int
+    since: datetime
+    words: str  # « Remis en vente pour 21 000 € de moins (−6,6 %) »
+
+
+class Bargain(Sent):
+    """What helps to negotiate the price of a home. Clues, never advice."""
+
+    says: str | None  # « 35 000 € de moins que son prix le plus haut, soit −10,9 % »
+    steps: list[PriceStep]  # oldest first. Empty when the price never moved
+    clues: list[str]
+
+
 class EstatePage(Sent):
     card: EstateCard
     listings: list[ListingSent]  # in the order of ``card.links``
@@ -315,6 +363,7 @@ class EstatePage(Sent):
     verdicts: list[SearchVerdict]  # one per search that it concerns
     outside: str | None  # why it concerns none of them, when it is for sale
     around: Around
+    bargain: Bargain | None  # None: nothing pleads for a better price
     apart: list[Apart]
 
 
@@ -593,6 +642,7 @@ class StatusSent(Sent):
     unread: list[str]  # the names of those that Scout could not read the last time
     resting: list[str]  # among them, those that refused: left alone, there is nothing to mend
     runs: list[RunSent]  # the last ten over the sites, most recent first
+    new_drops: int  # homes that cost less than before, and that the user has not seen yet
 
 
 # --- What the user sends, and the alerts ---------------------------------------

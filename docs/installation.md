@@ -52,6 +52,8 @@ Sans la commande `claude`, l'ensemble occupe environ 160 Mo. Tout reste dans vot
 3. Dans « Ma recherche », écrivez ce que vous cherchez en une phrase, par exemple « maison avec jardin à 15 km de Nantes, 350 000 € maximum ». Claude remplit le formulaire, vous corrigez, vous enregistrez. Vous pouvez aussi le remplir vous-même : seuls le type de bien, le lieu et le budget sont indispensables.
 4. Scout part chercher. Les annonces arrivent une à une dans « Nouveautés », sous « Déjà en ligne » pour commencer. Claude lit celles qui peuvent convenir : la phrase qui les résume arrive un peu après elles.
 
+Un nombre à côté de « Baisses », dans le menu : des biens qui vous intéressent coûtent moins qu'avant. Scout ne connaît que les prix vus depuis son installation : les premiers jours, cette page est vide.
+
 Scout va lentement, pour ne gêner aucun site : trois secondes entre deux pages, 300 pages par site et par jour. Pour une grande zone, il lui faut donc plusieurs jours pour tout lire. Les nouvelles annonces, elles, passent en premier.
 
 Pour regarder sans rien chercher, tapez `scout demo` : le même tableau de bord, sur des annonces inventées, sans laisser de trace.

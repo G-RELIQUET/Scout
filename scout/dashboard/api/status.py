@@ -110,6 +110,7 @@ def status(tools: Using) -> StatusSent:
             if site.enabled and site.problem and site.status is SourceStatus.PAUSED
         ],
         runs=[_run(run, loop) for run in runs],
+        new_drops=tools.store.drops.news(),
     )
 
 

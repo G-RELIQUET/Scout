@@ -344,7 +344,8 @@ export const asked = (name) => new URLSearchParams(location.search).get(name);
 const PAGES = [
   ["/", "Nouveautés"],
   ["/suivi", "Suivi"],
-  ["/recherche", "Ma recherche"],
+  ["/baisses", "Baisses"],
+  ["/recherche", h("span", { class: "mine" }, h("span", {}, "Ma "), "recherche")],
   ["/sources", "Sources"],
   ["/etat", "État"],
 ];
@@ -355,7 +356,8 @@ export function start(render, shapes = () => ["60%", "85%", "70%", "40%"].map(sh
   const main = document.getElementById("main");
   main.tabIndex = -1;
   const links = PAGES.map(([address, name]) =>
-    h("a", { href: address, "aria-current": address === location.pathname ? "page" : null }, name),
+    h("a", { href: address, "aria-current": address === location.pathname ? "page" : null },
+      name, address === "/baisses" && lowered),
   );
   document.body.prepend(
     h("a", { class: "skip", href: "#main" }, "Aller au contenu"),
@@ -624,6 +626,7 @@ export const onOthers = (hear) =>
 // --- How Scout is doing ----------------------------------------------------------------------
 
 const state = h("a", { class: "state", href: "/etat" }, "…");
+const lowered = h("span", { class: "fresh" });
 const spoken = h("p", { class: "hidden-text", role: "status" });
 const demo = h("aside", { class: "demo", "aria-label": "Démonstration", hidden: true },
   "Démonstration : ces annonces et leurs photos sont inventées. Tout s'efface à la fin.");
@@ -656,8 +659,20 @@ export async function refreshStatus() {
     fill(state, h("span", {}, words, h("span", { class: "end" }, end)));
   }
   demo.hidden = !lastStatus.demo;
+  tellDrops(lastStatus.new_drops);
   if (lastStatus.version) for (const show of watchers) show(lastStatus);
 }
+
+/** Beside « Baisses » in the menu: how many homes cost less, and were not seen since. */
+function tellDrops(many = 0) {
+  if (lowered.textContent === (many ? `${number(many)}${newDrops(many)}` : "")) return;
+  fill(lowered, many > 0 && [
+    h("span", { class: "count new" }, number(many)),
+    h("span", { class: "hidden-text" }, newDrops(many)),
+  ]);
+}
+
+const newDrops = (many) => (many > 1 ? " nouvelles" : " nouvelle");
 
 /** Runs `action` now, then regularly, but only while the page can be seen. */
 function every(milliseconds, action) {

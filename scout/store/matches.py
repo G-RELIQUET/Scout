@@ -7,7 +7,7 @@ from datetime import datetime
 
 from scout.core.clock import to_text
 from scout.core.codec import to_plain
-from scout.core.decision import KEPT_CHOICES
+from scout.core.decision import KEPT_CHOICES, Choice, Refusal
 from scout.core.listing import Listing
 from scout.core.verdict import Judgment, Outcome, Verdict, shortcomings, wish_of
 from scout.store.database import Database, decode
@@ -21,6 +21,9 @@ KEPT = ", ".join(f"'{choice}'" for choice in KEPT_CHOICES)
 
 NO_LONGER_WANTED = f"SELECT property_id FROM decisions WHERE choice NOT IN ({KEPT})"  # noqa: S608, only names from this program
 """The properties that the user discarded, or gave up."""
+
+TOO_DEAR = f"choice = '{Choice.DISCARDED}' AND reason = '{Refusal.PRICE}'"
+"""For a line of ``decisions``: the user would have looked at it for less."""
 
 ALONE_AGAINST = f"""
     SELECT min(json_extract(j.value, '$.key')) FROM json_each(judgments) AS j

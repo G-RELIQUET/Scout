@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends
 
-from scout.core.decision import CHOICE_LABELS, REFUSAL_LABELS, Choice, Decision
+from scout.core.decision import CHOICE_LABELS, REFUSAL_LABELS, Choice, Decision, Refusal
 from scout.dashboard.api.tools import Id, Unable, Using, in_turn
 from scout.dashboard.schemas import DecisionReceived, DecisionSaved, DecisionSent
 
@@ -13,7 +13,8 @@ router = APIRouter(dependencies=[Depends(in_turn)])
 def decide(tools: Using, estate_id: Id, wanted: DecisionReceived) -> DecisionSaved:
     """Replaces the one before, whose note stays unless a new one comes.
 
-    ``decided_at`` moves only with the choice: writing a note does not reorder the list.
+    ``decided_at`` moves with the choice: writing a note does not reorder the list. And when a
+    home is found too dear, even once more: from then on it has to cost less than on that day.
     A reason only goes with ``discarded``, else 422. 404 when there is no such property. 409
     when it was put with another one, that the user has sorted: that choice stays.
     """
@@ -25,7 +26,10 @@ def decide(tools: Using, estate_id: Id, wanted: DecisionReceived) -> DecisionSav
     note, decided_at = wanted.note, tools.clock.now()
     if before and note is None:
         note = before.note
-    if before and before.choice is wanted.choice:
+    is_too_dear = wanted.reason is Refusal.PRICE and (
+        wanted.note is None or before is None or before.reason is not Refusal.PRICE
+    )
+    if before and before.choice is wanted.choice and not is_too_dear:
         decided_at = before.decided_at
     decision = Decision(
         choice=wanted.choice, reason=wanted.reason, note=note or "", decided_at=decided_at

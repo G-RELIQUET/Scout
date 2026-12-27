@@ -1,7 +1,8 @@
-"""Properties to sort, one property, and those the user follows."""
+"""Properties to sort, one property, those the user follows, and those that cost less."""
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import replace
+from itertools import islice
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
@@ -11,13 +12,15 @@ from scout.core.decision import Choice
 from scout.core.french import bare
 from scout.core.geo import Towns
 from scout.core.home import as_one
+from scout.core.home import lowered as fallen
 from scout.core.listing import LABELS, Facts, Kind, Listing, strongest
 from scout.core.mentions import mention
 from scout.core.portals import BY_KEY, PASTED
+from scout.core.price_story import Cause, Drop
 from scout.core.scope import Scope, zone_of
 from scout.core.state import Texts
 from scout.core.verdict import Judgment, Outcome, rank_of, trip_of, wish_of
-from scout.dashboard.api import wording
+from scout.dashboard.api import prices, wording
 from scout.dashboard.api.around import around, trips_of, way_to
 from scout.dashboard.api.decisions import describe
 from scout.dashboard.api.tools import (
@@ -36,21 +39,27 @@ from scout.dashboard.schemas import (
     Inbox,
     Link,
     ListingSent,
+    Lowered,
+    LoweredHome,
+    MaybeSame,
     Missing,
     Place,
     Price,
     Reason,
     Refused,
     SearchVerdict,
+    SeenReceived,
     Tracked,
     TripTime,
 )
 from scout.store.board import Estate, Tab
+from scout.store.drops import MaybeBack
 from scout.store.homes import Joined
 from scout.store.listings import OUT_OF_SIGHT
 
 router = APIRouter(dependencies=[Depends(after_the_decisions)])
 PAGE = 30
+_DOUBTS = 10
 _FOLLOWED = (Choice.TO_CONTACT, Choice.VISIT_PLANNED, Choice.VISITED, Choice.GIVEN_UP)
 _OUTCOMES = {
     Outcome.KEPT: "retenue",
@@ -134,6 +143,7 @@ def estate(tools: Using, estate_id: Id, search_id: Chosen = None) -> EstatePage:
     }
     first = verdicts.get(search_id) or next(iter(verdicts.values()), None)
     names, times = sites.names(found.listings), way_to(tools, trips_of(searches))
+    beside = around(tools, found.whole.known, searches)
     return EstatePage(
         card=_card(tools, found, sites, first, _drawer(found, searches), times),
         listings=[
@@ -144,7 +154,8 @@ def estate(tools: Using, estate_id: Id, search_id: Chosen = None) -> EstatePage:
         missing=_missing(found, sites),
         verdicts=list(verdicts.values()),
         outside=None if verdicts else _outside(tools, found, searches),
-        around=around(tools, found.whole.known, searches),
+        around=beside,
+        bargain=prices.bargain(found, beside.market, tools.clock.now()),
         apart=[
             Apart(
                 id=other.home,
@@ -176,6 +187,70 @@ def tracked(
         ],
         counts=board.choices(),
     )
+
+
+@router.get("/drops")
+def lowered(tools: Using, offset: Offset = 0) -> Lowered:
+    """``PAGE`` properties at a time whose price went down, the last noticed ahead: those to
+    sort, those that the user keeps, and those they had found too dear.
+
+    ``maybe``: homes just put on sale that may be one that is gone, for less.
+    """
+    noted, total = tools.store.drops.lowered(PAGE, offset)
+    sites, now = _sites(tools), tools.clock.now()
+    active = tools.store.searches.all(active_only=True)
+    times = way_to(tools, trips_of(active))
+
+    def card(estate: Estate) -> EstateCard:
+        return _card(tools, estate, sites, None, _drawer(estate, active), times)
+
+    found = [(one, tools.store.board.estate(one.home)) for one in noted]
+    homes = [(one, _tidy(estate, tools.towns)) for one, estate in found if estate is not None]
+    estates = []
+    for one, estate in homes:
+        says, clues = prices.lowered(estate, one.drop, now)
+        # What the seller gave up, even when the price has moved a little since.
+        known = dict(card(estate))
+        known |= {"previous_price": one.drop.before, "price_changed_at": one.drop.at}
+        estates.append(
+            LoweredHome(**known, says=says, clues=clues, dropped_at=one.drop.at, is_new=one.is_new)
+        )
+    maybe = [
+        MaybeSame(
+            now=card(back),
+            was=card(was),
+            listing_id=pair.listing_id,
+            says=prices.less(drop.before, back.whole.known.price or drop.price),
+            reasons=list(pair.reasons),
+        )
+        for pair, back, was, drop in islice(_maybe_back(tools), _DOUBTS)
+    ]
+    return Lowered(estates=estates, total=total, maybe=maybe)
+
+
+@router.post("/drops/seen", status_code=204)
+def drops_seen(tools: Using, seen: SeenReceived) -> None:
+    """These are on the screen of the user: they are no longer news."""
+    tools.store.drops.seen({one.id: one.dropped_at for one in seen.homes}, tools.clock.now())
+
+
+def _maybe_back(tools: Tools) -> Iterator[tuple[MaybeBack, Estate, Estate, Drop]]:
+    """Those that came once another one was gone, and that would cost less than it did if they
+    were the same home. Each once, with the one it looks like most."""
+    asked: set[int] = set()
+    for pair in tools.store.drops.maybe_back():
+        if pair.home in asked:
+            continue
+        back, was = map(tools.store.board.estate, (pair.home, pair.was))
+        if back is None or was is None:
+            continue
+        ours = {one.id for one in back.listings}
+        held = fallen([*was.listings, *back.listings])
+        last = held[-1] if held else None
+        came_after = last is not None and last.cause is Cause.RELISTED
+        if came_after and last.listing_id in ours and last.was_id not in ours:
+            asked.add(pair.home)
+            yield pair, _tidy(back, tools.towns), _tidy(was, tools.towns), last
 
 
 class _Sites:
@@ -272,7 +347,12 @@ def _card(
     known = whole.known
     online = [listing for listing in estate.listings if listing.withdrawn_at is None]
     # Without a price today, there is nothing to compare the former ones with.
-    changed = known.price is not None and len(first.prices) > 1
+    costs = whole.prices
+    changed = known.price is not None and len(costs) > 1
+    if changed and costs[-2].price < known.price:
+        # Nobody asks for more when the cheapest listing has just gone.
+        own = next(one.prices for one in estate.listings if one.id == whole.id)
+        changed = len(own) > 1 and own[-2].price < own[-1].price
     return EstateCard(
         id=estate.id,
         title=wording.title(first),
@@ -282,8 +362,8 @@ def _card(
         postcode=known.postcode,
         price=known.price,
         price_per_m2=_price_per_m2(known),
-        previous_price=first.prices[-2].price if changed else None,
-        price_changed_at=first.prices[-1].seen_at if changed else None,
+        previous_price=costs[-2].price if changed else None,
+        price_changed_at=costs[-1].seen_at if changed else None,
         living_area=known.living_area,
         land_area=known.land_area,
         rooms=known.rooms,

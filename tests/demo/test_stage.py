@@ -4,6 +4,7 @@ import asyncio
 import threading
 import time
 from collections import Counter
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from statistics import median
 
@@ -13,16 +14,18 @@ from scout import demo
 from scout.core.agency import Standing
 from scout.core.criteria import MINUTES, Place, TravelMode, Trip
 from scout.core.decision import KEPT_CHOICES
+from scout.core.errors import SoldError
 from scout.core.geo import load_towns
 from scout.core.listing import Kind, Origin
 from scout.core.market import Market, market_of
+from scout.core.price_story import LEAST, Cause
 from scout.core.public import Service
 from scout.core.risks import place_of
 from scout.core.scope import Scope, Zone
 from scout.core.state import LoopStatus, SourceInfo, SourceStatus
 from scout.core.travel import Outline, address_of, questions, reaches, ride_of
 from scout.demo.claude import StandIn
-from scout.demo.homes import Invented
+from scout.demo.homes import AGAIN, Invented
 from scout.demo.photos import drawn
 from scout.demo.services import SERVICES
 from scout.demo.sites import AGENCIES, SITES, Network, Shop, offices
@@ -211,17 +214,24 @@ def test_every_page_has_something_to_show(store):
     }
 
 
+def _home(listing) -> str:
+    """Whoever sells it, and even when it was put back under another number."""
+    town, kind, number = listing.external_id.rsplit("-", 2)
+    return f"{town}-{kind}-{int(number) % AGAIN}"
+
+
 def test_a_home_sold_by_several_is_shown_once(store):
     """Whether the rules saw it by themselves, or left it to Claude."""
     homes = store.board.for_sale()
     joined = [listings for listings in homes if len(listings) > 1]
     assert len(joined) >= 8
     for listings in joined:
-        assert len({listing.source for listing in listings}) == len(listings)
-        assert len({listing.external_id for listing in listings}) == 1, "two homes in one"
+        online = [listing.source for listing in listings if listing.withdrawn_at is None]
+        assert len(set(online)) == len(online)
+        assert len({_home(listing) for listing in listings}) == 1, "two homes in one"
     sellers = {listing.source for listings in joined for listing in listings}
     assert sellers > {"demo-exemple", "demo-temoin"}, "no agency sells what a network does"
-    apart = Counter(listings[0].external_id for listings in homes)
+    apart = Counter(_home(listings[0]) for listings in homes)
     assert len(joined) > 3 * sum(count > 1 for count in apart.values()), "too many left apart"
 
 
@@ -311,3 +321,38 @@ def test_the_loop_lives_as_long_as_the_dashboard(monkeypatch, blank):
 def test_a_day_goes_by_before_the_last_pass():
     _, the_day_before, just_before = EARLIER
     assert the_day_before - just_before > timedelta(days=1), "nothing was followed"
+
+
+# Prices that went down
+
+
+def test_an_agency_puts_a_home_back_for_less(towns):
+    """Its first listing is gone before the second one comes, a day before the demonstration."""
+    homes = [Invented(Kind.HOUSE, towns.get(NANTES), n, OPENING, "a-site") for n in range(0, 90, 3)]
+    back = [(one, replace(one, index=one.index + AGAIN)) for one in homes if one.comes_back]
+    assert 3 < len(back) < len(homes) / 2
+    for one, again in back:
+        assert one.withdrawn_at < again.published_at < OPENING
+        assert again.price(OPENING) < one.price(one.withdrawn_at) - LEAST
+        assert again.external_id != one.external_id
+        assert again.photos == one.photos
+        assert again.fields(OPENING)["living_area"] == one.fields(OPENING)["living_area"]
+
+
+def test_the_page_of_a_home_that_is_gone_says_so(towns):
+    network = site(towns)
+    of = (towns.get(NANTES), OPENING, network.info.key)
+    homes = (Invented(Kind.HOUSE, of[0], n, *of[1:]) for n in range(90))
+    gone = next(one for one in homes if one.comes_back)
+    with pytest.raises(SoldError):
+        network.read_page(Page(network._address(gone), ""))
+
+
+def test_the_demonstration_shows_every_kind_of_drop(store):
+    lowered, total = store.drops.lowered(50)
+    assert {one.drop.cause for one in lowered} == set(Cause)
+    assert store.drops.news() == total == len(lowered)
+    (doubt,) = store.drops.maybe_back()
+    assert doubt.reasons
+    decisions = [store.decisions.get(one.home) for one in lowered]
+    assert sum(one is not None and one.is_for_its_price for one in decisions) == 1

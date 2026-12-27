@@ -7,7 +7,17 @@ dashboard shows the same.
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 
-from scout.core.listing import Channel, Fact, Listing, Origin, SaleForm, merge, strongest
+from scout.core.listing import (
+    Channel,
+    Fact,
+    Listing,
+    Origin,
+    PricePoint,
+    SaleForm,
+    merge,
+    strongest,
+)
+from scout.core.price_story import Drop, drops, story
 
 OF_THE_LISTING = ("price", "photo_count", "seller")
 """Facts of one listing, not of the home: the next agency has its own."""
@@ -37,13 +47,16 @@ def as_one(listings: Sequence[Listing]) -> Listing:
     - Read by Claude only once all of them are: what one text doesn't say, another one may.
     - The dates of the first time that it was seen for sale, wherever that was: a home that
       waits for months is no news because one more agency sells it.
+    - The prices that the home has had, all its listings together, those that are gone included:
+      see ``story``. The last one is what the first listing asks.
     - Nothing proves who has written an alert. Beside a page that was read, it gives its dates,
       and its photos when there is none. If it alone speaks of a life annuity, of a tenant or of
       an auction, that is for the user to check: it neither sets the home aside nor is hidden.
     """
     first, *others = [one for one in listings if one.withdrawn_at is None] or listings
+    prices = _prices(listings, first)
     if not others:
-        return first
+        return first if prices == first.prices else replace(first, prices=prices)
     together = (first, *others)
     heard = [one for one in others if one.channel is Channel.MAIL] if first.page_read else []
     proven = [one for one in together if one.channel is not Channel.MAIL or not heard]
@@ -71,7 +84,29 @@ def as_one(listings: Sequence[Listing]) -> Listing:
         first_seen_at=min(one.first_seen_at for one in together),
         last_seen_at=max(one.last_seen_at for one in together),
         starting_stock=any(one.starting_stock for one in together),
+        prices=prices,
     )
+
+
+def lowered(listings: Iterable[Listing]) -> tuple[Drop, ...]:
+    """Each time that this home was lowered, oldest first, if it still costs less.
+
+    Nothing when it has no price today, such as an auction, nor when its page shows another price
+    than its story: « 300 000 € » beside « lowered to 280 000 € » would be wrong somewhere.
+    """
+    ours = in_order(listings)
+    steps = story(ours)
+    if not steps or as_one(ours).known.price != steps[-1].price:
+        return ()
+    return drops(steps)
+
+
+def _prices(listings: Sequence[Listing], first: Listing) -> tuple[PricePoint, ...]:
+    """Its own when it is alone, or when the others tell of another price than its own today."""
+    if len(listings) == 1:
+        return first.prices
+    points = tuple(PricePoint(step.price, step.since) for step in story(listings))
+    return points if points and points[-1].price == first.known.price else first.prices
 
 
 def _sales_to_check(facts: Mapping[str, Fact], heard: Iterable[Listing]) -> dict[str, Fact]:

@@ -82,6 +82,7 @@ En contrepartie, Scout ne travaille que si l'ordinateur est allumé et sa fenêt
 | D24 | Réserves d'un site sur l'IA | Un site dont le `robots.txt` ne veut pas qu'une IA lise ses textes : Scout ne les donne pas à Claude. S'il n'écarte que les robots qui entraînent une IA, ses textes y vont, car Scout ne fait que lire pour une personne ([détails](sources.md#règles-que-le-code-impose-à-toutes-les-sources)) | Proposé |
 | D25 | Agences locales | Un annuaire tiré d'OpenStreetMap est livré avec Scout (licence ODbL), au lieu d'une question posée à ce service depuis chaque ordinateur : ses règles le déconseillent, et il apprendrait où chacun cherche | Proposé |
 | D26 | Temps de trajet | Vers plusieurs adresses à la fois, par exemple le travail et la famille ([détails](criteres.md)) | Validé |
+| D27 | Baisses de prix | Une page et un nombre dans le menu. Le prix est suivi par bien, même remis en vente sous une autre annonce ou vendu par une autre agence. Dans le doute, Scout demande ([détails](architecture.md#les-baisses-de-prix)) | Validé |
 
 Conséquence de D1 : aucun accord particulier n'est demandé aux contributeurs. Signer ses commits suffit.
 

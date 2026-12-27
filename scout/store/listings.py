@@ -26,7 +26,14 @@ from scout.core.privacy import scrub
 from scout.core.state import RunOutcome
 from scout.core.verdict import Outcome
 from scout.store.database import Database, decode
-from scout.store.matches import ALONE_AGAINST, KEPT, NO_LONGER_WANTED, TRIES, same_text
+from scout.store.matches import (
+    ALONE_AGAINST,
+    KEPT,
+    NO_LONGER_WANTED,
+    TOO_DEAR,
+    TRIES,
+    same_text,
+)
 from scout.store.sources import GIVEN_TO_CLAUDE
 
 CLOSED_FOR = timedelta(days=7)
@@ -111,6 +118,17 @@ _TOO_DEAR = f"""
             WHERE searches.active AND ({ALONE_AGAINST}) = 'price'
         )
         AND property_id NOT IN (SELECT property_id FROM decisions)
+    ORDER BY opened_at, id
+"""  # noqa: S608, only names from this program
+_REFUSED_FOR_ITS_PRICE = f"""
+    SELECT * FROM listings
+    WHERE {_OF_SITE} AND opened_at < ?
+        AND property_id IN (SELECT property_id FROM decisions WHERE {TOO_DEAR})
+        AND property_id IN (
+            SELECT matches.property_id FROM matches JOIN searches ON searches.id = search_id
+            WHERE searches.active
+                AND (outcome <> '{Outcome.DISCARDED}' OR ({ALONE_AGAINST}) = 'price')
+        )
     ORDER BY opened_at, id
 """  # noqa: S608, only names from this program
 
@@ -388,6 +406,11 @@ class Listings:
     def too_dear(self, source: str, opened_before: datetime) -> list[Listing]:
         """Those that an active search would keep but for their price, read before then."""
         return self._all(_TOO_DEAR, source, to_text(opened_before))
+
+    def refused_for_its_price(self, source: str, opened_before: datetime) -> list[Listing]:
+        """Those that the user found too dear, read before then, and that an active search would
+        keep, but for their price perhaps."""
+        return self._all(_REFUSED_FOR_ITS_PRICE, source, to_text(opened_before))
 
     def unread(self, limit: int) -> list[Listing]:
         """Those that Claude has yet to read, the news first, and last those already asked

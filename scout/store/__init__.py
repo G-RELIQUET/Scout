@@ -14,6 +14,7 @@ from scout.store.captures import Browsers, Captures
 from scout.store.controls import Controls
 from scout.store.database import Database, is_empty, is_outdated, upgrade
 from scout.store.decisions import Decisions
+from scout.store.drops import Drops
 from scout.store.homes import Homes
 from scout.store.listings import Listings
 from scout.store.loop_state import LoopState
@@ -42,6 +43,7 @@ class Store:
         self.mailbox = Mailboxes(database)
         self.listings = Listings(database)
         self.homes = Homes(database)
+        self.drops = Drops(database)
         self.opinions = Opinions(database)
         self.public = PublicAnswers(database)
         self.matches = Matches(database)

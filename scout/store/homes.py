@@ -5,6 +5,7 @@ import sqlite3
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import product
 
 from scout.core.clock import to_text
 from scout.core.listing import Listing
@@ -285,6 +286,23 @@ class Homes:
                 _keep(connection, one, other, Comparison(Likeness.SAME), Judge.USER, now)
             return _join(connection, now_at, home, Judge.USER)
 
+    def tell_apart(self, one: int, other: int, now: datetime) -> bool:
+        """The user says that these two, which Scout wondered about, are not the same home.
+
+        False, and nothing changes, when one of them is not there, or when they are together by
+        now: ``separate`` is for that.
+        """
+        with self._database.write() as connection:
+            homes = [where_is(connection, home) for home in (one, other)]
+            if None in homes or homes[0] == homes[1]:
+                return False
+            query = "SELECT id FROM listings WHERE property_id = ?"
+            ours, theirs = (connection.execute(query, (home,)).fetchall() for home in homes)
+            for mine, his in product(ours, theirs):
+                apart = Comparison(Likeness.DIFFERENT)
+                _keep(connection, mine["id"], his["id"], apart, Judge.USER, now)
+            return True
+
     def doubts(self, limit: int) -> list[tuple[Listing, Listing]]:
         """Pairs that only their texts can tell apart, the most promising ahead.
 
@@ -440,6 +458,12 @@ def _join(connection: sqlite3.Connection, one: int, other: int, judge: Judge) ->
     ).fetchone()
     stays = min(one, other) if sorted_one is None else sorted_one["property_id"]
     leaves = other if stays == one else one
+    # What the search makes of the one for sale: the other one may have been too dear.
+    if _is_for_sale(connection, leaves) and not _is_for_sale(connection, stays):
+        connection.execute("DELETE FROM matches WHERE property_id = ?", (stays,))
+        connection.execute(
+            "UPDATE matches SET property_id = ? WHERE property_id = ?", (stays, leaves)
+        )
     connection.execute("UPDATE listings SET property_id = ? WHERE property_id = ?", (stays, leaves))
     connection.execute("DELETE FROM matches WHERE property_id = ?", (leaves,))
     # Its sentence and what Claude made of the wishes came from some of its texts only.
@@ -447,6 +471,11 @@ def _join(connection: sqlite3.Connection, one: int, other: int, judge: Judge) ->
         "UPDATE matches SET weighed_at = NULL, weigh_tries = 0 WHERE property_id = ?", (stays,)
     )
     return stays
+
+
+def _is_for_sale(connection: sqlite3.Connection, home: int) -> bool:
+    query = "SELECT 1 FROM listings WHERE property_id = ? AND withdrawn_at IS NULL LIMIT 1"
+    return connection.execute(query, (home,)).fetchone() is not None
 
 
 def _both_sorted(connection: sqlite3.Connection, one: int, other: int) -> bool:

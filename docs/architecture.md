@@ -48,7 +48,7 @@ Ce découpage sert aussi à travailler à plusieurs : chaque jalon se divise en 
 | 6. Regrouper | Le même bien vendu par plusieurs agences devient une seule fiche | Rarement, en cas de doute |
 | 7. Enrichir | On demande aux services publics les ventes passées et les risques autour des biens qui restent, et d'où l'on arrive à temps aux adresses de la recherche | Non |
 | 8. Noter | Claude donne son avis sur les souhaits libres et résume le bien en une phrase. Scout calcule la [note](criteres.md#la-note) | **Oui** |
-| 9. Suivre | On relit les annonces retenues, une fois par jour au plus : baisse de prix, retrait. Et une fois par semaine, celles que seul leur prix écarte, de 10 % au plus : ce sont les prochaines à baisser | Non |
+| 9. Suivre | On relit les annonces retenues, une fois par jour au plus : baisse de prix, retrait. Et une fois par semaine, celles que seul leur prix écarte, de 10 % au plus : ce sont les prochaines à baisser. De même, celles que l'utilisateur a écartées comme trop chères | Non |
 
 Six tâches font ce travail côte à côte, chacune à son rythme :
 
@@ -118,7 +118,27 @@ Claude seul ne met jamais une annonce derrière un bien dont l'utilisateur ne ve
 
 La plus ancienne annonce d'un bien le représente. Si elle s'en va, la suivante prend sa place : l'adresse de la fiche et le choix de l'utilisateur restent. Et la phrase de Claude ne vaut que pour les annonces qu'il a lues : si l'une d'elles arrive, part ou change pendant qu'il répond, Scout repose la question.
 
-Limites connues : un appartement ou une maison récente remis en ligne par la même agence reste souvent sur deux fiches, faute de preuve. Un agent publie parfois un bien sous une commune voisine de la vraie : seul le texte la nomme. Enfin, une vente aux enchères ou un viager n'affiche pas ce que le bien coûtera : dès que Scout le sait, il ne le rapproche plus d'aucune autre annonce. Un rapprochement fait avant, quand seul le texte le disait, reste.
+Limites connues : un appartement ou une maison récente remis en ligne par la même agence reste souvent sur deux fiches, faute de preuve : la page « Baisses » pose alors la question. Un agent publie parfois un bien sous une commune voisine de la vraie : seul le texte la nomme. Enfin, une vente aux enchères ou un viager n'affiche pas ce que le bien coûtera : dès que Scout le sait, il ne le rapproche plus d'aucune autre annonce. Un rapprochement fait avant, quand seul le texte le disait, reste.
+
+## Les baisses de prix
+
+Une agence baisse son prix, retire l'annonce puis la remet sous un autre numéro, ou une concurrente demande moins pour le même bien. Dans les trois cas, le bien coûte moins qu'avant. Scout suit donc le prix du bien, pas celui d'une annonce.
+
+1. **Une seule histoire par bien** (`scout/core/price_story.py`) : les prix de toutes ses annonces, retirées comprises, dans l'ordre où Scout les a vus. Deux agences qui vendent en même temps n'ont pas les mêmes honoraires : un écart de moins de 1 % entre elles, ou de moins de 1 000 €, n'est pas une baisse.
+2. **Une baisse vaut au moins 1 000 €** et tient encore : si le prix remonte, elle disparaît. Trois prix plus bas n'en sont pas une :
+   - un prix que le bien a déjà eu. Un site qui l'affiche tantôt avec ses honoraires, tantôt sans, sonnerait sinon un jour sur deux ;
+   - un prix de moins de la moitié du précédent : il manque un chiffre. Scout l'ignore s'il est corrigé ensuite, sinon l'histoire du bien repart de là ;
+   - celui d'une annonce déjà en ligne quand Scout a découvert son site : elle a toujours été là.
+3. **Quels biens** : ceux à trier, ceux que l'utilisateur garde, et ceux qu'il a écartés parce que trop chers. Ces derniers ne reviennent que s'ils coûtent au moins 1 000 € de moins que le jour du refus : « Toujours trop cher » les refuse au nouveau prix. Les autres biens écartés ne reviennent jamais.
+4. **Une baisse est nouvelle jusqu'à ce que la page « Baisses » l'ait montrée.** Le menu en donne le nombre. Une page ouverte dans un onglet caché n'a rien montré.
+
+**Remis en vente, mais est-ce le même bien ?** Quand les [règles](#le-même-bien-sur-plusieurs-sites) en sont sûres, tout est déjà sur une fiche. Sinon, Scout le demande, à deux conditions : la seconde annonce est arrivée après le départ de la première, et elle coûte au moins 1 000 € de moins. Quand elles viennent de la même agence, il les compare sans tenir compte du prix, puisque c'est lui qui a changé. L'utilisateur répond d'un clic, et sa réponse vaut pour toujours, même quand une troisième annonce du bien arrive.
+
+Mesuré en décembre 2026 sur les vraies annonces de deux zones, en les remettant en vente 6 % moins cher sous un autre numéro. Avec le même texte, 46 essais : 35 reconnues, 11 questions, aucune oubliée. Avec un texte réécrit, 46 essais : 14 reconnues, 28 questions, 4 oubliées. À l'inverse, si toutes les autres annonces d'une agence partaient d'un coup, une annonce sur cent environ ferait poser une question pour rien.
+
+Sur la fiche, « Pour négocier » rassemble ce que Scout sait : chaque prix et sa date, la baisse totale, depuis quand le bien est en vente, s'il a été remis en vente, et l'écart avec les ventes de la commune quand le bien est plus cher qu'elles. Ce sont des faits : Scout ne dit jamais ce que le vendeur accepterait.
+
+Limite : Scout ne connaît que les prix vus depuis son installation. Pour Leboncoin, SeLoger, Bien'ici et PAP, il ne voit que ceux des alertes et des pages envoyées.
 
 ## Les agences locales
 
@@ -281,6 +301,7 @@ La documentation annonce que `--bare`, qui ignore la connexion Claude.ai, devien
 | `pairs` | Deux annonces qui se ressemblent : même bien ou non, pourquoi, et qui l'a dit (règles, Claude ou utilisateur) |
 | `listing_towns` | Communes où une annonce peut être : seules celles d'une même commune sont comparées |
 | `prices` | Historique des prix |
+| `drops` | Baisses de prix : quel bien, de combien, pourquoi, quand, si elle tient encore, et si l'utilisateur l'a vue. Une baisse annulée reste notée : revenue, elle n'est pas nouvelle |
 | `facts` | Un fait par critère, sa citation et son origine : champ de l'annonce, texte lu par Claude, expression reconnue dans le texte, liste du site, données publiques |
 | `opinions` | Avis de Claude sur chaque souhait libre, avec les mots de l'annonce |
 | `matches` | Résultat d'un bien pour une recherche : verdict, note, raisons, phrase de Claude |
@@ -291,7 +312,7 @@ La documentation annonce que `--bare`, qui ignore la connexion Claude.ai, devien
 | `requests` | Une ligne par requête : heure, site, adresse, réponse. Sert au rythme, au plafond quotidien et à la preuve |
 | `brain_calls` | Appels à Claude : tâche, modèle, tokens |
 
-`sources` et `requests` sont créées au jalon 2, `opinions` au jalon 4, `captures`, `browsers`, `mailbox`, `alerts` et `alert_cards` au jalon 5, `agencies`, `town_pages`, `switches`, `pairs` et `listing_towns` au jalon 6, `public_answers` au jalon 7, les autres au jalon 1.
+`sources` et `requests` sont créées au jalon 2, `opinions` au jalon 4, `captures`, `browsers`, `mailbox`, `alerts` et `alert_cards` au jalon 5, `agencies`, `town_pages`, `switches`, `pairs` et `listing_towns` au jalon 6, `public_answers` au jalon 7, `drops` avec les baisses de prix, les autres au jalon 1.
 
 Verdicts possibles : **retenue**, **à vérifier** (une information obligatoire manque), **écartée** avec son motif. Les annonces écartées restent consultables, pour repérer un critère trop strict. Un bien qu'aucune recherche ne vise n'a pas de verdict.
 
@@ -303,6 +324,7 @@ Quand les critères changent, Scout recalcule les verdicts à partir des faits e
 |---|---|---|
 | Nouveautés | Annonces à trier, avec les raisons. Le jour le plus récent d'abord et, dans chaque jour, les mieux notées. Trois onglets : nouvelles, déjà en ligne au premier passage, écartées par Scout | 3 et 4 |
 | Suivi | Biens gardés : à contacter, visite prévue, visité, sans suite. Notes et baisses de prix | 3 |
+| Baisses de prix | Les biens qui coûtent moins qu'avant, le nombre de nouveaux dans le menu, et ceux dont Scout demande si c'est le même | 7 |
 | Ma recherche | Critères et niveaux, saisie par formulaire, puis par phrase | 3 et 4 |
 | Sources | Réseaux, agences locales et services publics : activer, voir les pannes et les clauses, brancher les alertes e-mail | 3, 5, 6 et 7 |
 | État | Jauge Claude, ce que Scout en a pris, pause, dernier passage, journal | 3 et 4 |

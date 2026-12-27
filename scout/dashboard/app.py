@@ -51,6 +51,7 @@ PAGES: Mapping[str, str] = {
     "/bien": "listing.html",  # /bien?id=12
     "/carte": "map.html",
     "/suivi": "tracked.html",
+    "/baisses": "drops.html",
     "/recherche": "search.html",
     "/sources": "sources.html",
     "/etat": "status.html",

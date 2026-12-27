@@ -133,6 +133,7 @@ def test_the_page_says_all_that_is_known_of_a_running_loop(status, loop):
         "sites": [],
         "unread": [],
         "resting": [],
+        "new_drops": 0,
         "runs": [],
     }
 

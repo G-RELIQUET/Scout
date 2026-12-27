@@ -5,7 +5,7 @@ matters is that none of them comes out as ``SAME``.
 """
 
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from itertools import combinations
 from random import Random
 from time import process_time
@@ -1231,3 +1231,40 @@ def test_a_thousand_pairs_take_less_than_a_second():
     for one, other in pairs:
         compare(one, other)
     assert process_time() - start < 1
+
+
+# One that is gone, and the one that its agency published next
+
+
+def in_turn(*, came=NOW + timedelta(days=23), **changes):
+    """Two listings of one agency: the first is gone when the second one comes, for less.
+
+    Too little to be sure in a town of that size: neither the text nor the energy is the same.
+    """
+    known = SUBURB | {"living_area": 126, "rooms": 5, "bedrooms": 4, "land_area": 412}
+    first = a_listing("safti", before=(330_000,), price=320_000, **known)
+    first = replace(first, withdrawn_at=NOW + timedelta(days=20))
+    now = known | {"price": 299_000} | changes
+    second = a_listing("safti", description=OTHER_TEXT, before=(now["price"],), **now)
+    moments = {"first_seen_at": came, "last_seen_at": came}
+    return first, replace(second, id=2, property_id=2, external_id="A2", **moments)
+
+
+def test_what_an_agency_puts_back_for_less_is_for_the_user_to_tell():
+    first, second = in_turn()
+    for pair in ((first, second), (second, first)):
+        assert compare(*pair).likeness is UNSURE
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"came": NOW + timedelta(days=2)},  # side by side for weeks
+        {"living_area": 98},
+        {"land_area": 900},
+        CITY,
+    ],
+    ids=["side by side", "area", "plot", "town"],
+)
+def test_two_homes_of_an_agency_are_no_doubt(changes):
+    assert compare(*in_turn(**changes)).likeness in (UNLIKELY, DIFFERENT)

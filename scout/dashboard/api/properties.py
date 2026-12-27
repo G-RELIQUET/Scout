@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter, Depends
 
+from scout.core.home import lowered
 from scout.core.state import ControlKind
 from scout.dashboard.api.tools import Id, Tools, Unable, Using, in_turn
 from scout.dashboard.schemas import HomeSent
@@ -37,8 +38,23 @@ def put_back(tools: Using, estate_id: Id, listing_id: Id) -> HomeSent:
             "Vous avez trié ces deux biens depuis. Pour réunir leurs annonces, remettez d'abord"
             " l'un des deux à trier.",
         )
+    # At once, for the page of the drops may have asked. The loop does the same later.
+    estate = tools.store.board.estate(home)
+    if estate is not None:
+        ids = tuple(one.id for one in estate.listings)
+        tools.store.drops.note({ids: lowered(estate.listings)}, tools.clock.now())
     _judge_again(tools, home)
     return HomeSent(id=home)
+
+
+@router.post("/estates/{estate_id}/others/{other_id}", status_code=204)
+def tell_apart(tools: Using, estate_id: Id, other_id: Id) -> None:
+    """They look alike, and they are two homes: Scout never asks again. ``put_back`` undoes it.
+
+    404 when one of them is not there, or when they are together by now.
+    """
+    if not tools.store.homes.tell_apart(estate_id, other_id, tools.clock.now()):
+        raise Unable(404, "Ces annonces ont changé depuis. Rechargez la page, puis réessayez.")
 
 
 def _judge_again(tools: Tools, *homes: int) -> None:

@@ -114,6 +114,8 @@ Pour ce calcul, l'IGN reçoit l'adresse, sans son nom ni le vôtre, et rien sur 
 
 « Baisse de prix » en obligatoire : Scout suit aussi les annonces à qui il ne manque que cela, et les montre dès que leur prix baisse.
 
+Sans rien régler, la page « Baisses » montre [celles des biens qui vous intéressent](architecture.md#les-baisses-de-prix) : à trier, gardés, ou écartés parce que trop chers.
+
 ### Surfaces et pièces
 
 | Critère | Réglage | Origine | Version |

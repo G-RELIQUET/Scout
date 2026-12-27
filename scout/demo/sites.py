@@ -11,12 +11,12 @@ from datetime import datetime, timedelta
 
 from scout.core.agency import Agency, Clues, Standing
 from scout.core.clock import Clock
-from scout.core.errors import PageGoneError, SiteRefusedError, SiteUnreachableError
+from scout.core.errors import PageGoneError, SiteRefusedError, SiteUnreachableError, SoldError
 from scout.core.french import bare
 from scout.core.geo import Town, Towns
 from scout.core.listing import Channel, Kind, ListingDraft, Origin, Transaction
 from scout.core.state import RequestPurpose, SourceInfo
-from scout.demo.homes import Invented
+from scout.demo.homes import AGAIN, Invented
 from scout.search.sources.base import Fetch, Page, Survey, Target
 from scout.search.sources.text import facts
 from scout.store import Store
@@ -211,6 +211,8 @@ class Network:
 
     def read_page(self, page: Page) -> ListingDraft:
         made = self._from(page.url)
+        if not made.is_online(self._clock.now()):
+            raise SoldError
         return replace(
             self.read_address(page.url),
             title=made.title,
@@ -224,7 +226,10 @@ class Network:
         """More in the largest towns, and always enough to have something to sort."""
         for rank, town in enumerate(_largest(codes, self._towns)):
             for index in self._numbers(town, rank, max(14 - 2 * rank, 3)):
-                yield Invented(kind, town, index, self._opening, self.info.key)
+                made = Invented(kind, town, index, self._opening, self.info.key)
+                yield made
+                if made.comes_back:
+                    yield replace(made, index=index + AGAIN)
 
     def _numbers(self, town: Town, rank: int, homes: int) -> Iterable[int]:
         """Its share, and one in four of the others: that home is sold by both networks."""

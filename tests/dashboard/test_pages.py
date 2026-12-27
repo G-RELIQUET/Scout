@@ -785,7 +785,8 @@ def test_what_is_done_elsewhere_leaves_the_followed_list_as_it_is(page, store):
             assert store.decisions.get(other).note == "Appeler."
             page.go(base + f"bien?id={new}")
             page.click(".choice button:not(.keep)")
-            until(lambda: store.decisions.get(new), "never sorted")
+            page.wait_for("Écarté. Pourquoi ?", ".choice")  # the other tabs have been told
+            assert store.decisions.get(new)
         page.wait_for("Voir le bien que vous avez écarté")
         assert "Appeler." in page.text()
         assert "De retour dans Nouvelles" in page.text()
@@ -820,6 +821,7 @@ def test_the_last_words_of_a_note_win_in_every_tab(page, store):
             page.go(base + f"bien?id={home}#note")
             page.write("Deux.")
             until(lambda: store.decisions.get(home).note == "Un.Deux.", "never sent")
+            page.wait_for("Enregistrée à", "#note-state")  # the other tabs have been told
         page.wait("document.querySelector('#note').value === 'Un.Deux.'")
         page.wait(f"localStorage.getItem('scout-note-{home}') === null")
         page.run("document.querySelector('#note').focus()")
@@ -1434,6 +1436,8 @@ def test_the_note_shows_without_going_to_the_end_of_the_page(page, store):
     long = Decision(choice=Choice.DISCARDED, decided_at=START, note="À revoir.\n" * 15)
     store.decisions.save(home, long)
     column = "document.querySelector('.side').getBoundingClientRect()"
+    is_measured = """(({ style, offsetHeight: tall }) =>
+        style.getPropertyValue("--tall") === `${tall}px`)(document.querySelector(".side"))"""
     with served(store) as address:
         page.go(address)
         page.go(address.partition("#")[0] + f"bien?id={home}")
@@ -1441,6 +1445,7 @@ def test_the_note_shows_without_going_to_the_end_of_the_page(page, store):
             page.size(1280, height)
             page.run("scrollTo(0, 900)")
             page.wait("scrollY === 900")
+            page.wait(is_measured)  # just before it is drawn: slow computers have yet to do it
             assert (page.run(f"{column}.height") < height - 100) is fits, "not what is tested here"
             assert page.run(f"{column}.bottom") <= height, "the note is below the window"
             assert (page.run(f"{column}.top") > 0) is fits

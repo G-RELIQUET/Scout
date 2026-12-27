@@ -16,6 +16,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 PROGRAMS = (
     "google-chrome",
@@ -114,6 +115,7 @@ class Browser:
         self.asked: list[str] = []
         self._last, self._session, self._heard = 0, None, b""
         self._arrived: set[str] = set()  # the pages that are there, or have been
+        self._site = ""  # where the one that is there comes from
         orders, self._orders = os.pipe()
         self._answers, answers = os.pipe()
         self._process = subprocess.Popen(
@@ -315,8 +317,13 @@ class Browser:
         match event.get("method"):
             case "Page.frameNavigated":
                 self._arrived.add(about["frame"]["loaderId"])
+                if "parentId" not in about["frame"]:
+                    self._site = urlsplit(about["frame"]["url"]).netloc
             case "Page.javascriptDialogOpening":  # nothing goes on until it is answered
-                self.asked.append(about["type"])
+                # On a slow computer, a page may ask again once it has gone: the one of the last
+                # test, that is, for each has a server of its own.
+                if urlsplit(about["url"]).netloc == self._site:
+                    self.asked.append(about["type"])
                 self._send("Page.handleJavaScriptDialog", {"accept": True})
             case "Runtime.exceptionThrown":
                 self.said.append(str(about["exceptionDetails"]))

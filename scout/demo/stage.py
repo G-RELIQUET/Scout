@@ -116,9 +116,21 @@ class Stage:
             asyncio.run(ReadingPass(kit, reader, reception).run())
             asyncio.run(public.run())
         stock = self._store.board.inbox(search.id, Tab.STOCK).estates
+        # The sites answer in any order: always the same homes, whichever came first.
+        stock = sorted(stock, key=lambda one: min(each.external_id for each in one.listings))
+        sorted_out = {estate.id for estate in stock[: len(PAST_CHOICES)]}
         for estate, (choice, reason, note) in zip(stock, PAST_CHOICES, strict=False):
             decision = Decision(choice=choice, decided_at=moments[1], reason=reason, note=note)
             self._store.decisions.save(estate.id, decision)
+        # And one that was too dear, until its price went down.
+        found, _ = self._store.drops.lowered(limit=50)
+        since = [one for one in found if one.drop.at > moments[1] and one.home not in sorted_out]
+        if since:
+            home = max(since, key=lambda one: (one.drop.before - one.drop.price, one.home)).home
+            decision = Decision(
+                choice=Choice.DISCARDED, decided_at=moments[1], reason=Refusal.PRICE
+            )
+            self._store.decisions.save(home, decision)
 
     def _parts(self, clock: Clock, pause: float) -> _Parts:
         kit = Kit(store=self._store, towns=self._towns, clock=clock, judge=judge, compare=compare)

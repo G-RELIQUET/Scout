@@ -1326,19 +1326,24 @@ def test_when_both_lists_fail_there_is_one_way_to_try_again(page, store):
 NEVER = """
     const hears = window.fetch, waits = window.setTimeout;
     window.silent = ["/api/agencies"];
+    window.coming = 0;
     window.fetch = async (address, ...rest) => {
         if (silent.includes(address)) return new Promise(() => {});
+        coming += 1;
         const told = await hears(address, ...rest);
+        const { status, headers } = told, words = await told.text();
+        coming -= 1;
         window.hasCome ||= address === "/api/sources";
-        return told;
+        return new Response(words || null, { status, headers });
     };
     window.setTimeout = (action, delay, ...rest) => {
-        const soon = () => (window.hasCome ? waits(action, 500, ...rest) : waits(soon, 50));
+        const left = () => coming > 0 || !window.hasCome;
+        const soon = () => (left() ? waits(soon, 50) : waits(action, 500, ...rest));
         return delay === 10_000 && silent.length ? soon() : waits(action, delay, ...rest);
     };
 """
-"""The agencies never come. Ten seconds are soon over, once the networks are there, and as long as
-something is silent: a slow computer needs them to answer the next try."""
+"""The agencies never come. Ten seconds are soon over, once all that is to come is there to its
+last word, and as long as something is silent: a slow computer needs them for the next try."""
 
 
 def test_a_list_that_never_comes_does_not_hold_the_other_one(page, store):
@@ -2427,8 +2432,9 @@ HEARD = """{
 """``heard``: the page has had an answer about the mailbox, and is done with it."""
 
 
-def hear(page: Browser) -> None:
-    page.run("window.heard = false")
+def hear(page: Browser, first: str = "") -> None:
+    """``first`` goes with it: an answer that came between the two would be forgotten."""
+    page.run(f"window.heard = false; {first}")
     until(lambda: page.run(f"{NOW}; heard"), "it never asks for the mailbox")
 
 
@@ -2475,9 +2481,10 @@ def test_a_slow_answer_is_waited_for_and_pushes_nothing_back(page, store, what):
         page.run(f"window.hold = 'GET /api/{what}'; window.ahead = 60_000")
         until(lambda: page.run(f"{NOW}; Boolean(window.release)"), "it never asks")
         assert f"/api/{what}" not in asked_at_the_next_turn(page), "its answer is on its way"
-        page.run("window.hold = null; window.ahead = 120_000; window.release()")
-        again = lambda: f"/api/{what}" in asked_at_the_next_turn(page)  # noqa: E731
-        until(again, "a late answer has pushed the next question back")
+        # Not ``asked_at_the_next_turn``: it forgets a question that comes just before it looks.
+        page.run("window.hold = null; window.ahead = 120_000; window.asked = []; window.release()")
+        again = f"{NOW}; asked.includes('/api/{what}')"
+        until(lambda: page.run(again), "a late answer has pushed the next question back")
 
 
 def test_nobody_is_interrupted_while_typing(page, store):
@@ -2488,8 +2495,7 @@ def test_nobody_is_interrupted_while_typing(page, store):
         store.mailbox.connect(BOX, START)
 
         def is_left_alone(minute: int) -> bool:
-            page.run(f"window.ahead = {minute} * 60_000")
-            hear(page)
+            hear(page, f"window.ahead = {minute} * 60_000")
             return is_shown(page, "main form") and not is_shown(page, ".mail")
 
         assert is_left_alone(1), "one is about to type"
