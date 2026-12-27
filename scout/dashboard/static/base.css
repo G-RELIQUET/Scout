@@ -205,6 +205,7 @@
     background: var(--paper);
 
     & .home {
+      flex: none; /* the house would be the first to give way */
       display: flex;
       align-items: center;
       gap: 0.625rem;
@@ -1383,11 +1384,9 @@
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
-  @media (width < 44rem) {
+  @media (width < 54rem) {
     :root {
       --bar: 6.5rem;
-      --side: 1rem;
-      --h2: 1.5rem;
     }
     .top {
       display: grid;
@@ -1404,6 +1403,12 @@
         justify-self: end;
         max-width: calc(100% + 0.875rem);
       }
+    }
+  }
+  @media (width < 44rem) {
+    :root {
+      --side: 1rem;
+      --h2: 1.5rem;
     }
     .page {
       padding-top: var(--s5);

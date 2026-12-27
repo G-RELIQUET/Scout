@@ -20,6 +20,7 @@ from typing import NoReturn
 from scout import __version__
 from scout.brain.guard import Guard, Permission, Ruling
 from scout.brain.runtime import Account, Claude
+from scout.core.agency import AgencyState, Standing
 from scout.core.clock import Clock, SystemClock
 from scout.core.codec import to_plain
 from scout.core.errors import BrainError, ClaudeMissingError, ClaudeSignedOutError, ScoutError
@@ -249,6 +250,7 @@ class _Findings:
     alive: bool | None = None
     snapshot: LoopSnapshot | None = None
     sites: list[SourceState] | None = None
+    agencies: list[AgencyState] = field(default_factory=list)  # near the searches
     last_runs: list[Run] | None = None
     limits: ClaudeSettings | None = None
     claude_found: bool = True
@@ -307,6 +309,8 @@ def _look_at_the_loop(findings: _Findings) -> None:
             )
     with findings.noting_problems():
         findings.sites = store.sources.all()
+        if store.agencies.are_wanted():
+            findings.agencies = store.agencies.all()
     with findings.noting_problems():
         findings.last_runs = store.runs.latest(5)
 
@@ -373,6 +377,7 @@ def _for_programs(findings: _Findings) -> dict[str, object]:
             "weekly_max_percent": limits.weekly_max_percent,
         },
         "sites": findings.sites,
+        "agencies": {"near": len(findings.agencies), "read": _readable(findings)},
         "last_runs": findings.last_runs,
         "problems": findings.problems,
     }
@@ -389,6 +394,7 @@ def _for_people(findings: _Findings) -> Iterator[str]:
         yield "Claude : inconnu"
     yield from _describe_limits(findings)
     yield from _describe_sites(findings)
+    yield from _describe_agencies(findings)
     yield from _describe_runs(findings)
     yield f"Données : {findings.home.data}"
     for problem in findings.problems:
@@ -421,6 +427,8 @@ def _describe_loop(findings: _Findings) -> str:
         return f"en pause{_PAUSES[news.pause_reason]}{resume}"
     if TaskName.SITES in news.working_on:
         return "en marche, recherche en cours"
+    if TaskName.AGENCIES in news.working_on:
+        return "en marche, tour des agences locales en cours"
     if news.working_on:
         return "en marche, lecture des annonces en cours"
     if news.next_pass_at:
@@ -483,11 +491,30 @@ def _describe_sites(findings: _Findings) -> Iterator[str]:
             yield f"  {about(site.info.label, site.problem)}{resume}"
 
 
+def _describe_agencies(findings: _Findings) -> Iterator[str]:
+    near, many = len(findings.agencies), _readable(findings)
+    if near:
+        yield f"Agences locales : {many} lue{_s(many)} sur {near} autour de votre recherche"
+
+
+def _readable(findings: _Findings) -> int:
+    return sum(
+        one.look.standing is Standing.READ and one.state.enabled for one in findings.agencies
+    )
+
+
 _OUTCOMES = {
     RunOutcome.DONE: "terminé",
     RunOutcome.FAILED: "échec",
     RunOutcome.INTERRUPTED: "interrompu",
     RunOutcome.TOO_LONG: "trop long, arrêté avant la fin",
+}
+
+
+_TASKS = {
+    TaskName.SITES: "sites",
+    TaskName.AGENCIES: "agences locales",
+    TaskName.READING: "lecture par Claude",
 }
 
 
@@ -497,7 +524,8 @@ def _describe_runs(findings: _Findings) -> Iterator[str]:
         return
     yield "Derniers passages :"
     for run in findings.last_runs:
-        yield f"  {run.task}, {when(run.started_at, findings.now)} : {_describe_run(run, findings)}"
+        name = _TASKS.get(run.task, run.task)
+        yield f"  {name}, {when(run.started_at, findings.now)} : {_describe_run(run, findings)}"
         for error in run.report.errors:
             yield f"    {error}"
 
@@ -509,10 +537,12 @@ def _describe_run(run: Run, findings: _Findings) -> str:
         text = _OUTCOMES[run.outcome]
     if run.outcome is RunOutcome.DONE and run.finished_at:
         text += f" en {duration(run.finished_at - run.started_at)}"
-    found, new = run.report.found, run.report.new
+    found, new, joined = run.report.found, run.report.new, run.report.joined
     if found:
         text += f", {number(found)} annonce{_s(found)} trouvée{_s(found)}"
         text += f", {number(new)} nouvelle{_s(new)}"
+    if joined:
+        text += f", {number(joined)} d'un bien déjà connu"
     return text
 
 

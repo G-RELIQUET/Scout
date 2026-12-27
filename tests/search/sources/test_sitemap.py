@@ -4,6 +4,7 @@ import re
 import threading
 import time
 import tracemalloc
+from dataclasses import replace
 from itertools import islice
 
 import pytest
@@ -91,6 +92,29 @@ def test_other_languages_and_pictures_are_not_entries():
 def test_tags_may_have_a_prefix():
     body = f'<s:urlset xmlns:s="urn:s"><s:url><s:loc>{SITE}/a</s:loc></s:url></s:urlset>'
     assert addresses(body.encode()) == [f"{SITE}/a"]
+
+
+@pytest.mark.parametrize("before", ["\n", " \r\n\t ", " " * 1_500_000])
+def test_an_empty_line_before_the_first_tag_does_no_harm(before):
+    assert addresses(before.encode() + urlset(f"{SITE}/1")) == [f"{SITE}/1"]
+
+
+def test_a_file_that_holds_nothing_but_spaces_is_refused():
+    with pytest.raises(SiteChangedError):
+        read_sitemap(b" \n" * 700_000)
+
+
+def test_the_title_of_the_first_picture_stays_with_its_address():
+    picture = "<image:image><image:title>{}</image:title></image:image>"
+    first, second = picture.format(" Maison à\n vendre &amp; belle "), picture.format("Autre")
+    body = (
+        f"<urlset xmlns:image='x'><url>{first}{second}<loc>{SITE}/1</loc></url>"
+        f"<url><loc>{SITE}/2</loc><title>Rien</title></url>"
+        f"<url><loc>{SITE}/3</loc>{picture.format('a' * 3_000)}</url></urlset>"
+    )
+    found = read_sitemap(body.encode())
+    assert found.addresses == (f"{SITE}/1", f"{SITE}/2", f"{SITE}/3")
+    assert found.titles == {f"{SITE}/1": "Maison à vendre & belle"}
 
 
 def test_another_encoding_is_read():
@@ -300,6 +324,31 @@ def test_the_same_listing_counts_once_in_one_file_or_in_two():
     }
     found = survey(source, files)
     assert (ids(found), found.listed) == (["1", "2"], 2)
+
+
+def test_a_source_may_read_the_title_beside_an_address():
+    class Titled(Example):
+        def read_entry(self, url: str, title: str) -> ListingDraft | None:
+            lead = self.read_address(url)
+            return lead and replace(lead, title=title)
+
+    entry = f"<loc>{SITE}/vente/house/nantes-44000/1</loc>"
+    picture = "<image:image><image:title>Longère</image:title></image:image>"
+    body = f"<urlset xmlns:image='x'><url>{entry}{picture}</url></urlset>"
+    (lead,) = survey(Titled(), {"annonces.xml": body.encode()}).leads
+    assert lead.title == "Longère"
+
+
+def test_a_file_without_a_listing_is_ordinary_on_a_site_that_mixes_everything():
+    source = Example()
+    source.lists, source.mixed = (f"{SITE}/a.xml", f"{SITE}/b.xml"), True
+    files = {
+        "a.xml": urlset(f"{SITE}/bureaux/1"),
+        "b.xml": urlset(f"{SITE}/vente/house/nantes-44000/2"),
+    }
+    assert ids(survey(source, files)) == ["2"]
+    with pytest.raises(SiteChangedError):
+        survey(source, files | {"b.xml": urlset(f"{SITE}/bureaux/2")})
 
 
 def test_the_most_recent_comes_last_when_the_references_tell_it():

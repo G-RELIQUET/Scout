@@ -33,7 +33,7 @@ from scout.core.errors import (
 from scout.core.french import when
 from scout.core.listing import Kind
 from scout.core.settings import SearchSettings
-from scout.core.state import RequestPurpose, SourceInfo, SourceStatus
+from scout.core.state import RequestPurpose, SourceInfo, SourceStatus, Texts
 from scout.search.fetch import Web
 from scout.search.sources.base import Page
 from scout.store import Store
@@ -43,6 +43,7 @@ SECOND, MINUTE = timedelta(seconds=1), timedelta(minutes=1)
 HOUR, DAY = timedelta(hours=1), timedelta(days=1)
 HOME = "https://www.exemple.example"
 ROBOTS, LISTING, LIST = f"{HOME}/robots.txt", f"{HOME}/annonces/1", f"{HOME}/plan.xml"
+RESULTS = f"{HOME}/maisons/nantes"
 SITE = SourceInfo(key="exemple", label="Réseau Exemple", home=HOME, kinds=frozenset({Kind.HOUSE}))
 OTHER = replace(SITE, key="autre", label="Autre réseau", home="https://autre.example")
 PUBLIC, PUBLIC_6 = "93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"
@@ -156,6 +157,9 @@ class World:
 
     async def page(self, url=LISTING, site=SITE):
         return await self.result(self.web.site(site).page(url))
+
+    async def results(self, url=RESULTS):
+        return await self.result(self.web.site(SITE).results(url))
 
     async def file(self, url=LIST, site=SITE):
         return await self.result(self.web.site(site).file(url))
@@ -290,6 +294,27 @@ async def test_what_robots_txt_closes_is_never_asked_for(world):
         await world.file(LISTING)
     assert world.take_sent() == ["/robots.txt"]
     assert await world.file() == b"<urlset/>"
+
+
+@simulated
+async def test_nothing_ever_leaves_for_a_site_that_scout_never_opens(world):
+    portal = replace(SITE, key="portail", home="https://www.leboncoin.fr")
+    world.store.sources.register([SITE, OTHER, portal])
+    for call in (world.file, world.page):
+        with pytest.raises(PageClosedError, match="n'accepte pas"):
+            await call("https://www.leboncoin.fr/annonces/1", portal)
+    assert world.sites.sent == []
+
+
+@simulated
+async def test_what_a_site_asks_about_its_texts_is_kept_and_follows_its_changes(world):
+    world.on(ROBOTS, rules("Content-Signal: use=reference"), rules("Allow: /"))
+    world.on(LISTING, says(200, html("Maison")))
+    await world.page()
+    assert world.store.sources.get(SITE.key).texts is Texts.EXTRACT
+    await world.clock.advance(DAY)
+    await world.page()
+    assert world.store.sources.get(SITE.key).texts is Texts.FREE
 
 
 @pytest.mark.parametrize("status", [400, 404, 410])
@@ -633,6 +658,33 @@ async def test_only_so_many_pages_are_opened_in_24_hours(world):
 
 
 @simulated
+async def test_pages_of_results_take_half_of_the_day_at_most(world):
+    world.restart(max_pages_per_source_per_day=5)
+    world.on(LISTING, says(200, html("Maison")))
+    world.on(RESULTS, says(200, html("Maisons à Nantes")))
+    door = world.web.site(SITE)
+    assert (door.pages_left(), door.results_left()) == (5, 3)
+    assert await world.results() == Page(RESULTS, html("Maisons à Nantes").decode())
+    assert (door.pages_left(), door.results_left()) == (4, 2)
+    for _ in range(3):  # a search begun goes to its end
+        await world.results()
+    assert (door.pages_left(), door.results_left()) == (1, 0)
+    await world.page()
+    with pytest.raises(DailyLimitError, match="5 pages"):
+        await world.results()
+    assert [row.purpose for row in world.store.requests.latest(2)] == ["page", "results"]
+
+
+@simulated
+async def test_there_are_no_more_results_than_pages(world):
+    world.restart(max_pages_per_source_per_day=4)
+    world.on(LISTING, says(200, html("Maison")))
+    for _ in range(3):
+        await world.page()
+    assert world.web.site(SITE).results_left() == 1
+
+
+@simulated
 async def test_a_limit_that_was_lowered_counts_at_once(world):
     world.on(LISTING, says(200, html("Maison")))
     for _ in range(3):
@@ -749,6 +801,9 @@ BARRIERS = {
     "hCaptcha": html("Exemple", '<div class="h-captcha" data-sitekey="x"></div>'),
     "reCAPTCHA": html("Exemple", '<form><div class="g-recaptcha"></div></form>'),
     "a title alone": html("Acc&egrave;s refus&eacute;", "<p>Référence 123</p>"),
+    "a title over a page of excuses": html(
+        "Attention Required! | Exemple", "<p>Sorry, you have been blocked.</p>" * 27
+    ),
     "all in capitals": b"<HTML><HEAD><TITLE>ACCESS DENIED</TITLE></HEAD><BODY>403</BODY></HTML>",
     "code around few words": html(
         "Êtes-vous un robot ?", f"<style>{'a b ' * 500}</style><script>{'a b ' * 500}</script>"
@@ -807,6 +862,11 @@ CONTACT = (
         html("Maison avec un robot de piscine", CONTACT),
         html("Maison 5 pièces - Connexion Immobilier", CONTACT),
         html("Maison 5 pièces", "<p>Une fiche très courte.</p>"),
+        html(
+            "Nos ventes",
+            "<p>Maison à Nantes, 5 pièces, 243 000 €.</p>" * 15  # 120 words: nine homes, no more
+            + '<form><input name="email"><div class="g-recaptcha"></div></form>',
+        ),
         f"<html><body><svg><title>Connexion</title></svg>{CONTACT}</body></html>".encode(),
         html("robots.txt", "<p>User-agent: *</p>"),
         b"",
@@ -1193,6 +1253,10 @@ async def test_a_zipped_answer_is_unzipped_whatever_the_name_of_the_zip(world, n
         ("text/html", '<meta charset="iso-8859-1">', "cp1252"),
         ("text/html; charset=utf-8", '<meta charset="iso-8859-1">', "utf-8"),
         ("text/html; charset=inconnu", "", "utf-8"),
+        ("text/html", f"<head>{' ' * 5_000}<meta charset='iso-8859-1'></head>", "cp1252"),
+        ("text/html", '<meta content="text/html; charset=iso-8859-1">', "cp1252"),
+        ("text/html", '<head><script charset="iso-8859-1"></script></head>', "utf-8"),
+        ("text/html", '<head></head><meta charset="iso-8859-1">', "utf-8"),
     ],
 )
 @simulated
@@ -1225,6 +1289,8 @@ async def test_what_is_not_there(world, status, page_error):
     world.on(LISTING, says(status))
     with pytest.raises(page_error, match=r"[Cc]e site"):
         await world.page()
+    with pytest.raises(page_error, match=r"[Cc]e site"):
+        await world.results(LISTING)
     with pytest.raises(SiteChangedError, match="Ce site"):
         await world.file(LISTING)
 

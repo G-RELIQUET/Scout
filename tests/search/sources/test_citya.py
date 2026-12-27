@@ -14,12 +14,14 @@ from scout.core.listing import (
     Heating,
     Kind,
     ListingDraft,
+    Newness,
     Orientation,
     Origin,
     OutdoorSpace,
     Seller,
     StorageRoom,
     Transaction,
+    View,
 )
 from scout.core.scope import Scope, Zone
 from scout.search.sources.base import Page, Target
@@ -199,6 +201,28 @@ def test_the_land_of_a_house_and_its_garden_are_read_from_the_features():
     assert (known.living_area, known.land_area, known.garden_area) == (68.5, 512, 200)
     assert known.garden is True
     assert known.single_level is None
+
+
+def test_the_features_tell_what_is_new_what_shares_a_wall_and_what_has_a_view():
+    house = f"{SALES}/maison/angers-49000/TEST-1"
+    walls, view = ("Séjour 24m²", "Mitoyenneté d'1 côté"), ("Etage 4", "Vue dégagée")
+    known = read(house, "flat.html", walls, view, ("3 niveaux", "Maison neuve")).known
+    assert (known.detached, known.newness, known.views) == (False, Newness.NEW, {View.OPEN})
+    known = read(FLAT, "flat.html", walls, ("3 niveaux", "Appartement ancien")).known
+    assert (known.detached, known.newness, known.views) == (None, None, None)
+
+
+@pytest.mark.parametrize(
+    ("label", "newness"),
+    [
+        ("Appartement neuf", Newness.NEW),
+        ("Immeuble neuf", Newness.NEW),
+        ("Etat neuf", None),  # that of the flat, whose building may be old
+        ("Cuisine neuve", None),
+    ],
+)
+def test_a_programme_is_only_what_is_named_so(label, newness):
+    assert read(FLAT, "flat.html", ("Etage 4", label)).known.newness is newness
 
 
 @pytest.mark.parametrize(("label", "floor"), [("Rez-de-chaussée", 0), ("Etage 2", 2)])

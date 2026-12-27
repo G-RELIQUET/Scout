@@ -135,6 +135,16 @@ export const button = (kind, words, onclick, more) =>
 export const link = (href, words, kind = null, current = false) =>
   h("a", { class: ["button", kind], href, "aria-current": current || null }, words);
 
+/** What a link to another site needs: `h("a", outside(url), words)`. It opens in another tab, so
+ *  that Scout stays open: a single one, even for a double click. The site is not told where the
+ *  visit comes from. */
+export const outside = (url) => ({
+  href: url,
+  target: "_blank",
+  rel: "noreferrer noopener",
+  onclick: (event) => event.detail > 1 && event.preventDefault(),
+});
+
 const DRAWINGS = {
   house:
     "M6 30L32 9l26 21M12 26v29h40V26M27 55V40h10v15" +

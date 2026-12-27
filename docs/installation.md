@@ -1,6 +1,6 @@
 # Installer Scout
 
-> **Scout est en construction.** Aujourd'hui, il cherche chez cinq réseaux d'agences (Safti, IAD, Orpi, Foncia, Citya), trie selon vos critères et fait lire les descriptions à Claude. Leboncoin et SeLoger viendront ensuite : voir les [jalons](roadmap.md).
+> **Scout est en construction.** Aujourd'hui, il cherche chez [dix-sept réseaux](sources.md#état-des-sources) et dans les agences de votre secteur, trie selon vos critères et fait lire les descriptions à Claude. Leboncoin et SeLoger viendront ensuite : voir les [jalons](roadmap.md).
 
 ## La phrase à écrire
 
@@ -58,7 +58,7 @@ Pour regarder sans rien chercher, tapez `scout demo` : le même tableau de bord,
 
 ## Ce que Scout consomme
 
-Chercher ne consomme rien : c'est votre ordinateur qui ouvre les sites. Seule la lecture par Claude compte dans votre abonnement. Claude ne lit que les annonces qui peuvent vous convenir. Il n'y revient que si leur page change ou si vous changez vos souhaits.
+Chercher ne consomme rien : c'est votre ordinateur qui ouvre les sites. Seul ce que Scout demande à Claude compte dans votre abonnement : lire une annonce, la résumer, la comparer à une autre qui lui ressemble, ou comprendre la recherche que vous écrivez en une phrase. Claude ne lit que les annonces qui peuvent vous convenir. Il n'y revient que si leur page change ou si vous changez vos souhaits.
 
 Mesuré le 24 décembre 2026 sur de vraies annonces, avec un abonnement Max : 96 annonces lues et 85 biens résumés en onze minutes, pour moins d'un point de la limite de 5 heures. Un abonnement Pro a une limite plus basse : la même lecture y prend une plus grande part. Les souhaits libres comptent aussi : avec vingt, le maximum, Claude écrit presque deux fois plus pour les mêmes annonces.
 

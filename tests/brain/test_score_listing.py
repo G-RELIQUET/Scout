@@ -143,7 +143,7 @@ def test_neither_the_address_nor_the_budget_goes_to_claude():
     judgments = judge(asked, home, load_towns(), START).judgments
     reasons = " ".join(one.reason for one in judgments)
     assert "Lilas" in reasons and "217" in reasons and "2\N{NARROW NO-BREAK SPACE}345" in reasons
-    question = prompt_for(Home(HOUSE, judgments))
+    question = re.sub(r"\([0-9a-f]{8}\)", "", prompt_for(Home(HOUSE, judgments)))  # drawn at random
     assert not re.search("Lilas|217|345|300", question)
     for said in ("Rayon", "Prix", "Prix au m²"):
         assert f"\n- {said}\n" in question

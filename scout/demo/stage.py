@@ -1,0 +1,148 @@
+"""The scene of ``scout demo``: its database, its searches, and what happened before."""
+
+import asyncio
+from datetime import datetime, timedelta
+from typing import NamedTuple
+
+from scout.brain.guard import Permission, Ruling
+from scout.core.agency import Agency
+from scout.core.clock import Clock
+from scout.core.criteria import (
+    Between,
+    Criterion,
+    Level,
+    OneOf,
+    Place,
+    Present,
+    Search,
+    Within,
+    WorstClass,
+)
+from scout.core.decision import Choice, Decision, Refusal
+from scout.core.geo import Towns, load_towns
+from scout.core.listing import EnergyClass, Kind
+from scout.core.settings import Settings
+from scout.core.state import Gauge, Window
+from scout.demo.claude import StandIn
+from scout.demo.sites import SITES, InventedWeb, Network, ShopReader, offices
+from scout.search import service
+from scout.search.group import compare
+from scout.search.loop import Loop
+from scout.search.rules import judge, scope_of
+from scout.search.steps import AgencyTour, Kit, ReadingPass, collect
+from scout.store import Store
+from scout.store.board import Tab
+
+EXAMPLE = Search(
+    name="Maison près de Nantes",
+    criteria=(
+        Criterion("kind", Level.REQUIRED, OneOf(frozenset({Kind.HOUSE}))),
+        Criterion("radius", Level.REQUIRED, Within(Place("Nantes", 47.2382, -1.5603), 15)),
+        Criterion("price", Level.REQUIRED, Between(maximum=390_000)),
+        Criterion("price_margin", Level.WISHED, Between(maximum=5)),
+        Criterion("living_area", Level.REQUIRED, Between(minimum=90)),
+        Criterion("bedrooms", Level.REQUIRED, Between(minimum=3)),
+        Criterion("garden", Level.WISHED, Present()),
+        Criterion("parking", Level.WISHED, Present()),
+        Criterion("energy_class", Level.WISHED, WorstClass(EnergyClass.D)),
+    ),
+    wishes=("Une rue calme", "Pas de gros travaux"),
+)
+
+EARLIER = (timedelta(days=5), timedelta(hours=26), timedelta(minutes=40))
+"""Passes that « took place » before the user arrives: hence news, follow-up and drops."""
+
+PAST_CHOICES = (
+    (Choice.TO_CONTACT, None, "Appeler l'agence samedi matin."),
+    (Choice.VISIT_PLANNED, None, "Visite mardi à 18 h. Demander l'âge de la toiture."),
+    (Choice.DISCARDED, Refusal.PLACE, ""),
+    (Choice.TO_CONTACT, None, ""),
+    (Choice.VISITED, None, "Belle lumière, cuisine à refaire."),
+)
+
+
+class _Parts(NamedTuple):
+    kit: Kit
+    sites: tuple[Network, ...]
+    web: InventedWeb
+    tour: AgencyTour
+
+
+class Stage:
+    """The database of the demonstration, its invented sites, and its past."""
+
+    def __init__(self, store: Store, opening: datetime, towns: Towns | None = None) -> None:
+        self._store = store
+        self._opening = opening
+        self._towns = towns or load_towns()
+        store.sources.register(info for info, _ in SITES)
+
+    def loop(self, settings: Settings, clock: Clock) -> Loop:
+        kit, sites, web, tour = self._parts(clock, pause=0.3)
+        reader = StandIn(self._store, clock, pause=2).reader
+        return Loop(
+            self._store,
+            _InventedGauge(clock),
+            service.tasks(settings, kit, sites, web, reader, tour),
+            clock,
+            service.handlers(kit, sites),
+            settings=settings,
+        )
+
+    def play_the_past(self) -> None:
+        """A search, a few passes and a few choices, as after some days of use."""
+        moments = [self._opening - before for before in EARLIER]
+        search = self._store.searches.save(EXAMPLE, moments[0])
+        for moment in moments:
+            clock = _Stopped(moment)
+            kit, sites, web, tour = self._parts(clock, pause=0)
+            asyncio.run(collect(kit, sites, web))
+            asyncio.run(tour.run())
+            asyncio.run(ReadingPass(kit, StandIn(self._store, clock, pause=0).reader).run())
+        stock = self._store.board.inbox(search.id, Tab.STOCK).estates
+        for estate, (choice, reason, note) in zip(stock, PAST_CHOICES, strict=False):
+            decision = Decision(choice=choice, decided_at=moments[1], reason=reason, note=note)
+            self._store.decisions.save(estate.id, decision)
+
+    def _parts(self, clock: Clock, pause: float) -> _Parts:
+        kit = Kit(store=self._store, towns=self._towns, clock=clock, judge=judge, compare=compare)
+        sites = tuple(Network(*site, clock, self._opening, self._towns) for site in SITES)
+        web = InventedWeb(self._store, clock, pause)
+        reader = ShopReader(clock, self._opening, self._towns)
+        return _Parts(kit, sites, web, AgencyTour(kit, web, (reader,), self._agencies))
+
+    def _agencies(self) -> tuple[Agency, ...]:
+        """In the towns of the searches: the user may have just changed them."""
+        scope = scope_of(self._store.searches.all(active_only=True), self._towns)
+        codes = frozenset().union(*(zone.towns for zone in scope.zones))
+        return offices(codes, self._towns)
+
+
+class _Stopped:
+    """A moment of the past, in which nothing has to be waited for."""
+
+    def __init__(self, moment: datetime) -> None:
+        self._moment = moment
+
+    def now(self) -> datetime:
+        return self._moment
+
+    async def sleep(self, seconds: float) -> None:
+        await asyncio.sleep(0)
+
+
+class _InventedGauge:
+    def __init__(self, clock: Clock) -> None:
+        self._clock = clock
+        self._resets_at = clock.now() + timedelta(hours=3, minutes=10)
+
+    async def check(self) -> Ruling:
+        now = self._clock.now()
+        while self._resets_at <= now:
+            self._resets_at += timedelta(hours=5)
+        gauge = Gauge(
+            five_hour=Window(34, self._resets_at),
+            weekly=Window(12, self._resets_at + timedelta(days=4)),
+            read_at=now,
+        )
+        return Ruling(permission=Permission.GO, gauge=gauge)

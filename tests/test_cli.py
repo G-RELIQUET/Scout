@@ -17,6 +17,7 @@ import pytest
 from scout import __version__, cli, demo
 from scout.brain.guard import Guard, Permission, Ruling
 from scout.brain.runtime import Account, Claude
+from scout.core.agency import Agency, Look, Standing
 from scout.core.clock import SystemClock
 from scout.core.errors import (
     AlreadyRunningError,
@@ -201,6 +202,10 @@ def test_status_uses_the_folder_kept_for_claude_once_it_is_there(world, home, ra
             "en marche, recherche en cours",
         ),
         (
+            replace(RUNNING, next_pass_at=SOON, working_on=("reading", "agencies")),
+            "en marche, tour des agences locales en cours",
+        ),
+        (
             replace(RUNNING, next_pass_at=SOON, working_on=("reading",)),
             "en marche, lecture des annonces en cours",
         ),
@@ -302,7 +307,7 @@ def test_status_lists_the_last_passes(world, ran_before, capsys):
     world.runs = [
         Run(7, "sites", begun[0]),
         Run(6, "sites", begun[1], begun[1] + timedelta(minutes=5), RunOutcome.DONE,
-            RunReport(found=1250, new=1)),
+            RunReport(found=1250, new=1, joined=3)),
         Run(5, "sites", begun[2], begun[2] + timedelta(minutes=1), RunOutcome.FAILED, failed),
         Run(4, "sites", begun[3], begun[3] + timedelta(hours=1), RunOutcome.TOO_LONG,
             RunReport(found=2)),
@@ -314,13 +319,29 @@ def test_status_lists_the_last_passes(world, ran_before, capsys):
     assert lines[start + 1 : -1] == [
         f"  sites, {when(begun[0], START)} : en cours",
         f"  sites, {when(begun[1], START)} : terminé en 5\u00a0minutes, "
-        "1\u202f250 annonces trouvées, 1 nouvelle",
+        "1\u202f250 annonces trouvées, 1 nouvelle, 3 d'un bien déjà connu",
         f"  sites, {when(begun[2], START)} : échec",
         "    Le site exemple ne répond pas.",
         f"  sites, {when(begun[3], START)} : trop long, arrêté avant la fin, "
         "2 annonces trouvées, 0 nouvelle",
         f"  sites, {when(begun[4], START)} : interrompu",
     ]
+
+
+def test_status_counts_the_local_agencies(world, home, ran_before, capsys):
+    agencies = Store.open(home.database).agencies
+    near = [
+        Agency(site=f"{name}.example", name=name, home=f"https://{name}.example/", offices=())
+        for name in ("quai", "pont", "place")
+    ]
+    agencies.follow(near, Scope())
+    assert "Agences locales : 0 lue sur 3 autour de votre recherche" in show(capsys)
+    for one in near[:2]:
+        agencies.looked(one.site, Look(standing=Standing.READ, reader="netty"), START)
+    assert "Agences locales : 2 lues sur 3 autour de votre recherche" in show(capsys)
+    assert show_json(capsys)["agencies"] == {"near": 3, "read": 2}
+    agencies.want(False)
+    assert "Agences locales" not in "\n".join(show(capsys))
 
 
 def test_status_shows_the_sites_and_what_is_wrong_with_them(world, home, ran_before, capsys):
@@ -544,6 +565,7 @@ def test_status_for_programs(world, home, ran_before, capsys):
         "permission",
         "limits",
         "sites",
+        "agencies",
         "last_runs",
         "problems",
     ]

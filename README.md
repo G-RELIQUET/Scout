@@ -2,7 +2,7 @@
 
 **Un agent open source qui cherche votre logement à votre place, avec votre abonnement Claude.**
 
-> **Projet en construction.** Scout relève déjà les annonces de cinq réseaux d'agences (Safti, IAD, Orpi, Foncia, Citya), les compare à vos critères, fait lire leurs descriptions à Claude et les présente dans son tableau de bord. Il ne reçoit pas encore celles de Leboncoin et de SeLoger.
+> **Projet en construction.** Scout relève déjà les annonces de dix-sept réseaux d'agences et de notaires, et celles d'une partie des agences indépendantes de votre secteur. Il les compare à vos critères, fait lire leurs descriptions à Claude, réunit celles d'un même bien et les présente dans son tableau de bord. Il ne reçoit pas encore celles de Leboncoin et de SeLoger.
 
 Vous décrivez votre recherche une fois. Tant qu'il tourne sur votre ordinateur, Scout relève les nouvelles annonces plusieurs fois par jour, écarte celles qui ne correspondent pas, dit pourquoi il garde les autres, et les range dans un tableau de bord.
 
@@ -44,6 +44,7 @@ Pour voir Scout à l'œuvre sans rien chercher : `scout demo` ouvre le tableau d
 | [Cadrage](docs/cadrage.md) | Le projet, les décisions, les questions ouvertes, les risques |
 | [Critères](docs/criteres.md) | Tout ce que l'on pourra demander à Scout |
 | [Sources](docs/sources.md) | Les sites étudiés, le cadre légal, les règles de collecte |
+| [Repères techniques](docs/reperes.md) | Site par site, où sont les annonces et ce qui surprend dans les pages |
 | [Architecture](docs/architecture.md) | Les deux moitiés, la boucle, le garde-fou, les données |
 | [Design](docs/design.md) | Les règles du tableau de bord : signes, couleurs, textes, accessibilité |
 | [Jalons](docs/roadmap.md) | Ce qui sera livré, dans quel ordre |

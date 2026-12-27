@@ -9,6 +9,9 @@ from collections.abc import Mapping
 
 from scout.core.listing import SaleForm
 
+SAID = "le texte dit :"
+"""French. How a reason ends when the sentence of ``mention`` comes after it."""
+
 _LONGEST = 120
 """Characters of a quote: two lines at most."""
 
@@ -44,7 +47,9 @@ _BY_NAME: Mapping[SaleForm, tuple[str, ...]] = {
         "plus offrant",
         r"36 ?h(?:eures)?[ -]?immo",
         "appels? d['’]offres?",
-        "premi[èe]re offre possible",
+        "premi[èe]re (?:offre|proposition) possible",
+        "prix de premi[èe]re (?:offre|proposition)",
+        "prix de pr[ée]sentation minimum",
         "ventes? sur offres?",
     ),
     SaleForm.TENANTED: (

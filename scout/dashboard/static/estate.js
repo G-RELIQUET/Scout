@@ -159,19 +159,26 @@ export function estateRow(card, ...actions) {
   );
 }
 
-/** « Safti, Orpi · publiée hier · plus disponible ». */
+/** « Safti, Orpi · publiée hier · plus disponible ». Several of one site are counted. */
 export function origin(card) {
-  const seen = `vue ${dated(card.first_seen_at)}`;
+  const sites = [...new Set(card.links.map((link) => link.source))];
   return [
-    [...new Set(card.links.map((link) => link.source))].join(", "),
-    card.published_at ? `publiée ${dated(card.published_at)}` : seen,
-    !card.opened && "page pas encore lue",
-    card.unreadable && "page que Scout n'a pas pu lire",
-    !card.online && "plus disponible",
+    sites.join(", "),
+    card.links.length > sites.length && `${card.links.length} annonces`,
+    card.published_at ? `publiée ${dated(card.published_at)}` : `vue ${dated(card.first_seen_at)}`,
+    ...troubles(card),
   ]
     .filter(Boolean)
     .join(" · ");
 }
+
+/** Of a property, or of one of its listings: why Scout knows little of it, or no longer. */
+export const troubles = (one) =>
+  [
+    !one.opened && "page pas encore lue",
+    one.unreadable && "page que Scout n'a pas pu lire",
+    !one.online && (one.lost ? "pas revue depuis un mois" : "plus disponible"),
+  ].filter(Boolean);
 
 /** Grey shapes of the rows to come, for a page that waits for them. */
 export const skeletonRows = () =>

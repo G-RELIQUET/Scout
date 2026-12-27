@@ -3,11 +3,12 @@
 import asyncio
 import time
 from datetime import UTC, datetime, timedelta
+from itertools import combinations, pairwise
 
 import pytest
 
-from scout import demo
 from scout.brain import read_listing, score_listing, understand_search
+from scout.brain.compare_listings import Pair
 from scout.brain.proofs import quoted
 from scout.brain.schemas import Sheet, presentable, search_format
 from scout.brain.score_listing import Home
@@ -15,8 +16,11 @@ from scout.core.criteria import Level
 from scout.core.errors import BrainError
 from scout.core.geo import load_towns
 from scout.core.listing import Kind, Origin
+from scout.core.pairs import Likeness
 from scout.core.verdict import Finding, Outcome
-from scout.demo_claude import StandIn
+from scout.demo.claude import StandIn
+from scout.demo.homes import Invented
+from scout.demo.stage import EXAMPLE, Stage
 from scout.store import Store
 from scout.store.board import Tab
 from tests.fakes import FakeClock, misfit
@@ -53,11 +57,11 @@ def reader(store, clock):
     return StandIn(store, clock, pause=2).reader
 
 
-def invented(towns, kind: Kind) -> list[demo.Invented]:
-    return [demo.Invented(kind, towns.get(NANTES), index, OPENING) for index in range(80)]
+def invented(towns, kind: Kind, seller: str = "a-site") -> list[Invented]:
+    return [Invented(kind, towns.get(NANTES), index, OPENING, seller) for index in range(80)]
 
 
-def sheet(made: demo.Invented, *known: str) -> Sheet:
+def sheet(made: Invented, *known: str) -> Sheet:
     return Sheet(made.title, made.description, known)
 
 
@@ -88,10 +92,35 @@ def test_what_the_page_states_is_not_read_again(towns, reader):
     assert not readings[1].facts
 
 
+def test_two_homes_of_one_size_do_not_cost_the_same(reader):
+    text = "Maison de 120 m². Dépenses d'énergie estimées entre {} € et 1 900 € par an."
+    one, same, other = (Sheet("", text.format(least), ()) for least in ("1 380", "1 380", "1 420"))
+    pairs = [Pair(one, two, ("", "")) for two in (same, other)]
+    answers = asyncio.run(reader.compare(pairs))
+    assert [answers[place].likeness for place in (0, 1)] == [Likeness.SAME, Likeness.UNSURE]
+
+
+def test_it_knows_a_home_that_another_agency_describes(towns, reader):
+    ours, theirs = (invented(towns, Kind.HOUSE, seller) for seller in ("a-site", "another"))
+    nothing = ("", "")
+    same = [
+        Pair(sheet(one), sheet(other), nothing) for one, other in zip(ours, theirs, strict=True)
+    ]
+    as_costly = [pair for pair in combinations(ours, 2) if pair[0]._bills == pair[1]._bills]
+    assert as_costly
+    others = [
+        Pair(sheet(one), sheet(other), nothing) for one, other in (*pairwise(ours), *as_costly)
+    ]
+    answers = asyncio.run(reader.compare([*same, *others]))
+    found = [answers[place].likeness for place in range(len(answers))]
+    assert found == [Likeness.SAME] * len(same) + [Likeness.UNSURE] * len(others)
+    assert "énergie" in answers[0].reasons[0]
+
+
 @pytest.mark.parametrize("kind", SEARCHED)
 def test_its_sentences_and_its_opinions_could_be_those_of_claude(towns, reader, kind):
     homes = invented(towns, kind)
-    wishes = demo.EXAMPLE.wishes
+    wishes = EXAMPLE.wishes
     told = [Home(sheet(made), ()) for made in homes]
     weighings = asyncio.run(reader.weigh(told, wishes))
     assert len(weighings) == len(homes)
@@ -125,7 +154,7 @@ def test_it_takes_its_time_and_counts_its_tokens(towns, store, clock, reader):
 
 def test_the_user_finds_everything_read(store, towns):
     """Listings with a score, a sentence, and wishes with the words that answer them."""
-    demo.Stage(store, OPENING, towns).play_the_past()
+    Stage(store, OPENING, towns).play_the_past()
     (search,) = store.searches.all(active_only=True)
     assert store.listings.unread(100) == []
     assert store.matches.unweighed(search.id, 100) == []

@@ -39,8 +39,15 @@ ADDRESS = re.compile(
     r"-([^/?#]+?)(?:-(\d\d)-?(\d{3})|-\d+)?"
     r"-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/?"
 )
-# Other codes may exist. A new home is told by « new », not by its condition.
-CONDITIONS = {"good": Condition.GOOD, "mint": Condition.GOOD}
+# Other codes may exist. A new home is told by « new », not by its condition: « new » is also
+# the state of an old house that has been done up.
+CONDITIONS = {
+    "new": Condition.GOOD,
+    "mint": Condition.GOOD,
+    "good": Condition.GOOD,
+    "fair": Condition.TO_REFRESH,
+    "poor": Condition.MAJOR_WORKS,
+}
 # « townhouse » doesn't tell.
 WALLS = {"detached": True, "terraced": False, "end_of_terrace": False, "semi_detached": False}
 
@@ -118,12 +125,14 @@ class Orpi(SitemapSource):
                 latitude=estate.get("latitude"),
                 longitude=estate.get("longitude"),
                 price=estate.get("price"),
+                # Those of a year, as the page itself says when it shows them.
+                condo_fees=estate.get("condoCharge") or None,
                 living_area=None if kind is Kind.LAND else estate.get("liveableSurface"),
                 # For a flat, the site calls « Terrain » an area that may be anything.
                 land_area=None if kind is Kind.APARTMENT else estate.get("lotSurface"),
                 rooms=estate.get("nbRooms"),
                 bedrooms=estate.get("nbBedrooms"),
-                bathrooms=estate.get("nbWashrooms"),
+                bathrooms=estate.get("nbWashrooms") or None,
                 garden="garden" in ticked or None,
                 outdoor_spaces=labels.ticked(
                     {
@@ -133,7 +142,7 @@ class Orpi(SitemapSource):
                 ),
                 pool="swimmingPool" in ticked or None,
                 orientations=labels.orientations(estate.get("exposure")),
-                parking_spaces=estate.get("nbParkingSpaces") or (1 if "garage" in ticked else None),
+                **labels.parking(estate.get("nbParkingSpaces") or "garage" in ticked),
                 storage_rooms=labels.ticked(
                     {
                         StorageRoom.CELLAR: "cellar" in ticked,

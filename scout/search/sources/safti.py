@@ -102,8 +102,6 @@ class Safti(SitemapSource):
                 kind=kind,
                 city=dig(home, "address", "addressLocality"),
                 postcode=dig(home, "address", "postalCode"),
-                latitude=record.get("lat"),
-                longitude=record.get("lng"),
                 price=dig(item, "offers", "price"),
                 condo_fees=record.get("condominiumFees"),
                 # For a plot, the site repeats the area of the land here.
@@ -124,9 +122,10 @@ class Safti(SitemapSource):
                 pool="Piscine" in has or None,
                 orientations=labels.orientations(*dig_list(record, "amenagements", "Exposition")),
                 # Sometimes « Box » is ticked, and the number left at 0.
-                parking_spaces=more.get("Stationnements")
-                or len(dig_list(record, "amenagements", "Stationnement"))
-                or None,
+                **labels.parking(
+                    more.get("Stationnements")
+                    or bool(dig_list(record, "amenagements", "Stationnement"))
+                ),
                 storage_rooms=labels.ticked(
                     {
                         StorageRoom.CELLAR: "Cave" in has,

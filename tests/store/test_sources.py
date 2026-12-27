@@ -5,7 +5,7 @@ import pytest
 
 from scout.core.listing import Kind
 from scout.core.scope import Scope, Zone
-from scout.core.state import RequestPurpose, SourceInfo, SourceState, SourceStatus
+from scout.core.state import RequestPurpose, SourceInfo, SourceState, SourceStatus, Texts
 from scout.store import Store
 from tests.fakes import START
 
@@ -45,6 +45,20 @@ def test_an_update_of_scout_keeps_the_choice_of_the_user_and_the_state(store):
             tried_at=LATER,
         )
     ]
+
+
+def test_a_network_that_scout_no_longer_reads_is_out_of_the_list_but_not_forgotten(store):
+    """Its listings stay for a while, and what it asks about their texts holds."""
+    store.sources.enable("exemple", False)
+    store.sources.lets("exemple", Texts.EXTRACT)
+    store.sources.register([OTHER])
+    assert store.sources.all() == [SourceState(info=OTHER)]
+    assert store.sources.get("exemple") is None
+    assert store.sources.reserved() == {"exemple"}
+    assert store.sources.known()["exemple"] == ("Réseau Exemple", Texts.EXTRACT)
+    store.sources.register([SAFTI, OTHER])  # by a later version
+    state = store.sources.get("exemple")
+    assert (state.enabled, state.texts) == (False, Texts.EXTRACT)
 
 
 def test_an_unknown_site_can_not_be_enabled(store):
@@ -114,6 +128,8 @@ def test_only_pages_count_in_the_daily_limit(store):
     store.requests.start("exemple", RequestPurpose.PAGE, "https://exemple.example/2", START)
     store.requests.start("autre", RequestPurpose.PAGE, "https://autre.example/", LATER)
     assert store.requests.pages_in_a_day("exemple", LATER) == 2
+    only_one_sort = store.requests.pages_in_a_day("exemple", LATER, [RequestPurpose.RESULTS])
+    assert only_one_sort == 0
     a_day_after = START + timedelta(days=1)
     assert store.requests.pages_in_a_day("exemple", a_day_after) == 1
     before = LATER - timedelta(seconds=1)  # the clock was wrong when they left

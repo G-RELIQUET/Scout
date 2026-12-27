@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="fr"><head><title>Recherche inventée | Cimm Immobilier</title></head><body class="agency-layout">
+<form id="desktop-search-form" class="form-desktop cimm-desktop-only" action="https://cimm.com/search/achat/bien/nantes-44000" method="GET">
+<input type="hidden" name="loc" value="47.2382,-1.5603">
+<input type="hidden" name="citycode" value="44109">
+<input type="hidden" name="label" value="Nantes">
+<input type="hidden" name="geo_zip" value="44000">
+</form>
+<div class="header-results flex-start cimm">
+<p>
+ 17 résultats </p>
+<div class="filters flex-start"><div class="window-container"><p>Budget (€)</p></div></div>
+</div>
+<form class="mobile-fullscreen-overlay" action="https://cimm.com/search/achat/bien/nantes-44000" method="GET">
+<input type="hidden" name="loc" value="47.2382,-1.5603">
+<input type="hidden" name="citycode" value="44109">
+</form>
+<div class="body-search">
+<div class="header-mobile-search cimm-mobile-only"><p> 17 biens correspondants à vos critères <br> ont été trouvés. </p></div>
+<div class="realties-list flex-wrap" id="js-realties-list">
+<div class="realty-card-container col-md-6" data-id="90001"><a class="realty-card cimm" href="https://cimm.com/bien/maison-inventee-avec-un-jardin-p90001"><div class="img-container"><img alt="Bien APIMO:90000001 - Photo 1" src="https://photos.example/90001a?width=424" loading="lazy"><img alt="Bien APIMO:90000001 - Photo 2" src="https://photos.example/90001b?width=424" loading="lazy"></div><div class="details flex-start"><p class="detail">Vente</p><p class="detail">Maison</p><p class="detail">6 pièces</p><p class="detail" title="Surface habitable">131,5 m²</p></div><p class="address">44400, Rezé</p><p class="price">312 700€</p><div class="equipments flex-wrap"><p><i class="fas fa-bed"></i> 4 </p></div></a></div>
+<div class="realty-card-container col-md-6" data-id="90002"><a class="realty-card cimm" href="https://cimm.com/bien/bien-p90002"><div class="img-container"><img alt="Bien APIMO:90000002 - Photo 1" src="https://photos.example/90002a?width=424" loading="lazy"><div class="virtual-visit-badge">Visite virtuelle</div></div><div class="details flex-start"><p class="detail">Vente</p><p class="detail">Appartement</p><p class="detail">2 pièces</p><p class="detail" title="Surface habitable">43,5 m²</p></div><p class="address">44000, Nantes</p><p class="price">Prix sur demande</p><div class="equipments flex-wrap"><p><i class="fas fa-bed"></i> 1 </p><p title="Surface totale"><i class="fas fa-vector-square"></i> 51 m²</p></div></a></div>
+<div class="realty-card-container col-md-6" data-id="90003"><a class="realty-card cimm" href="https://cimm.com/bien/-terrain-invente-de-840m--p90003"><div class="img-container"><img alt="Bien APIMO:90000003 - Photo 1" src="https://photos.example/90003a?width=424" loading="lazy"></div><div class="details flex-start"><p class="detail">Vente</p><p class="detail">Terrain</p><p class="detail">1 pièce</p><p class="detail" title="Surface habitable">840 m²</p></div><p class="address">44150, Saint-Géréon</p><p class="price">64 300€</p><div class="equipments flex-wrap"></div></a></div>
+<div class="realty-card-container col-md-6" data-id="90004"><a class="realty-card cimm" href="https://cimm.com/bien/local-invente-210.50-m-p90004"><div class="img-container"></div><div class="details flex-start"><p class="detail">Vente</p><p class="detail">Locaux d&#039;activité / Entrepôts</p></div><p class="address">44800, Saint-Herblain</p><p class="price">149 200€</p><div class="equipments flex-wrap"><p title="Surface totale"><i class="fas fa-vector-square"></i> 210,5 m²</p></div></a></div>
+<div class="realty-card-container col-md-6" data-id="90005"><a class="realty-card cimm" href="https://cimm.com/bien/maison-de-bourg-inventee-p90005"><div class="img-container"></div><div class="details flex-start"><p class="detail">Vente</p><p class="detail">Maison</p></div><p class="address">44120, Vertou</p><p class="price"></p><div class="equipments flex-wrap"><p title="Surface totale"><i class="fas fa-vector-square"></i> 96 m²</p></div></a></div>
+</div>
+<div class="pagination-container cimm" id="js-pagination-container">
+<ul class="pagination"><li class="active"><a href="#">1</a></li><li><a href="https://cimm.com/search/achat/bien/nantes-44000?page=2">2</a></li><li class="next"><a role="button" aria-label="Next page" href="https://cimm.com/search/achat/bien/nantes-44000?page=2">&gt;</a></li></ul>
+</div>
+</div>
+<template id="product-card-template">
+<div class="realty-card-container {{container_classes}}" data-id="{{id}}"><a class="realty-card cimm {{card_classes}}" href="{{url}}">
+<div class="details flex-start">{{compromise_badge}}<p class="detail" data-if="operation">{{operation}}</p><p class="detail" data-if="realty_type">{{realty_type}}</p></div>
+<p class="address">{{address}}</p><p class="price">{{price}}</p>
+</a></div>
+</template>
+</body></html>

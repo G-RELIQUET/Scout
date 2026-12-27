@@ -103,8 +103,6 @@ def test_a_flat_is_read_whole():
         kind=Kind.APARTMENT,
         city="Angers",
         postcode="49000",
-        latitude=47.4736,
-        longitude=-0.5542,
         price=215_000,
         condo_fees=1_380,
         living_area=68,
@@ -113,7 +111,7 @@ def test_a_flat_is_read_whole():
         bathrooms=2,
         outdoor_spaces=frozenset({OutdoorSpace.BALCONY}),
         orientations=frozenset({Orientation.SOUTH, Orientation.WEST}),
-        parking_spaces=1,
+        parking=True,
         storage_rooms=frozenset({StorageRoom.CELLAR, StorageRoom.ATTIC}),
         floor=4,
         top_floor=True,
@@ -195,7 +193,7 @@ def test_a_page_without_its_data_is_a_change_of_the_site():
 def test_the_essential_is_read_without_the_record_of_the_page(change, caplog):
     known = read(FLAT, "flat.html", change).known
     assert (known.price, known.living_area, known.rooms, known.city) == (215_000, 68, 3, "Angers")
-    assert (known.lift, known.floor, known.latitude) == (None, None, None)
+    assert (known.lift, known.floor) == (None, None)
     assert "says less than usual" in caplog.text
 
 

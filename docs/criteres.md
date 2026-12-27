@@ -74,13 +74,13 @@ Une vente ordinaire va sans dire. Si la description ne contient aucun mot de ce 
 | Villes | Une ou plusieurs communes | Champ | 1.0 |
 | Rayon | Kilomètres autour d'une commune ou d'une adresse | Calcul | 1.0 |
 | Communes exclues | Liste | Champ | 1.0 |
-| Temps de trajet | Minutes en voiture ou à pied vers une adresse | Calcul | 1.0 |
+| Temps de trajet | Minutes en voiture ou à pied vers une ou plusieurs adresses, par exemple le travail et la famille | Calcul | 1.0 |
 | Zone dessinée sur la carte | Tracé libre | Calcul | Plus tard |
 | Proximité | Gare, école, commerces à moins de x km | Public | Plus tard |
 
 Villes et rayon s'ajoutent : une annonce convient si elle est dans une des villes **ou** dans le cercle. Une commune exclue sort des deux.
 
-Une annonce donne rarement l'adresse exacte. Distances et trajets partent donc de la position approximative, ou du centre de la commune, et l'écran le signale.
+Une annonce donne rarement l'adresse exacte. Distances et trajets partent donc de la position approximative, ou du centre de la commune, et l'écran le signale. Une position à plus de 8 km de la commune annoncée est ignorée : certains sites placent un bien en mer, ou à l'adresse de l'agence.
 
 La commune de l'adresse choisie compte toujours, même quand son centre est hors du cercle. Un bien dont on ne connaît que cette commune est alors « à vérifier » : il peut être à deux rues, ou à l'autre bout de la ville.
 
@@ -110,6 +110,8 @@ La commune de l'adresse choisie compte toujours, même quand son centre est hors
 | Plain-pied, ou chambre au rez-de-chaussée | Oui | Texte | 1.0 |
 | Surface du séjour | Minimum | Texte | Plus tard |
 
+Des agents donnent la surface au sol à la place de la surface habitable. Quand le texte donne les deux, « 187 m² au sol (121 m² habitables) », Scout retient la seconde.
+
 ### Extérieur
 
 | Critère | Réglage | Origine | Version |
@@ -129,6 +131,8 @@ Beaucoup de maisons annoncent leur terrain sans chiffrer leur jardin. Scout reti
 | Garage, parking, box | Oui, avec un nombre minimum au choix | Champ, texte | 1.0 |
 | Cave, sous-sol, grenier | Oui | Champ, texte | 1.0 |
 | Dépendance, atelier, combles aménageables | Oui | Texte | Plus tard |
+
+« Garage : oui » ne dit pas combien de voitures y tiennent. Si vous demandez deux places, l'annonce est « à vérifier ».
 
 ### Appartement et copropriété
 

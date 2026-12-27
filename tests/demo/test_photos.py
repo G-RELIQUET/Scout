@@ -7,7 +7,7 @@ from xml.etree import ElementTree
 import pytest
 
 from scout.core.listing import Kind
-from scout.demo_photos import addresses, drawn
+from scout.demo.photos import addresses, drawn
 
 YEARS = (1880, 1925, 1936, 1967, 2004, 2019)  # one for each style of house
 

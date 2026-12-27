@@ -12,8 +12,23 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from scout.core.errors import CriteriaError, ScoutError, StoreError, ToFix
-from scout.dashboard.api import decisions, listings, places, searches, sources, status
+from scout.core.errors import (
+    CriteriaError,
+    ScoutError,
+    SortedAlreadyError,
+    StoreError,
+    ToFix,
+)
+from scout.dashboard.api import (
+    agencies,
+    decisions,
+    listings,
+    places,
+    properties,
+    searches,
+    sources,
+    status,
+)
 from scout.dashboard.api.tools import Tools, Unable
 from scout.dashboard.schemas import Problem
 
@@ -33,7 +48,8 @@ def install(app: FastAPI, tools: Tools) -> None:
     comes from a page that is out of date, or from a bug.
     """
     app.state.tools = tools
-    for module in (listings, decisions, searches, places, sources, status):
+    parts = (listings, decisions, properties, searches, places, sources, agencies, status)
+    for module in parts:
         app.include_router(module.router, prefix="/api")
     app.add_exception_handler(ScoutError, _expected)
     app.add_exception_handler(HTTPException, _refused)
@@ -49,6 +65,8 @@ async def _expected(request: Request, error: ScoutError) -> JSONResponse:
     if isinstance(error, CriteriaError):  # how much to fix, not what: see ``_misread``
         log.warning("%s: search refused, %d to fix", request.url.path, len(error.problems))
         return _answer(422, str(error), error.problems)
+    if isinstance(error, SortedAlreadyError):  # an old page, and nothing went wrong
+        return _answer(409, str(error))
     log.warning("%s: %s", type(error).__name__, error, exc_info=error.__cause__)
     return _answer(503 if isinstance(error, StoreError) else 400, str(error))
 

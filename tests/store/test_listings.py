@@ -8,13 +8,14 @@ import pytest
 from scout.core.criteria import Between, Commune, Communes, Criterion, Level, OneOf, Search
 from scout.core.decision import Choice, Decision
 from scout.core.errors import StoreError
-from scout.core.listing import Channel, Fact, Facts, ListingDraft, Origin, PricePoint
+from scout.core.listing import Channel, Fact, Facts, Kind, ListingDraft, Origin, PricePoint
 from scout.core.privacy import REMOVED
+from scout.core.state import RunOutcome, RunReport
 from scout.core.verdict import Outcome, Verdict
 from scout.store import Store
 from scout.store.database import Database
 from scout.store.listings import Known, Listings
-from tests.fakes import START
+from tests.fakes import START, worked_daily
 
 FIELD, TEXT, WORDS, ADDRESS = Origin.FIELD, Origin.TEXT, Origin.WORDS, Origin.ADDRESS
 LATER = START + timedelta(hours=2)
@@ -164,6 +165,41 @@ def test_a_page_read_again_drops_what_it_no_longer_says(listings):
     assert after.opened_at == LATER
 
 
+@pytest.mark.parametrize(
+    ("before", "after", "kept"),
+    [
+        ((47.22, -1.55), (47.23, -1.53), (47.22, -1.55)),  # hidden, and drawn again
+        ((47.20, -1.55), (47.24, -1.55), (47.20, -1.55)),  # as far as they were seen to go
+        ((47.20, -1.55), (47.25, -1.55), (47.25, -1.55)),  # too far: the agency corrected it
+        ((47.2184, -1.5536), (47.2231, -1.5411), (47.2231, -1.5411)),  # neither is hidden
+        ((47.22, -1.55), (47.2231, -1.5411), (47.2231, -1.5411)),  # nor is it any longer
+        ((47.2184, -1.5536), (47.22, -1.54), (47.22, -1.54)),
+        ((47.22, -1.55), None, None),
+        (None, (47.22, -1.55), (47.22, -1.55)),
+    ],
+)
+def test_a_home_whose_site_hides_it_stays_where_it_was(listings, before, after, kept):
+    """Drawn again at each visit, it would come in and out of the area searched."""
+
+    def at(spot: tuple[float, float] | None) -> ListingDraft:
+        said = {"price": 350_000} | dict(zip(("latitude", "longitude"), spot or (), strict=False))
+        return replace(BARE, facts=tuple(Fact(name, value, FIELD) for name, value in said.items()))
+
+    listings.save(at(before), START, whole_page=True)
+    known = listings.save(at(after), LATER, whole_page=True).listing.known
+    assert (known.latitude, known.longitude) == (kept or (None, None))
+
+
+def test_a_page_is_believed_against_the_place_that_a_list_gives(listings):
+    def at(latitude: float, origin: Origin) -> ListingDraft:
+        spot = {"latitude": latitude, "longitude": -1.55}
+        return replace(BARE, facts=tuple(Fact(n, value, origin) for n, value in spot.items()))
+
+    listings.save(at(47.22, ADDRESS), START)
+    page = listings.save(at(47.23, FIELD), LATER, whole_page=True).listing
+    assert page.known.latitude == 47.23
+
+
 def test_no_way_to_reach_someone_enters_the_database(listings):
     quote = Fact("condition", "good", TEXT, "bon état, 06 12 34 56 78")
     draft = replace(
@@ -273,6 +309,11 @@ def test_words_no_longer_in_the_title_are_dropped(listings):
 GARDEN_FIELD = Fact("garden", True, FIELD)
 GARDEN_READ = Fact("garden", True, TEXT, "jardin clos")
 PRICE_FIELD = Fact("price", 300_000, FIELD)
+FIVE_ROOMS, THREE_ROOMS = Fact("rooms", 5, FIELD), Fact("rooms", 3, FIELD)
+BEDROOMS = Fact("bedrooms", 3, FIELD)
+ROOMS_READ = Fact("rooms", 5, TEXT, "5 pièces")
+HOUSE, PLOT = Fact("kind", Kind.HOUSE, FIELD), Fact("land_area", 433, FIELD)
+AS_THE_PLOT, SMALLER = Fact("garden_area", 433, FIELD), Fact("garden_area", 330, FIELD)
 
 
 @pytest.mark.parametrize(
@@ -282,6 +323,13 @@ PRICE_FIELD = Fact("price", 300_000, FIELD)
         ([GARDEN_FIELD, PRICE_FIELD], [replace(GARDEN_FIELD, value=False), PRICE_FIELD], True),
         ([GARDEN_FIELD, PRICE_FIELD, GARDEN_READ], [PRICE_FIELD], True),  # Claude did
         ([PRICE_FIELD, Fact("photo_count", 4, FIELD)], [PRICE_FIELD], True),  # no text tells it
+        # As many rooms as bedrooms: the count of the rooms is not believed any more.
+        ([FIVE_ROOMS, BEDROOMS], [THREE_ROOMS, BEDROOMS], False),
+        ([FIVE_ROOMS, BEDROOMS, ROOMS_READ], [THREE_ROOMS, BEDROOMS], True),
+        ([THREE_ROOMS, BEDROOMS], [THREE_ROOMS, BEDROOMS], True),  # it never was
+        # A garden as large as the plot of a house only says that there is one.
+        ([HOUSE, PLOT, AS_THE_PLOT], [HOUSE, PLOT, SMALLER], True),
+        ([HOUSE, PLOT, AS_THE_PLOT], [HOUSE, PLOT], False),
     ],
 )
 def test_what_a_field_no_longer_says_is_to_be_read(listings, mark, before, after, stays_read):
@@ -292,6 +340,18 @@ def test_what_a_field_no_longer_says_is_to_be_read(listings, mark, before, after
     listings.not_read([listing.id] * 3)
     saved = listings.save(replace(page, facts=tuple(after)), LATER, whole_page=True).listing
     assert (saved.read_at is not None) is stays_read
+
+
+def test_what_the_list_says_takes_nothing_away_from_the_page(listings, mark):
+    """It gives a plot as large as the garden, which the page leaves out: Claude would read the
+    same text again each time that the one or the other is seen."""
+    page = replace(BARE, description="Maison avec jardin clos.", facts=(HOUSE, AS_THE_PLOT))
+    listing = listings.save(page, START, whole_page=True).listing
+    mark("read_at", listing.id)
+    listed = replace(BARE, facts=(replace(PLOT, origin=ADDRESS),))
+    after = listings.save(listed, LATER).listing
+    assert after.known.garden_area is None
+    assert after.read_at is not None
 
 
 def test_a_page_that_comes_with_its_reading_needs_no_other(listings, mark):
@@ -336,14 +396,25 @@ def test_a_less_trusted_price_does_not_look_like_a_drop(listings):
     assert listings.get(listing.id).prices == (PricePoint(350_000, START),)
 
 
+def test_a_price_that_changes_in_the_list_counts_until_the_page_is_read_again(listings):
+    listings.save(priced(350_000, ADDRESS), START)
+    listings.save(priced(345_000), START, whole_page=True)
+    same = listings.save(priced(350_000, ADDRESS), LATER).listing
+    assert same.known.price == 345_000
+    lower = listings.save(priced(330_000, ADDRESS), LATER).listing
+    assert (lower.known.price, lower.prices[-1].price) == (330_000, 330_000)
+    read = listings.save(priced(328_000), LATER, whole_page=True).listing
+    assert (read.known.price, listings.known("exemple")["A1"].listed_price) == (328_000, 330_000)
+
+
 def test_a_survey_compares_with_everything_the_source_gave(listings):
     kept = listings.save(FULL, START).listing
     gone = listings.save(replace(BARE, external_id="B2"), START).listing
     listings.save(replace(BARE, source="autre"), START)
     listings.withdraw([gone.id], LATER)
     assert listings.known("exemple") == {
-        "A1": Known(kept.id, FULL.url, online=True),
-        "B2": Known(gone.id, None, online=False),
+        "A1": Known(kept.id, FULL.url, online=True, last_seen_at=START),
+        "B2": Known(gone.id, None, online=False, last_seen_at=START),
     }
 
 
@@ -352,6 +423,61 @@ def test_listings_online_are_counted_by_source(listings):
         listings.save(replace(BARE, source=source, external_id=name), START)
     listings.withdraw([listings.find("safti", "A2").id], LATER)
     assert listings.online_by_source() == {"orpi": 1, "safti": 1}
+
+
+def test_the_last_ones_read_are_online_and_told_something(listings):
+    """One shown as it is was opened too, but its page said nothing."""
+
+    def opened(name: str, hours: int, draft: ListingDraft = FULL) -> int:
+        now = START + timedelta(hours=hours)
+        return listings.save(replace(draft, external_id=name), now, whole_page=True).listing.id
+
+    listings.save(replace(FULL, external_id="never opened"), START)
+    opened("read", 1), opened("read after", 2), opened("said nothing", 3, BARE)
+    listings.close(opened("sold", 4), LATER)
+    listings.silent(opened("silent since", 5), LATER)
+    opened("elsewhere", 6, replace(FULL, source="ailleurs"))
+    assert [one.external_id for one in listings.last_read("exemple", 9)] == ["read after", "read"]
+    assert [one.external_id for one in listings.last_read("exemple", 1)] == ["read after"]
+
+
+def test_a_listing_that_nobody_has_seen_for_a_month_is_out_of_sight(store):
+    """Its site is turned off, refuses Scout, or is no longer one of those that it reads."""
+    listings = store.listings
+
+    def withdrawn_at(name):
+        return listings.find("safti", name).withdrawn_at
+
+    def days(number):
+        return START + timedelta(days=number)
+
+    worked_daily(store, days(40), days=40)
+    for name in ("seen", "lost"):
+        listings.save(replace(BARE, source="safti", external_id=name), START)
+    listings.still_online([listings.find("safti", "seen").id], days(20))
+    listings.lose_sight(days(30))
+    assert withdrawn_at("lost") is None
+    for day in (31, 40):  # it keeps the first date
+        listings.lose_sight(days(day))
+        assert (withdrawn_at("seen"), withdrawn_at("lost")) == (None, days(31))
+    listings.still_online([listings.find("safti", "lost").id], days(41))
+    assert withdrawn_at("lost") is None
+
+
+def test_back_from_a_month_away_nothing_is_lost_of_sight(store):
+    """Nobody was there to ask. Sites have a week of work to answer, whatever its dates."""
+    listing = store.listings.save(replace(BARE, source="safti"), START).listing
+    back = START + timedelta(days=31)
+    worked_daily(store, START, days=9)
+    store.runs.start("sites", back)
+    for day in range(7):
+        store.listings.lose_sight(back + timedelta(days=2 * day))
+        assert store.listings.get(listing.id).withdrawn_at is None
+        failed = store.runs.start("sites", back + timedelta(days=2 * day + 1))
+        store.runs.finish(failed, RunOutcome.FAILED, RunReport(), back)
+        worked_daily(store, back + timedelta(days=2 * day), days=1)
+    store.listings.lose_sight(back + timedelta(days=12))
+    assert store.listings.get(listing.id).withdrawn_at == back + timedelta(days=12)
 
 
 def test_a_withdrawn_listing_keeps_its_first_date_and_may_come_back(listings):
@@ -386,6 +512,20 @@ def test_a_sale_that_fell_through_is_looked_at_again_after_a_week(listings):
     listings.save(FULL, back, whole_page=True)
     listings.still_online([listing.id], back + timedelta(hours=2))
     assert listings.get(listing.id).opened_at == back, "it is open and stays so"
+
+
+def test_a_home_sold_since_the_first_look_is_left_alone_for_a_month(listings):
+    """Some sites leave what they sold in their list for years."""
+    listing = listings.save(FULL, START).listing
+    listings.close(listing.id, START)
+    listings.still_online([listing.id], START + timedelta(days=29))
+    assert listings.get(listing.id).withdrawn_at == START
+    back = START + timedelta(days=31)
+    listings.still_online([listing.id], back)
+    assert [one.id for one in listings.unopened("exemple")] == [listing.id]
+    listings.close(listing.id, back)  # sold again, the second time
+    listings.still_online([listing.id], back + timedelta(days=29))
+    assert listings.unopened("exemple") == []
 
 
 @pytest.mark.parametrize(
@@ -593,6 +733,19 @@ def test_a_field_lost_while_claude_was_reading_is_still_looked_for(store, add):
     store.listings.save(page, START, whole_page=True)
     store.listings.save(replace(page, facts=(PRICE_FIELD,)), LATER, whole_page=True)
     assert store.listings.read(shown, [GARDEN_READ], LATER).read_at == LATER, "Claude said it"
+
+
+def test_a_reading_that_belies_a_field_is_followed_by_another(store, add):
+    """« 3 pièces » in a field, « 3 chambres » in the text: Claude was told to leave the rooms."""
+    page = replace(FULL, external_id=add().external_id, facts=(THREE_ROOMS, PRICE_FIELD))
+    shown = store.listings.save(page, START, whole_page=True).listing
+    found = Fact("bedrooms", 3, TEXT, "3 chambres")
+    assert store.listings.read(shown, [found], LATER).read_at is None
+    again = store.listings.get(shown.id)
+    assert unread(store) == [shown.external_id]
+    assert store.listings.read(again, [found, ROOMS_READ], LATER).read_at == LATER
+    assert store.listings.get(shown.id).known.rooms == 5
+    assert store.listings.read(again, [found], LATER).read_at == LATER, "once is enough"
 
 
 def test_a_page_that_loses_a_field_gets_another_chance_too(store, add):

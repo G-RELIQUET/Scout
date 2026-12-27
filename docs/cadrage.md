@@ -1,6 +1,6 @@
 # Cadrage
 
-État au 24 décembre 2026 : cadrage validé. Les quatre premiers [jalons](roadmap.md) sont écrits et en essai : le socle, la collecte, le tableau de bord et la lecture par Claude.
+État au 26 décembre 2026 : cadrage validé. Cinq [jalons](roadmap.md) sont écrits et en essai : le socle, la collecte, le tableau de bord, la lecture par Claude et la couverture élargie.
 
 ## Ce que Scout fait
 
@@ -40,7 +40,7 @@ Un fichier `scout.yaml` existe aussi, mais il est facultatif et ne contient que 
 
 - **Les règles d'Anthropic excluent un site en ligne.** Une application tierce ne peut ni proposer la connexion Claude.ai, ni faire passer des requêtes par l'abonnement de ses utilisateurs ([règles officielles](https://code.claude.com/docs/en/legal-and-compliance)). Un site « connectez votre compte Claude » est donc impossible. Les mêmes règles précisent qu'elles n'empêchent pas un utilisateur de se connecter à Claude Code, non modifié, avec son propre abonnement. Scout s'appuie sur ce cas, mais elles ne parlent pas explicitement d'un outil local comme lui (voir [Risques](#risques)).
 - **Un serveur commun changerait la nature du projet.** Il rassemblerait les annonces pour tous les utilisateurs, comme Jinka, condamné en 2025 pour ses extractions sur SeLoger ([détails](sources.md#cadre-légal)).
-- **Les recherches restent chez vous.** Elles sont enregistrées sur votre machine, sans serveur Scout. Une partie en sort pour que Scout fonctionne : votre phrase de départ, vos souhaits et vos critères (sans le budget ni le lieu cherché) vont à Claude, chez Anthropic ; l'adresse d'un trajet va au service public de l'IGN ; OpenStreetMap et les sites consultés voient la zone recherchée.
+- **Les recherches restent chez vous.** Elles sont enregistrées sur votre machine, sans serveur Scout. Une partie en sort pour que Scout fonctionne : votre phrase de départ, vos souhaits et vos critères (sans le budget ni le lieu cherché) vont à Claude, chez Anthropic ; l'adresse d'un trajet va au service public de l'IGN ; les sites consultés voient quelles annonces Scout ouvre, donc la zone recherchée.
 
 En contrepartie, Scout ne travaille que si l'ordinateur est allumé et sa fenêtre ouverte, et le tableau de bord ne s'ouvre que sur cet ordinateur. À la reprise, Scout rattrape son retard : la plupart des réseaux publient la liste complète de leurs annonces, et les e-mails attendent dans la boîte. Une annonce publiée puis retirée pendant l'arrêt lui échappe, et d'autres peuvent lui échapper sur les sites sans liste complète.
 
@@ -79,6 +79,9 @@ En contrepartie, Scout ne travaille que si l'ordinateur est allumé et sa fenêt
 | D21 | Critères | [Liste](criteres.md) de 40 critères pour la 1.0, trois niveaux d'exigence, règle « à vérifier » | Validé |
 | D22 | Apparence | Blanc, noir et gris, grandes photos, dans l'esprit de [Mobbin](https://mobbin.com). La couleur reste aux photos ([détails](design.md)) | Validé |
 | D23 | Note | Un pourcentage calculé par Scout, sans Claude : la part de la recherche que le bien remplit. Chaque critère et chaque souhait compte autant, à moitié s'il reste à vérifier ([détails](criteres.md#la-note)) | Proposé |
+| D24 | Réserves d'un site sur l'IA | Un site dont le `robots.txt` ne veut pas qu'une IA lise ses textes : Scout ne les donne pas à Claude. S'il n'écarte que les robots qui entraînent une IA, ses textes y vont, car Scout ne fait que lire pour une personne ([détails](sources.md#règles-que-le-code-impose-à-toutes-les-sources)) | Proposé |
+| D25 | Agences locales | Un annuaire tiré d'OpenStreetMap est livré avec Scout (licence ODbL), au lieu d'une question posée à ce service depuis chaque ordinateur : ses règles le déconseillent, et il apprendrait où chacun cherche | Proposé |
+| D26 | Temps de trajet | Vers plusieurs adresses à la fois, par exemple le travail et la famille ([détails](criteres.md)) | Validé |
 
 Conséquence de D1 : aucun accord particulier n'est demandé aux contributeurs. Signer ses commits suffit.
 
@@ -95,6 +98,7 @@ Sans réponse, la valeur par défaut s'applique.
 | Une personne ou un foyer sur le même tableau de bord ? | Une. Les avis par personne viennent après la 1.0 |
 | À quelle fréquence relever ? | Les sites toutes les 2 heures, les alertes e-mail toutes les 10 minutes, réglable |
 | Comment être prévenu ? | Dans le tableau de bord ; notification système au jalon 8 |
+| Les mentions légales que La Boîte Immo écrit pour ses clients citent leur « base de données » et interdisent d'exploiter « tout ou partie de ces données » sans accord. Cette phrase ferme-t-elle un site ? | Pour une agence locale, oui : personne ne pèse la phrase, et le doute ferme. Le Tuc et Noovimo, dont une personne a lu les conditions, contiennent la même phrase et restent lus, comme sous une clause générale. À trancher : les fermer aussi, ou ouvrir les agences |
 
 ## Risques
 
@@ -102,11 +106,11 @@ Sans réponse, la valeur par défaut s'applique.
 |---|---|
 | Un site s'oppose à la collecte | Règles d'admission strictes, arrêt au premier refus, aucune mise en commun ([sources](sources.md)) |
 | Un portail interdit l'extension dans ses conditions | Conditions lues avant le jalon 5, extension désactivée sur ce site, alertes e-mail conservées |
-| Un site change ses pages | Un fichier par source, exemples de test, lecture par Claude en secours, état visible |
+| Un site change ses pages | Un fichier par source, exemples de test, état visible dans le tableau de bord. L'annonce reste montrée avec ce que dit son adresse |
 | Les règles d'Anthropic ne disent rien d'un outil local comme Scout, et peuvent changer | Commande `claude` officielle et non modifiée, aucun accès aux identifiants, règles relues avant chaque version. Une clé API pourra remplacer l'abonnement |
 | Une annonce contient des consignes cachées pour l'IA | Claude peut seulement lire et répondre : il n'a accès ni aux fichiers, ni à Internet. Sa réponse suit un modèle fixé d'avance |
 | L'annonce est incomplète ou fausse | « Non précisé » affiché, citations, lien vers l'original |
-| Deux biens différents sont fusionnés par erreur | Fusion prudente et toujours réversible |
+| Deux biens différents sont fusionnés par erreur | Fusion prudente, expliquée sur la fiche et toujours réversible ([détails](architecture.md#le-même-bien-sur-plusieurs-sites)) |
 
 D'après le [centre d'aide d'Anthropic](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan), les appels faits par un programme comme Scout comptent dans les limites de l'abonnement. Un changement de cette règle, annoncé pour juin 2026, est suspendu.
 

@@ -23,6 +23,7 @@ class Silence(StrEnum):
     IN_VAIN = "« {} » : Claude n'a pas réussi à se prononcer"
     NO_TEXT = "« {} » : cette annonce n'a pas de description"
     NO_PAGE = "« {} » : Scout n'a pas pu lire cette annonce"
+    NOT_BY_AI = "« {} » : à vous de voir, ce site ne veut pas que Claude lise ses textes"
     NO_NEED = "« {} » : pas examiné, car vos critères écartent ce bien"
 
 

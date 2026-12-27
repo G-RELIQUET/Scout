@@ -51,10 +51,12 @@ def later_pass(tmp_path) -> World:
     world.limit = 3  # « late » has to wait
     world.collect()
     assert world.listing("late", "un").opened_at is None
+    del first.adverts["sold"]
+    world.limit = 0
+    world.collect(after=HOUR)  # missing once already
     world.limit = 300
     world.clock.computer_sleeps(DAY + HOUR)
     world.search(NANTES_AND_REZE, id=1)
-    del first.adverts["sold"]
     first.sell("kept", kind="house-4", price=280_000)  # another address, another price
     first.adverts["gone"].at_the_door = PageGoneError("Cette page n'existe plus.")
     first.sell("fresh")

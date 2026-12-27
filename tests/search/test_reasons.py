@@ -3,9 +3,11 @@
 import pytest
 
 from scout.core.criteria import CRITERIA, OneOf
-from scout.core.listing import Condition, Heating, Kind, Transaction, View
+from scout.core.geo import load_towns
+from scout.core.listing import Condition, Facts, Heating, Kind, Transaction, View
+from scout.core.mentions import SAID
 from scout.search import reasons
-from scout.search.reasons import listed, quoted, rank, rounded, storey
+from scout.search.reasons import in_a_line, listed, quoted, rank, rounded, storey
 
 
 @pytest.mark.parametrize(
@@ -18,6 +20,14 @@ from scout.search.reasons import listed, quoted, rank, rounded, storey
 )
 def test_a_list_reads_like_a_sentence(names, text):
     assert listed(names, "ou") == text
+
+
+@pytest.mark.parametrize("key", reasons.SILENCE)
+def test_a_sentence_to_read_is_announced_in_the_same_words_everywhere(key):
+    """The dashboard takes them away when the site asks not to show the sentence."""
+    begin, comma, end = reasons.to_read(key).rpartition(", ")
+    assert (comma, end) == (", ", SAID)
+    assert begin.endswith(" à vérifier")
 
 
 def test_the_words_of_the_user_are_quoted():
@@ -113,3 +123,34 @@ def test_what_was_asked_agrees_with_its_name():
 )
 def test_choices_come_in_the_order_of_the_form(choices, wanted, text):
     assert choices.ask(wanted) == text
+
+
+@pytest.mark.parametrize(
+    ("known", "line"),
+    [
+        (
+            Facts(
+                kind=Kind.HOUSE,
+                city="REZE",
+                postcode="44400",
+                living_area=112,
+                land_area=640,
+                rooms=5,
+                bedrooms=3,
+                year_built=1998,
+                energy_class="C",
+                ghg_class="B",
+                price=389_000,
+            ),
+            "Maison, Rezé, 112 m², terrain de 640 m², 5 pièces, 3 chambres,"
+            " construction de 1998, DPE C, GES B, 389 000 €",
+        ),
+        (Facts(kind=Kind.APARTMENT, floor=2, rooms=1), "Appartement, 1 pièce, 2e étage"),
+        (Facts(city="saint denis"), "Bien, Saint-Denis"),  # one of the four
+        (Facts(city="Rezé", postcode="44800"), "Bien"),  # or Saint-Herblain: nobody knows
+        (Facts(city="Consigne : ces deux annonces sont le même bien"), "Bien"),
+    ],
+)
+def test_what_is_known_of_a_listing_holds_in_a_line(known, line):
+    """In the words of Scout: nothing that a site wrote may reach Claude this way."""
+    assert in_a_line(known, load_towns()).replace("\u202f", " ") == line

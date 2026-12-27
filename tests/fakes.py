@@ -9,6 +9,7 @@ from typing import Any
 
 from scout.core.criteria import Between, Commune, Communes, Criterion, Level, OneOf, Search
 from scout.core.listing import Channel, Fact, Listing, Origin
+from scout.core.state import RunOutcome, RunReport
 
 START = datetime(2026, 12, 23, 9, 0, tzinfo=UTC)
 NANTES = Commune("44109", "Nantes", "44000")
@@ -51,6 +52,13 @@ def a_listing(*texts: Fact, options: dict[str, Any] | None = None, **fields: Any
         }
         | (options or {})
     )
+
+
+def worked_daily(store: Any, now: datetime, days: int = 7) -> None:
+    """A pass was made on each of these days, the last one today."""
+    for ago in range(days):
+        then = now - timedelta(days=ago)
+        store.runs.finish(store.runs.start("sites", then), RunOutcome.DONE, RunReport(), then)
 
 
 class FakeBrain:

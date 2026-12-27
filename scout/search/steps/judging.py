@@ -1,11 +1,12 @@
-"""Step 4: each property held against the searches, as they are at that very moment."""
+"""Step 4: each home held against the searches, as they are at that very moment."""
 
 import logging
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from threading import Lock
 from types import MappingProxyType
 
 from scout.core.criteria import Level, Search
+from scout.core.home import as_one
 from scout.core.listing import Listing
 from scout.core.verdict import Finding, Judgment, Opinion, Outcome, Verdict
 from scout.search.rules import highest_price, scope_of
@@ -24,11 +25,11 @@ _ONE_AT_A_TIME = Lock()
 
 
 async def judge_again(kit: Kit) -> int:
-    """Hold every online listing against every active search. Returns how many verdicts changed.
+    """Hold every home for sale against every active search. Returns how many verdicts changed.
 
     Done at the end of a pass, because the age of a listing changes by itself, and as
     soon as a search is modified: from the facts already stored, without opening a page.
-    A listing outside the zone of a search doesn't concern it, and gets no verdict.
+    A home outside the zone of a search doesn't concern it, and gets no verdict.
     Works in a thread, by batches: the loop goes on beating.
     """
     changed, last = 0, 0
@@ -39,16 +40,18 @@ async def judge_again(kit: Kit) -> int:
 
 
 def judge_property(kit: Kit, property_id: int) -> None:
-    """Hold one property against every active search."""
+    """Hold one home against every active search, on all that its listings say of it.
+
+    The property of a listing that was put with others leads to the one where they are.
+    """
     with _ONE_AT_A_TIME:
-        listing = speaks_for(kit, property_id)
-        _judge(kit, [listing] if listing else [])
+        estate = kit.store.board.estate(property_id)
+        _judge(kit, [] if estate is None else [estate.listings])
 
 
-def speaks_for(kit: Kit, property_id: int) -> Listing | None:
-    """The listing on which a property is judged: the first one online. None: it has none."""
-    listings = kit.store.board.estate(property_id).listings
-    return next((one for one in listings if one.withdrawn_at is None), None)
+def for_sale(listings: Iterable[Listing]) -> list[Listing]:
+    """Those still online: the only ones that speak for their home."""
+    return [one for one in listings if one.withdrawn_at is None]
 
 
 def active_searches(kit: Kit) -> list[tuple[Search, Target]]:
@@ -70,34 +73,54 @@ def almost_affordable(searches: Sequence[tuple[Search, Target]], listing: Listin
 
 
 def _judge_batch(kit: Kit, after: int) -> tuple[int, int | None]:
-    """How many verdicts changed, and the last listing judged. None once there are no more."""
+    """How many verdicts changed, and the last home judged. None once there are no more."""
     with _ONE_AT_A_TIME:
-        listings = kit.store.listings.online(after, _BATCH)
-        return _judge(kit, listings), listings[-1].id if listings else None
+        homes = kit.store.board.for_sale(after, _BATCH)
+        return _judge(kit, homes), homes[-1][0].property_id if homes else None
 
 
-def _judge(kit: Kit, listings: Sequence[Listing]) -> int:
-    """One listing for each property: until milestone 6, none has a second one."""
-    if not listings:
+def _judge(kit: Kit, homes: Iterable[Sequence[Listing]]) -> int:
+    """Each home on its listings still online, ``in_order``. One that has none is left as it is."""
+    online = {home[0].property_id: home for each in homes if (home := for_sale(each))}
+    if not online:
         return 0
-    changed, homes = 0, [one.property_id for one in listings]
-    opinions = kit.store.opinions.of([one.id for one in listings])
+    changed, whole = 0, {key: as_one(home) for key, home in online.items()}
+    said = kit.store.opinions.of([one.id for home in online.values() for one in home])
+    opinions = {key: _opinions(home, said) for key, home in online.items()}
+    reserved = kit.store.sources.reserved()
     for search, target in active_searches(kit):
-        in_vain = kit.store.matches.given_up(search.id, homes)
+        in_vain = kit.store.matches.given_up(search.id, online)
         verdicts = {
-            one.property_id: _verdict(
-                kit, search, target, one, opinions.get(one.id, {}), _silence(one, in_vain)
+            key: _verdict(
+                kit, search, target, whole[key], opinions[key], _silence(home, in_vain, reserved)
             )
-            for one in listings
+            for key, home in online.items()
         }
         changed += kit.store.matches.save(search.id, verdicts, kit.clock.now())
     return changed
 
 
-def _silence(listing: Listing, in_vain: Collection[int]) -> Silence:
-    if listing.opened_at is not None and not listing.description:
-        return Silence.NO_TEXT if listing.page_read else Silence.NO_PAGE
-    return Silence.IN_VAIN if listing.property_id in in_vain else Silence.NOT_YET
+def _opinions(
+    home: Sequence[Listing], said: Mapping[int, Mapping[str, Opinion]]
+) -> Mapping[str, Opinion]:
+    """By wish, that of the first listing whose text settles it, else of the first asked about."""
+    found: dict[str, Opinion] = {}
+    for one in home:
+        for wish, opinion in said.get(one.id, {}).items():
+            if wish not in found or found[wish].finding is Finding.UNKNOWN:
+                found[wish] = opinion
+    return found
+
+
+def _silence(
+    home: Sequence[Listing], in_vain: Collection[int], reserved: Collection[str]
+) -> Silence:
+    texts = [one for one in home if one.description]
+    if not texts and home[0].opened_at is not None:
+        return Silence.NO_TEXT if home[0].page_read else Silence.NO_PAGE
+    if all(one.source in reserved for one in texts or home):
+        return Silence.NOT_BY_AI
+    return Silence.IN_VAIN if home[0].property_id in in_vain else Silence.NOT_YET
 
 
 def _verdict(

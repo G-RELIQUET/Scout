@@ -39,6 +39,10 @@ class StoreError(ScoutError):
     """The database can't be opened, upgraded, read or written."""
 
 
+class SortedAlreadyError(StoreError):
+    """This home was put with another one, that the user has sorted: their page is too old."""
+
+
 class AlreadyRunningError(ScoutError):
     """Another one already works on this data folder."""
 
@@ -96,7 +100,7 @@ class SiteChangedError(SourceError):
 
 
 class PageClosedError(SourceError):
-    """``robots.txt`` asks robots not to open this address."""
+    """``robots.txt`` asks robots not to open this address, or Scout never opens its site."""
 
 
 class PageGoneError(SourceError):
@@ -105,6 +109,10 @@ class PageGoneError(SourceError):
 
 class SoldError(PageGoneError):
     """The page is there, and it is the one that says so: sold, under offer, withdrawn."""
+
+
+class NoHomeError(PageGoneError):
+    """The page is there, and it is no home for sale: a rental, a garage, a shop, a plan."""
 
 
 class DailyLimitError(SourceError):

@@ -8,10 +8,8 @@ from bs4 import BeautifulSoup
 
 from scout.core.errors import PageGoneError, SiteChangedError, SoldError
 from scout.core.french import bare
-from scout.core.geo import distance, load_towns
 from scout.core.listing import (
     Channel,
-    Facts,
     Kind,
     ListingDraft,
     Origin,
@@ -23,15 +21,9 @@ from scout.core.listing import (
 from scout.core.state import SourceInfo
 from scout.search.sources import labels
 from scout.search.sources.base import CHANGED, GONE, Page, says_less
+from scout.search.sources.nuxt import nuxt_data
 from scout.search.sources.sitemap import SitemapSource
-from scout.search.sources.structured import (
-    dig,
-    dig_list,
-    embedded_json,
-    json_ld,
-    of_type,
-    read_html,
-)
+from scout.search.sources.structured import dig, dig_list, json_ld, of_type, read_html
 from scout.search.sources.text import facts, moment, plain, web_addresses
 
 KINDS = {
@@ -46,8 +38,6 @@ ADDRESS = re.compile(
     r"(?:-([0-9]+)-pieces?)?-(?:([0-9]{5})-)?([^/?#]+?)(?:-([0-9]+)m2)?/r([0-9]+(?:-[0-9]+)?)/?"
 )
 
-_WRAPPERS = {"Reactive", "ShallowReactive", "Ref", "ShallowRef"}
-_FARTHEST = 30  # kilometres between a home and the centre of its town
 _SIZE = "?format=auto&width=1170"  # one that its pages ask for: without any, no photo
 
 
@@ -106,7 +96,6 @@ class Iad(SitemapSource):
         kind = lead.known.kind
         city = dig(record, "location", "place") or dig(home, "address", "addressLocality")
         postcode = dig(record, "location", "postcode") or dig(home, "address", "postalCode")
-        latitude, longitude = _position(dig(record, "location"), city, postcode)
         areas = {dig(one, "type"): dig(one, "value") for one in dig_list(record, "surfaceList")}
         floor_size = dig(home, "floorSize", "value")
         if kind is Kind.LAND:
@@ -137,8 +126,8 @@ class Iad(SitemapSource):
                 detached=labels.detached(_typed(features, "joint-ownership-side")[0]),
                 city=city,
                 postcode=postcode,
-                latitude=latitude,
-                longitude=longitude,
+                latitude=dig(record, "location", "latitude"),
+                longitude=dig(record, "location", "longitude"),
                 price=dig(record, "prices", "formattedMain")
                 or dig(of_type(items, "Offer"), "price"),
                 condo_fees=dig(record, "coOwnership", "annualFees"),
@@ -157,7 +146,7 @@ class Iad(SitemapSource):
                     }
                 ),
                 pool=_has(texts, "piscine") or None,
-                parking_spaces=_count(texts, r"(?:places? de )?(?:parkings?|garages?|box)"),
+                **labels.parking(*_each(texts, r"(?:places? de )?(?:parkings?|garages?|box)")),
                 storage_rooms=labels.ticked(
                     {
                         StorageRoom.CELLAR: _has(texts, "caves?"),
@@ -176,44 +165,12 @@ class Iad(SitemapSource):
         )
 
 
-def unflatten(values: Any) -> Any:
-    """What Nuxt writes in « __NUXT_DATA__ »: a list whose items name each other by their rank.
-
-    The first one is the whole. What leads nowhere, or back to itself, is None, and so
-    is a kind of value that Scout has no use for (dates, sets).
-    """
-    built: dict[int, Any] = {}
-
-    def at(rank: Any) -> Any:
-        if type(rank) is not int or not isinstance(values, list) or not 0 <= rank < len(values):
-            return None
-        if rank not in built:
-            built[rank] = None  # for a loop
-            built[rank] = build(values[rank])
-        return built[rank]
-
-    def build(value: Any) -> Any:
-        if isinstance(value, dict):
-            return {key: at(rank) for key, rank in value.items()}
-        if not isinstance(value, list):
-            return value
-        if value and isinstance(value[0], str):
-            return at(value[1]) if value[0] in _WRAPPERS and len(value) > 1 else None
-        return [at(rank) for rank in value]
-
-    return at(0)
-
-
 def _record(soup: BeautifulSoup, reference: str) -> dict[str, Any]:
     """The listing as the page hands it to its own scripts: fuller, but it may change any day.
 
     Empty when it isn't there.
     """
-    try:
-        sent = unflatten(embedded_json(soup, "script#__NUXT_DATA__"))
-    except RecursionError:
-        return {}
-    for query in dig_list(sent, "data", "vue-query-state", "queries"):
+    for query in dig_list(nuxt_data(soup), "data", "vue-query-state", "queries"):
         record = dig(query, "state", "data")
         found = _word(dig(record, "propertyListingRef"))
         if found.split("-")[0] == reference.split("-")[0]:
@@ -233,10 +190,15 @@ def _typed(features: list[Any], start: str) -> list[Any]:
     return found or [None]
 
 
-def _count(texts: list[str], word: str) -> int | None:
-    """How many the features announce: « 2 salles d'eau » is 2, « Parking » is 1. None for none."""
+def _each(texts: list[str], word: str) -> list[str | bool]:
+    """How many each of these features announces: « 2 salles d'eau » is 2. « Parking » is True."""
     found = [re.fullmatch(rf"(?:([0-9]{{1,3}}) )?(?:{word})", text) for text in texts]
-    return sum(int(match[1] or 1) for match in found if match) or None
+    return [match[1] or True for match in found if match]
+
+
+def _count(texts: list[str], word: str) -> int | None:
+    """How many in all, when a word without a number is one. None for none."""
+    return sum(int(one) for one in _each(texts, word)) or None
 
 
 def _has(texts: list[str], word: str) -> bool:
@@ -248,17 +210,3 @@ def _class(record: dict[str, Any], name: str) -> Any:
     diagnosis = dig(record, "epcGes", name)
     status = _word(dig(diagnosis, "status"))  # « available », « available-excessive »
     return dig(diagnosis, "class") if status.startswith("available") else None
-
-
-def _position(location: Any, city: Any, postcode: Any) -> tuple[Any, Any]:
-    """The coordinates, when they are near the town: the site puts some in another region."""
-    latitude, longitude = dig(location, "latitude"), dig(location, "longitude")
-    if not all(type(value) in (int, float) for value in (latitude, longitude)):
-        return None, None
-    if not isinstance(city, str) or not isinstance(postcode, str):
-        return None, None
-    towns = load_towns().of(Facts(city=city, postcode=postcode))
-    near = any(
-        distance(latitude, longitude, town.latitude, town.longitude) <= _FARTHEST for town in towns
-    )
-    return (latitude, longitude) if near else (None, None)

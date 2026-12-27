@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Agence Exemple</title>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "RealEstateAgent", "name": "Agence Exemple", "address": {"@type": "PostalAddress", "addressLocality": "Nantes", "postalCode": "44000"}}</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": ["RealEstateListing"],
+  "name": "Maison 6 pièces",
+  "datePosted": "2026-12-04T09:30:00+01:00",
+  "image": [
+    "https://cdn.example/photos/77-1.jpg?w=1200",
+    {"@type": "ImageObject", "url": "https://cdn.example/photos/77-2.jpg?w=1200"},
+    "http://cdn.example/photos/77-3.jpg"
+  ],
+  "mainEntity": {
+    "@type": "House",
+    "floorSize": {"@type": "QuantitativeValue", "value": 141, "unitCode": "MTK"},
+    "numberOfBedrooms": 4,
+    "address": {"@type": "PostalAddress", "addressLocality": "SAINT-HERBLAIN", "postalCode": "44800"},
+    "additionalProperty": [
+      {"@type": "PropertyValue", "name": "Surface terrain", "value": 730},
+      {"@type": "PropertyValue", "name": "Classe énergie", "value": "C"},
+      {"@type": "PropertyValue", "name": "Classe climat", "value": "A"},
+      {"@type": "PropertyValue", "name": "Référence", "value": "EX-77"}
+    ]
+  },
+  "offers": {"@type": "Offer", "price": 1, "priceCurrency": "EUR", "availability": "https://schema.org/InStock"}
+}
+</script>
+</head>
+<body>
+<div id="root"></div>
+<div hidden id="S:0">
+  <h1>Maison d'architecte ouverte sur le parc</h1>
+  <p><span>6 pièces</span> <span>141,60 m²</span></p>
+  <p>Prix : 485 000 €</p>
+  <div>
+    <p>Dessinée en 2008 par son premier propriétaire, cette maison de plain-pied regarde le parc par toutes ses baies.</p>
+    <p>Le séjour prolonge la terrasse, la cuisine est ouverte et les quatre chambres se partagent deux salles d'eau.</p>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,29 @@
+{
+ "prodId": {
+  "VM99008": {
+   "prod_ref": "VM99008", "prod_type": "house", "title": {"fr": "Une autre maison, vendue"},
+   "details": {"fr": "Une autre annonce, qui ressemble à celle-ci."}, "city": "Vertou", "cp": "44120",
+   "surface": 92, "land": 310, "rooms": 4, "works": 4, "heat": [1], "heat_type": 1, "promo": 1001,
+   "photos": ["https://img.netty.example/16/VM99008/VM99008_1_original.jpg"]
+  },
+  "VM99011": {
+   "prod_ref": "VM99011", "ref": "9911", "prod_type": "house", "type_house": "01",
+   "title": {"fr": "Au bout d’un chemin creux"}, "title_auto": "Maison 5 pièces à Vertou",
+   "details": {"fr": "Séjour avec poêle, cuisine à reprendre.<br>À l’étage, quatre chambres.<br>Camille Exemple, 06 39 98 12 34"},
+   "legal": {"fr": "Honoraires à la charge du vendeur. <br>Classe énergie E, Classe climat D Les informations sur les risques auxquels ce bien est exposé sont disponibles sur le site Géorisques."},
+   "city": "Vertou", "cp": "44120", "geoloc": {"approx": true, "latitude": "47.169000", "longitude": "-1.470000", "radius": 1},
+   "surface": 118.4, "land": 640, "rooms": 5, "rooms2": 4, "sdb": 1, "sde": 1,
+   "floor": 0, "floors": 0, "storey": 2, "lift": 0, "balcony": 0, "balcony2": 0, "terrasse2": 20,
+   "garden": 1, "garden2": 520, "pool": 2, "cave": 2, "attic": 1, "park_int": 1, "park_ext": 2,
+   "exposition": 5, "view": 0, "works": 2, "heat": [4, 5], "heat_type": 1, "year": 1974,
+   "charges": 0, "promo": 0, "transact": 1, "time_online": 1793865600,
+   "photos": ["https://img.netty.example/16/VM99011/VM99011_1_original.jpg", "https://img.netty.example/16/VM99011/VM99011_2_original.jpg"]
+  }
+ },
+ "agenceId": {"99": {"name": "Agence Exemple", "tel": "+33 6 39 98 56 78"}},
+ "userId": {"9901": {"name": "Camille Exemple", "mail": "camille@agence.example"}},
+ "type": {
+  "exposition": {"5": {"label": {"fr": "Sud", "en": "South"}, "value": 5, "place": 0}},
+  "works": {"2": {"label": {"fr": "A rafraîchir", "en": "To refresh"}, "value": 2, "place": 0}}
+ }
+}

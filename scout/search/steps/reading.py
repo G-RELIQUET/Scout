@@ -1,24 +1,32 @@
-"""Steps 5 and 8: descriptions read by Claude, then homes held against the free wishes.
+"""Steps 5, 6 and 8: descriptions read by Claude, listings that only their texts can tell
+apart, then homes held against the free wishes.
 
 One question at a time, each about several listings. What Claude answers is saved and judged
 at once, so that a pass may end after any of them: the next one starts again from the database.
 """
 
 import logging
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from functools import partial
 from typing import Generic, TypeVar
 
+from scout.brain.compare_listings import Pair, how_many_pairs, worth_asking
 from scout.brain.prompts import AT_ONCE, how_many
+from scout.brain.proofs import quoted
 from scout.brain.schemas import UNUSABLE, Reading, Sheet, Weighing
 from scout.brain.score_listing import Home
 from scout.core.criteria import Search
 from scout.core.errors import BrainReplyError, ScoutError
-from scout.core.listing import Listing, Origin
+from scout.core.home import as_one
+from scout.core.listing import Listing, Origin, strongest
+from scout.core.pairs import Comparison, Likeness
 from scout.core.state import RunReport
-from scout.search.steps.judging import judge_property, speaks_for
+from scout.core.verdict import Finding, Opinion
+from scout.search.reasons import in_a_line
+from scout.search.steps.grouping import find_home, settle
+from scout.search.steps.judging import for_sale, judge_property
 from scout.search.steps.kit import Kit, aside
 
 log = logging.getLogger(__name__)
@@ -28,6 +36,7 @@ AT_A_STRETCH = timedelta(minutes=30)
 
 CONTROL = Sheet("Maison", "Maison de 5 pièces avec jardin.")
 """An invented listing, that Claude can always read when it is at work."""
+CONTROL_PAIR = Pair(CONTROL, CONTROL, ("Maison, 5 pièces", "Maison, 5 pièces"))
 
 T = TypeVar("T")  # something that waits for Claude
 S = TypeVar("S")  # how it is shown
@@ -36,9 +45,10 @@ A = TypeVar("A")  # what is said of it
 
 @dataclass(frozen=True, slots=True)
 class Reader:
-    """The two questions of a pass. ``scout demo`` answers them without Claude."""
+    """The questions of a pass. ``scout demo`` answers them without Claude."""
 
     read: Callable[[Sequence[Sheet]], Awaitable[Mapping[int, Reading]]]
+    compare: Callable[[Sequence[Pair]], Awaitable[Mapping[int, Comparison]]]
     weigh: Callable[[Sequence[Home], Sequence[str]], Awaitable[Mapping[int, Weighing]]]
 
 
@@ -56,7 +66,8 @@ class _Question(Generic[T, S, A]):
 
 @dataclass(frozen=True, slots=True)
 class _Candidate:
-    listing: Listing
+    listings: tuple[Listing, ...]  # all those of the home
+    shown: tuple[Listing, ...]  # to Claude, as one
     home: Home
     wishes: tuple[str, ...]  # those of the search on which Claude has yet to give an opinion
 
@@ -69,7 +80,7 @@ class ReadingPass:
         self._store = kit.store
         self._reader = reader
         self._ending = False
-        self._read = self._weighed = 0  # by the pass in progress
+        self._read = self._joined = self._weighed = 0  # by the pass in progress
 
     def wanted(self) -> bool:
         return self._store.waits_for_claude()
@@ -79,10 +90,12 @@ class ReadingPass:
         self._ending = True
 
     async def run(self) -> RunReport:
-        """Read and weigh in turn, the news first, until nothing waits any more.
+        """Read, compare and weigh in turn, the news first, until nothing waits any more.
 
-        - A listing that was read is judged at once, with what its text says. It is then
+        - A listing that was read is judged at once, with what its text says. Its home is then
           weighed for each search that still wants it: one that is discarded costs nothing.
+        - Two listings that rules can't tell apart are compared, when somebody may look at them
+          and when their texts share something that could tell.
         - A listing without a usable answer is asked about alone: another one may be the cause.
           Without one again, it counts a try, provided that Claude answers the same question
           about an invented listing. When it doesn't, no listing is to blame, and the pass
@@ -90,28 +103,32 @@ class ReadingPass:
         - A home whose sentence was refused is asked about alone as well, once: Claude lends it
           at times what the others have.
         - A search that Claude can't answer about, for one of its wishes, doesn't keep the
-          others waiting: the pass fails once it has done all the rest.
+          others waiting, nor do two listings that it can't compare: the pass fails once it has
+          done all the rest.
         - Raises what ``Brain.ask`` raises when nothing can be asked: the limit is reached,
           nobody is signed in. What was answered before is already saved.
         """
-        self._ending, self._read, self._weighed = False, 0, 0
+        self._ending, self._read, self._joined, self._weighed = False, 0, 0, 0
         until, busy = self._kit.clock.now() + AT_A_STRETCH, True
-        failures: dict[int, Exception] = {}  # by search
+        failures: dict[int | None, Exception] = {}  # by search. None: the pairs of listings
         while busy and self._kit.clock.now() < until:
             busy = await self._read_some()
-            for search in await aside(self._store.searches.all, active_only=True):
-                if search.id in failures:
+            searches = await aside(self._store.searches.all, active_only=True)
+            rest = {None: self._compare_some}
+            rest |= {one.id: partial(self._weigh_some, one) for one in searches}
+            for key, ask in rest.items():
+                if key in failures:
                     continue
                 try:
-                    busy = await self._weigh_some(search) or busy
+                    busy = await ask() or busy
                 except Exception as error:
                     if _claude_is_out(error):
                         raise
-                    log.warning("search %s can't be weighed: %s", search.id, error)
-                    failures[search.id] = error
+                    log.warning("%s", error if key is None else f"search {key}: {error}")
+                    failures[key] = error
         if failures:
             raise next(iter(failures.values()))
-        return RunReport(read=self._read, weighed=self._weighed)
+        return RunReport(read=self._read, joined=self._joined, weighed=self._weighed)
 
     # Each of these asks one question, at most. False: nothing waited, or the pass is ending.
 
@@ -125,6 +142,19 @@ class ReadingPass:
         )
         waiting = await aside(self._store.listings.unread, AT_ONCE)
         return await self._about(waiting[: how_many(map(_sheet, waiting))], question)
+
+    async def _compare_some(self) -> bool:
+        question = _Question(
+            show=self._pair,
+            ask=self._reader.compare,
+            control=CONTROL_PAIR,
+            keep=self._keep_comparison,
+            give_up=self._not_compared,
+        )
+        waiting = await aside(self._doubts)
+        return await self._about(
+            waiting[: how_many_pairs(list(map(self._pair, waiting)))], question
+        )
 
     async def _weigh_some(self, search: Search) -> bool:
         waiting = await aside(self._candidates, search)
@@ -171,18 +201,48 @@ class ReadingPass:
 
     # Blocking work, for ``aside``.
 
+    def _doubts(self) -> list[tuple[Listing, Listing]]:
+        """Those that Claude could settle. The others stay two homes, without a question."""
+        while waiting := self._store.homes.doubts(AT_ONCE):
+            useful = []
+            for both in waiting:
+                if worth_asking(self._pair(both)):
+                    useful.append(both)
+                else:
+                    self._keep_comparison(both, Comparison(Likeness.UNSURE))
+            if useful:
+                return useful
+        return []
+
     def _candidates(self, search: Search) -> list[_Candidate]:
-        """The homes to weigh for this search, as Claude is shown them."""
-        found = []
+        """The homes to weigh for this search, as Claude is shown them: with all the texts that
+        it was given to read, one after the other."""
+        found, reserved = [], self._store.sources.reserved()
         for home in self._store.matches.unweighed(search.id, AT_ONCE):
-            listing = speaks_for(self._kit, home)
-            verdict = self._store.matches.of(home).get(search.id)
-            if listing is not None and verdict is not None:
-                known = self._store.opinions.of([listing.id]).get(listing.id, {})
-                wishes = tuple(wish for wish in search.wishes if wish not in known)
-                shown = Home(_sheet(listing), verdict.judgments)
-                found.append(_Candidate(listing, shown, wishes))
+            estate = self._store.board.estate(home)
+            shown = tuple(
+                one
+                for one in for_sale(estate.listings)
+                if one.read_at is not None and one.source not in reserved
+            )
+            verdict = estate.verdicts.get(search.id)
+            if shown and verdict is not None:
+                said = self._store.opinions.of([one.id for one in shown]).values()
+                # One that a text doesn't settle may be settled by a text that came since.
+                wishes = tuple(
+                    wish
+                    for wish in search.wishes
+                    if sum(wish in known for known in said) < len(shown)
+                    and all(_is_open(known.get(wish)) for known in said)
+                )
+                sheet = Home(_sheet(as_one(shown)), verdict.judgments)
+                found.append(_Candidate(estate.listings, shown, sheet, wishes))
         return found
+
+    def _pair(self, both: tuple[Listing, Listing]) -> Pair:
+        one, other = both
+        fields = tuple(in_a_line(listing.known, self._kit.towns) for listing in both)
+        return Pair(_sheet(one), _sheet(other), fields)
 
     def _keep_reading(self, listing: Listing, reading: Reading) -> None:
         if reading.dropped:
@@ -190,15 +250,19 @@ class ReadingPass:
         kept = self._store.listings.read(listing, reading.facts, self._kit.clock.now())
         if kept is not None:  # else its text has changed meanwhile: it is still to be read
             self._read += 1
-            judge_property(self._kit, listing.property_id)
+            self._joined += find_home(self._kit, kept)
+
+    def _keep_comparison(self, both: tuple[Listing, Listing], found: Comparison) -> None:
+        self._joined += settle(self._kit, *both, found)
 
     def _keep_weighing(self, search: Search, one: _Candidate, weighing: Weighing) -> None:
-        listing, now = one.listing, self._kit.clock.now()
-        if not self._store.opinions.save(listing, weighing.opinions, now):
-            return  # its text has changed meanwhile: it is to be read first
-        judge_property(self._kit, listing.property_id)
+        now = self._kit.clock.now()
+        for listing, opinions in _by_listing(one.shown, weighing.opinions):
+            if not self._store.opinions.save(listing, opinions, now):
+                return  # its text has changed meanwhile: it is to be read first
+        judge_property(self._kit, one.listings[0].property_id)
         told, sentence = one.home.judgments, weighing.summary
-        if self._store.matches.weighed(search.id, listing, told, sentence, now):
+        if self._store.matches.weighed(search.id, one.listings, told, sentence, now):
             self._weighed += 1
         else:  # what it was judged on has changed meanwhile. A try, for this never to last
             self._not_weighed(search, one)
@@ -209,14 +273,42 @@ class ReadingPass:
         self._store.listings.not_read([listing.id])
         judge_property(self._kit, listing.property_id)
 
+    def _not_compared(self, both: tuple[Listing, Listing]) -> None:
+        self._store.homes.not_compared(*(listing.id for listing in both))
+
     def _not_weighed(self, search: Search, one: _Candidate) -> None:
-        self._store.matches.not_weighed(search.id, [one.listing.property_id])
-        judge_property(self._kit, one.listing.property_id)
+        home = one.listings[0].property_id
+        self._store.matches.not_weighed(search.id, [home])
+        judge_property(self._kit, home)
 
 
 def _sheet(listing: Listing) -> Sheet:
-    fields = frozenset(fact.name for fact in listing.facts if fact.origin is Origin.FIELD)
-    return Sheet(listing.title, listing.description, fields)
+    """The kind of sale is never said to be known: a field that says « loué » leaves the others
+    out, and they add up."""
+    known = strongest(listing.facts).values()
+    fields = {fact.name for fact in known if fact.origin is Origin.FIELD} - {"sale_forms"}
+    return Sheet(listing.title, listing.description, frozenset(fields))
+
+
+def _is_open(opinion: Opinion | None) -> bool:
+    return opinion is None or opinion.finding is Finding.UNKNOWN
+
+
+def _by_listing(
+    listings: Sequence[Listing], opinions: Iterable[Opinion]
+) -> Iterator[tuple[Listing, list[Opinion]]]:
+    """Each opinion goes with the listing whose words prove it, since it leaves with it. One
+    that no text proves alone is about all of them."""
+    of: dict[int, list[Opinion]] = {listing.id: [] for listing in listings}
+    for opinion in opinions:
+        said_by = [one for one in listings if opinion.quote and _says(one, opinion.quote)]
+        for one in said_by[:1] or listings:
+            of[one.id].append(opinion)
+    return ((listing, of[listing.id]) for listing in listings)
+
+
+def _says(listing: Listing, quote: str) -> bool:
+    return quoted(quote, _sheet(listing).text) is not None
 
 
 def _save(batch: Sequence[T], answers: Mapping[int, A], question: _Question[T, S, A]) -> list[T]:

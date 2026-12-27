@@ -1,7 +1,7 @@
 """What the routes work with."""
 
 from asyncio import Lock
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import Annotated
 
@@ -27,7 +27,7 @@ class Tools:
     web: httpx2.Client  # for one public service, the addresses of the IGN, and nothing else
     brain: Asks  # to turn a sentence into a search. The loop has its own
     demo: Callable[[str], str] | None = None  # see ``serve``
-    turn: Lock = field(default_factory=Lock)  # of the decisions, one at a time
+    turn: Lock = field(default_factory=Lock)  # of what the user decides, one at a time
 
     def photo(self, address: str) -> str:
         """Where the page finds a photo: at its site, or in the drawings of the demonstration."""
@@ -44,6 +44,15 @@ async def _tools(request: Request) -> Tools:
 
 Using = Annotated[Tools, Depends(_tools)]
 """``def inbox(tools: Using, …)`` in a route."""
+
+
+async def in_turn(tools: Using) -> AsyncIterator[None]:
+    """What the user decides, in the order that it comes. Side by side, waiting for the loop to
+    stop writing, the last wish could be written first, and the one before would win.
+    """
+    async with tools.turn:
+        yield
+
 
 _LARGEST = 2**63 - 1  # that SQLite holds. Beyond, the address is wrong: 422
 Id = Annotated[int, Path(le=_LARGEST)]

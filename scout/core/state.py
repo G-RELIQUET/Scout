@@ -45,6 +45,7 @@ class TaskName(StrEnum):
 
     SITES = "sites"  # looks for listings
     READING = "reading"  # has Claude read them, and weigh them
+    AGENCIES = "agencies"  # goes round the sites of the local agencies
 
 
 HEARTBEAT_LOST_AFTER = timedelta(seconds=90)
@@ -78,6 +79,7 @@ class ControlKind(StrEnum):
     RESUME = "resume"
     RUN_NOW = "run_now"
     SEARCH_CHANGED = "search_changed"
+    HOMES_CHANGED = "homes_changed"  # the user has separated listings, or put them back together
     TEST_MAILBOX = "test_mailbox"  # answered from milestone 5
     UNKNOWN = "unknown"  # asked by a newer Scout. Never asked by this one
 
@@ -111,6 +113,7 @@ class RunReport:
     found: int = 0
     new: int = 0
     opened: int = 0
+    joined: int = 0  # listings found to be about a home that Scout already had
     read: int = 0  # descriptions read by Claude
     weighed: int = 0  # homes that got its sentence
     errors: tuple[str, ...] = ()  # French sentences
@@ -146,6 +149,17 @@ class SourceStatus(StrEnum):
     CHANGED = "changed"  # Scout no longer understands it
 
 
+class Texts(StrEnum):
+    """What a site lets be done with its texts, by the signals of its ``robots.txt``.
+
+    Its listings are read and shown in all cases, with what their fields say.
+    """
+
+    FREE = "free"  # it asks for nothing
+    NOT_BY_AI = "not_by_ai"  # none is given to Claude
+    EXTRACT = "extract"  # nor shown whole: the first lines, one photo, and the link
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SourceInfo:
     """A site that this version of Scout can read."""
@@ -171,12 +185,18 @@ class SourceState:
     surveyed_at: datetime | None = None  # its last complete survey
     listed: int | None = None  # sale listings in its whole list then
     unplaced: int | None = None  # those whose town Scout did not recognise: never looked at
+    texts: Texts = Texts.FREE  # as its ``robots.txt`` said the last time
 
 
 class RequestPurpose(StrEnum):
     ROBOTS = "robots"
     LIST = "list"  # a file that lists the listings
-    PAGE = "page"  # the only ones that count in the daily limit
+    RESULTS = "results"  # a page of results: the listings of a town, or a part of them all
+    PAGE = "page"  # the page of a listing
+
+
+PAGES = frozenset({RequestPurpose.RESULTS, RequestPurpose.PAGE})
+"""What a site makes for people to read. The only requests that count in the daily limit."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

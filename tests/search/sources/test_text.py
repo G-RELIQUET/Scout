@@ -1,6 +1,7 @@
 import math
 import time
 from datetime import UTC, datetime, timedelta
+from html import escape
 
 import pytest
 
@@ -85,6 +86,9 @@ def test_what_is_not_a_number_is_none(value):
         ("<style>p {}</style>Maison<script>var a = '<p>';</script>", "Maison"),
         ("Maison<!-- <p>cachée</p> -->", "Maison"),
         ("<![if !supportLists]>Maison<![endif]><?xml:namespace prefix = o />", "Maison"),
+        ('<o:p>Maison</o:p> <st1:City w:st="on">Nantes</st1:City><br\n/>', "Maison Nantes"),
+        ('<a href="/biens" class=vu>Maison</a> <img\nsrc="/1.jpg" alt="Vue" />', "Maison"),
+        ("<span data-label>Maison</span> <video autoplay muted></video>", "Maison"),
     ],
 )
 def test_html_becomes_what_a_person_would_copy(html, expected):
@@ -101,10 +105,17 @@ def test_a_text_without_tags_keeps_its_lines_and_its_signs():
     assert plain(text) == text
 
 
+@pytest.mark.parametrize("text", ["<Maison de 120 m² à 243 000 €>", "<A vendre\nmaison>"])
+def test_words_between_brackets_are_no_tag(text):
+    assert plain(f"<p>{escape(text)}</p>") == " ".join(text.split())
+    assert plain(escape(text)) == text
+
+
 def test_entities_are_read_even_written_twice():
     assert plain("&Eacute;t&eacute; &#233;t&#xE9;") == "Été été"
     assert plain("&amp;eacute;t&amp;eacute;") == "été"
     assert plain("&lt;p&gt;Cave&lt;/p&gt;&lt;p&gt;Garage&lt;/p&gt;") == "Cave\nGarage"
+    assert plain(escape('<a href="/1" class=vu><b>Cave</b></a><img src=1 />')) == "Cave"
 
 
 def test_spaces_and_empty_lines_are_reduced():
@@ -131,6 +142,7 @@ def test_an_accent_written_apart_joins_its_letter():
 def test_a_text_written_to_slow_the_reading_down_does_not(piece):
     start = time.process_time()
     plain(piece * 100_000)
+    plain(f"&lt;a {piece.replace('<', 'b=') * 100_000}&gt;")
     assert time.process_time() - start < 3
 
 
@@ -189,6 +201,67 @@ def test_no_more_photos_than_the_limit():
     addresses = [f"https://a.example/{n}.jpg" for n in range(50)]
     assert web_addresses(addresses) == tuple(addresses[:40])
     assert web_addresses(addresses, limit=3) == tuple(addresses[:3])
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "https://photos.agence.example/1.jpg",
+        "https://cdn-2.my_site.agence.example.:443/1.jpg?size=(300x200)&at=@2x",
+        "https://xn--agence-t-i1a.example/1.jpg",
+        "https://agence-été.example/1.jpg",
+        "https://photos.immo/1.jpg",
+        "https://a.example/192.168.1.1/localhost.jpg",
+    ],
+)
+def test_a_photo_is_on_a_site(address):
+    assert web_addresses([address]) == (address,)
+
+
+@pytest.mark.parametrize(
+    "door",
+    [
+        "192.168.1.1",
+        "192.168.1.1.",
+        "127.0.0.1:8443",
+        "127.1",
+        "2130706433",
+        "0x7f000001",
+        "0x7f.0.0.0x1",
+        "1.1.1.1",  # no agency goes by a number
+        "[::1]",
+        "[::ffff:127.0.0.1]",
+        "localhost",
+        "LOCALHOST.",
+        "localhost.localdomain",
+        "box.LAN",
+        "nas.local",
+        "nas.local.",
+        "router.home",
+        "router.home.arpa",
+        "wiki.corp",
+        "db.internal",
+        "a.example:8443",
+        "a.example:99999",
+        "a.example:x",
+        "a.example@192.168.1.1",
+        "me:secret@a.example",
+        "a.example\\@192.168.1.1",
+        "192.168.1.1%2f.a.example",
+        "192.168.1.1\N{IDEOGRAPHIC FULL STOP}",
+        "a..example",
+        ".example",
+        "",
+        "[",
+    ],
+)
+def test_the_browser_of_the_user_is_never_sent_to_their_own_network(door):
+    """It opens a photo by itself, as soon as the listing is shown."""
+    assert web_addresses([f"https://{door}/reboot?now=1.jpg"]) == ()
+
+
+def test_a_photo_without_a_name_of_site_is_none():
+    assert web_addresses(["https:///192.168.1.1/a.jpg", "https:a.example/a.jpg", "https://"]) == ()
 
 
 def test_a_single_photo_may_come_without_a_list_and_none_as_well():
@@ -280,12 +353,21 @@ def test_no_bedroom_among_several_rooms_is_a_field_left_empty():
     assert found(rooms=5, bedrooms=3) == {"rooms": 5, "bedrooms": 3}
 
 
+def test_a_house_is_on_no_floor():
+    """The one that a site gives is upstairs: « 1er étage » would be said of the whole house."""
+    storey = {"floor": 1, "top_floor": True}
+    assert found(kind="house", **storey) == {"kind": Kind.HOUSE}
+    assert found(kind="apartment", **storey) == {"kind": Kind.APARTMENT, **storey}
+    assert found(**storey) == storey
+
+
 @pytest.mark.parametrize(
     ("name", "lowest", "too_low", "highest", "too_high"),
     [
         ("price", 1_000, 999, 100_000_000, 100_000_001),
         ("living_area", 5, 4.9, 10_000, 10_001),
-        ("land_area", 1, -1, 5_000_000, None),
+        ("land_area", 10, 1, 5_000_000, None),
+        ("condo_fees", 12, 11, 50_000, None),
         ("rooms", 1, -1, 100, 101),
         ("bedrooms", 0, -1, 200, None),
         ("floor", -5, -6, 50, None),

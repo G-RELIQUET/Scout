@@ -1,0 +1,21 @@
+{
+ "prodId": {
+  "VT99001": {
+   "prod_ref": "VT99001", "ref": "99001", "prod_type": "land", "type_land": 1,
+   "title": {"fr": "Terrain plat, à dix minutes des plages"}, "title_auto": "Terrain 650 m² à Guérande",
+   "details": {"fr": "Terrain borné, libre de constructeur."},
+   "legal": {"fr": "Honoraires à la charge du vendeur. <br>Les informations sur les risques auxquels ce bien est exposé sont disponibles sur le site Géorisques."},
+   "city": "Guérande", "cp": "44350", "geoloc": {"accurate": true, "latitude": "47.328100", "longitude": "-2.429700"},
+   "surface": 650, "land": 650, "land_const": 650, "rooms": 0, "rooms2": 0, "sdb": 0, "sde": 0,
+   "floor": 0, "floors": 0, "levels": 0, "storey": 0, "lift": 0, "balcony": 0, "balcony2": 0, "terrasse2": 0,
+   "garden": 0, "garden2": 0, "pool": 0, "cave": 0, "attic": 0, "park_int": 0, "park_ext": 0,
+   "exposition": 0, "view": 3, "works": 0, "heat": [], "heat_type": 0, "year": 0,
+   "charges": 0, "promo": 0, "time_online": 1788248700,
+   "photos": ["https://img.netty.example/16/VT99001/VT99001_1_original.jpg"]
+  }
+ },
+ "type": {
+  "exposition": {},
+  "view": {"3": {"label": {"fr": "Dégagée", "en": "Open"}, "value": 3, "place": 0}}
+ }
+}

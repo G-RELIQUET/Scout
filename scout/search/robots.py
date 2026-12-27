@@ -2,8 +2,14 @@
 
 import math
 import re
+from collections.abc import Iterable
 from typing import NamedTuple, Self
 from urllib.parse import quote
+
+from scout.core.state import Texts
+
+_CLAUDE = ("claude-user", "claude-web")
+"""The robots that open a page because a user of Claude asks for it. The second is the old name."""
 
 _READ_AT_MOST = 500 * 1024
 _NAME = re.compile(r"[a-z_*-]*")
@@ -36,10 +42,13 @@ class Robots:
     """The rules that apply to one robot."""
 
     delay: float | None  # ``Crawl-delay``, in seconds. Not in the RFC, obeyed all the same
+    texts: Texts  # what may be done with the texts of the site
 
     def __init__(self) -> None:
         self.delay = None
+        self.texts = Texts.FREE
         self._rules: list[_Rule] = []
+        self._signals: set[tuple[str, str]] = set()
 
     @classmethod
     def read(cls, text: str, robot: str) -> Self:
@@ -50,12 +59,17 @@ class Robots:
         - « Disallow : /x » is written with a space by some sites, and still counts.
         - A byte order mark, Windows line endings and comments are no problem. Only the
           first 500 kB are read.
+        - « Content-Signal: search=yes, ai-input=no » belongs to its group, like a rule
+          (contentsignals.org). « search=no » and « use=immediate » close everything: they
+          leave nothing to do that Scout does. « ai-input=no » keeps the texts away from
+          Claude, and so does a group that names a robot of ``_CLAUDE`` to close the whole
+          site to it. Any other limit of « use » does it too, and leaves an extract to show.
         """
         text = text.removeprefix("\ufeff").replace("\r", "\n")
         if len(text) > _READ_AT_MOST:  # a line cut in two would say something else
             text = text[:_READ_AT_MOST].rpartition("\n")[0]
         robot = robot.lower()
-        groups: dict[str, Self] = {}  # only the two that matter
+        groups: dict[str, Self] = {}  # only those that matter
         names: set[str] = set()  # of the group being read
         naming = False
         for line in text.split("\n"):
@@ -66,7 +80,7 @@ class Robots:
                     names = set()
                 naming = True
                 name = _NAME.match(value.lower())[0]  # « ScoutImmo/1.0 » names ScoutImmo
-                if name in (robot, "*"):
+                if name in (robot, "*", *_CLAUDE):
                     names.add(name)
                     groups.setdefault(name, cls())
             elif key in ("allow", "disallow"):
@@ -76,7 +90,12 @@ class Robots:
             elif key == "crawl-delay":
                 for name in names:
                     groups[name]._add_delay(value)
-        return groups.get(robot) or groups.get("*") or cls()
+            elif key == "content-signal":
+                for name in names:
+                    groups[name]._add_signals(value)
+        found = groups.get(robot) or groups.get("*") or cls()
+        found.texts = found._read_signals(groups[name] for name in _CLAUDE if name in groups)
+        return found
 
     def allows(self, url: str) -> bool:
         """The longest rule that matches wins, and « Allow » wins a tie.
@@ -85,6 +104,8 @@ class Robots:
         its query. « %7E » and « ~ » are the same letter. Quick, whatever the rule: no
         pattern may take more than a moment.
         """
+        if not self._signals.isdisjoint(_NOTHING_ALLOWED):
+            return False
         path = _AFTER_HOST.match(url)[1]
         target = _spell("/" + path.removeprefix("/")) + _END
         matching = [(rule.length, rule.allows) for rule in self._rules if rule.matches(target)]
@@ -104,6 +125,21 @@ class Robots:
             return
         if 0 <= delay < math.inf:  # « nan » is a number for Python
             self.delay = max(delay, self.delay or 0)
+
+    def _add_signals(self, value: str) -> None:
+        for signal in value.lower().split(","):
+            name, _, choice = signal.partition("=")
+            self._signals.add((name.strip(), choice.strip()))
+
+    def _read_signals(self, for_claude: Iterable[Self]) -> Texts:
+        if any(name == "use" and choice != "full" for name, choice in self._signals):
+            return Texts.EXTRACT
+        if ("ai-input", "no") in self._signals or any(not one.allows("/") for one in for_claude):
+            return Texts.NOT_BY_AI
+        return Texts.FREE
+
+
+_NOTHING_ALLOWED = {("search", "no"), ("use", "immediate")}
 
 
 def _spell(path: str) -> str:

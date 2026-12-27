@@ -1,0 +1,41 @@
+{
+ "prodId": {
+  "VA99002": {
+   "prod_ref": "VA99002", "prod_type": "appt", "title": {"fr": "Deux pièces au calme"},
+   "details": {"fr": "Une autre annonce, qui ressemble à celle-ci."}, "city": "Angers", "cp": "49100",
+   "surface": 41.2, "rooms": 2, "rooms2": 1, "sdb": 0, "sde": 1, "floor": 2, "floors": 3, "lift": 2, "pool": 1,
+   "park_int": "", "park_ext": 3, "terrasse2": 12, "exposition": 1, "view": 12, "works": 4, "heat": [1], "heat_type": 1,
+   "year": 2004, "promo": 1001, "photos": ["https://img.netty.example/16/VA99002/VA99002_1_original.jpg"],
+   "time_online": 1772355600
+  },
+  "VA99001": {
+   "prod_ref": "VA99001", "ref": "KW-99001", "prod_type": "appt", "type_appt": 3,
+   "title": {"fr": "Dernier étage avec balcon &amp; box"}, "title_auto": "Appartement 3 pièces à Angers",
+   "details": {"fr": "Au quatrième et dernier étage, cet appartement s’ouvre sur un parc.<br><br>Copropriété de 24 lots.<br>Camille Exemple, 06 39 98 12 34, camille@kw.example"},
+   "legal": {"fr": "Honoraires à la charge du vendeur. <br>Dans une copropriété de 24 lots. Quote-part moyenne du budget prévisionnel 1 380 €/an. Aucune procédure n'est en cours. Classe énergie C, Classe climat B Montant estimé des dépenses annuelles d'énergie pour un usage standard : entre 710.00 € et 990.00 €."},
+   "city": "Angers", "cp": "49000", "geoloc": {"approx": true, "latitude": "47.473600", "longitude": "-0.554200", "radius": 0.5},
+   "surface": 68.45, "land": 0, "rooms": 3, "rooms2": 2, "sdb": 1, "sde": 1, "wc": 1,
+   "floor": 4, "floors": 4, "levels": 0, "storey": 0, "lift": 1, "balcony": 1, "balcony2": 6.5, "terrasse2": 0,
+   "garden": 2, "garden2": 0, "pool": 2, "cave": 1, "attic": 1, "park_int": 1, "park_ext": 1,
+   "exposition": 6, "view": 3, "works": 6, "heat": [2, 9], "heat_type": 2, "year": 1972,
+   "charges": 115, "occup": 1, "promo": 23, "promo_list": "[]", "transact": 1, "online": 1,
+   "time_crea": 1772355600, "time_online": 1793865600,
+   "photos": ["https://img.netty.example/16/VA99001/VA99001_3_original.jpg", "https://img.netty.example/16/VA99001/VA99001_1_original.jpg"]
+  }
+ },
+ "prodCount": 0,
+ "agenceId": {"99": {"name": "KW Exemple", "tel": "+33 6 39 98 56 78"}},
+ "userId": {"9901": {"name": "Camille Exemple", "mail": "camille@kw.example"}},
+ "type": {
+  "exposition": {
+   "1": {"label": {"fr": "Nord", "en": "North"}, "value": 1, "place": 0},
+   "6": {"label": {"fr": "Sud-Ouest", "en": "Southwest"}, "value": 6, "place": 0},
+   "11": {"label": {"fr": "Traversant", "en": "Double exposure"}, "value": 11, "place": 0}
+  },
+  "view": {
+   "1": {"label": {"fr": "Mer", "en": "Sea"}, "value": 1, "place": 0},
+   "3": {"label": {"fr": "Dégagée", "en": "Open"}, "value": 3, "place": 0},
+   "12": {"label": {"fr": "Panoramique", "en": "Panoramic"}, "value": 12, "place": 0}
+  }
+ }
+}

@@ -249,14 +249,15 @@ async function sort(item, choice = null, reason = null) {
 }
 
 /** A note written before its property was sorted goes with the choice. It comes back with an
- *  undo, for the server then forgets it. */
+ *  undo, for the server then forgets it. The property may have been put with another one since
+ *  the list was drawn: the server says which one holds the choice, for the next click. */
 async function save(item, wanted) {
-  const address = `/estates/${item.card.id}/decision`;
+  const address = `/estates/${item.home ?? item.card.id}/decision`;
   const typed = draft(item.card.id);
   if (wanted) {
     item.note = typed.get() ?? item.note;
     const body = { ...wanted, note: item.note };
-    await api(address, { method: "PUT", body, keepalive: true });
+    ({ id: item.home } = await api(address, { method: "PUT", body, keepalive: true }));
     typed.clear();
   } else {
     if (item.note) typed.set(item.note);

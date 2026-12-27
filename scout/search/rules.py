@@ -7,6 +7,7 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
+from functools import lru_cache
 from typing import Any, NamedTuple
 
 from scout.core.criteria import (
@@ -113,11 +114,13 @@ def zone_of(search: Search, towns: Towns) -> Zone:
     return Zone(kinds, frozenset(named or ()))
 
 
-def _around(towns: Towns, circle: Within) -> set[str]:
+@lru_cache(maxsize=64)
+def _around(towns: Towns, circle: Within) -> frozenset[str]:
+    """Kept: every listing asks again where each search looks."""
     center = circle.center
     near = towns.within(center.latitude, center.longitude, circle.kilometers)
     # An address may only name the city that one of these districts belongs to.
-    around = {town.insee for town in near} | {town.part_of for town in near if town.part_of}
+    around = frozenset(town.insee for town in near) | {t.part_of for t in near if t.part_of}
     home = _home(center, towns)
     return around | towns.reachable([home.insee]) if home else around
 
@@ -164,11 +167,12 @@ def judge(search: Search, listing: Listing, towns: Towns, now: datetime) -> Verd
       « 361 000 €, dans la marge de 5 % ». ``price_margin`` itself leaves no judgment.
     - ``price_per_m2``: from the price and the living area, else the land area for a plot.
     - ``price_drop``: met when the last price is lower than the one before.
+    - ``rooms``, when only the bedrooms are known: met by one less. No home has nothing else.
     - ``garden`` is met by a garden, a garden area, or a house with land when no garden
       area is asked. When one is, and the house only states its land: not met by a land
       too small for this garden, met by one that still leaves as much once the living
       area is taken off. ``parking`` counts ``parking_spaces``: one is enough, unless a
-      number is asked.
+      number is asked. « Garage : oui » tells of one at least: unknown for two.
     - ``newness``: a home built more than five years ago is no new one, for the tax office
       either.
     - ``orientations``, ``views``, ``heating``: one value in common is enough. An energy says
@@ -530,9 +534,13 @@ def _views(asked: OneOf, case: _Case) -> _Answer | None:
 
 
 def _parking(asked: Present, case: _Case) -> _Answer | None:
-    spaces = case.known.parking_spaces
+    spaces, some = case.known.parking_spaces, case.known.parking
+    if some and not spaces:
+        if (asked.minimum or 1) <= 1:
+            return _Answer(True, "stationnement", ("parking",))
+        return _Answer(None, "stationnement, nombre de places non précisé", ("parking",))
     if spaces is None:
-        return None
+        return _Answer(False, "pas de stationnement", ("parking",)) if some is False else None
     if asked.minimum is None:
         return _Answer(spaces > 0, reasons.PARKING.say(spaces), ("parking_spaces",))
     limits = Between(minimum=asked.minimum)
@@ -551,6 +559,16 @@ def _heating(asked: OneOf, case: _Case) -> _Answer | None:
         elif shared <= asked.values:
             met, reason = None, f"{reasons.HEATING.say(held)}, sans dire s'il est collectif"
     return _Answer(met, reason, ("heating",))
+
+
+def _rooms(asked: Between, case: _Case) -> _Answer | None:
+    rooms, bedrooms = case.known.rooms, case.known.bedrooms
+    if rooms is not None:
+        return _Answer(*_between(asked, rooms, reasons.ROOMS), ("rooms",))
+    if not bedrooms or asked.maximum is not None or bedrooms + 1 < (asked.minimum or 0):
+        return None
+    least = f"soit {reasons.ROOMS.say(bedrooms + 1)} au moins"
+    return _Answer(True, f"{reasons.BEDROOMS.say(bedrooms)}, {least}", ("bedrooms",))
 
 
 def _garden(asked: Present, case: _Case) -> _Answer | None:
@@ -713,7 +731,7 @@ _RULES: Mapping[str, _Rule] = {
     "condo_fees": _condo_fees,
     "living_area": _from("living_area", _between, reasons.LIVING_AREA),
     "land_area": _from("land_area", _between, reasons.LAND_AREA),
-    "rooms": _from("rooms", _between, reasons.ROOMS),
+    "rooms": _rooms,
     "bedrooms": _from("bedrooms", _between, reasons.BEDROOMS),
     "bathrooms": _from("bathrooms", _between, reasons.BATHROOMS),
     "single_level": _from("single_level", _yes_no, reasons.SINGLE_LEVEL),

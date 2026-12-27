@@ -10,7 +10,7 @@ Chaque jalon livre quelque chose d'utilisable et se termine par une validation.
 | 3. Tableau de bord | Régler sa recherche et trier | Écrit, en essai |
 | 4. Lecture par Claude | Descriptions lues, notes expliquées | Écrit, en essai |
 | 5. Grands portails | Leboncoin, SeLoger et autres, par alertes e-mail et par extension | À venir |
-| 6. Couverture maximale | Jusqu'à dix-neuf réseaux, les agences locales, doublons regroupés | À venir |
+| 6. Couverture maximale | Dix-sept réseaux, les agences locales, doublons regroupés | Écrit, en essai |
 | 7. Données publiques | Prix du marché, risques, temps de trajet, carte | À venir |
 | 8. Version 1.0 | Installation sans terminal | À venir |
 
@@ -125,9 +125,9 @@ Safti ouvre la voie : ville et date dans le plan de site, données complètes su
 
 **Contenu**
 
-- La [deuxième vague](sources.md#deuxième-vague-jalon-6) de réseaux.
-- Les agences locales : découverte autour de la zone de recherche, contrôle de leurs conditions, lecture générique.
-- Regroupement du même bien publié sur plusieurs sites, annulable d'un clic.
+- La [deuxième vague](sources.md#deuxième-vague-jalon-6) de réseaux, soit douze de plus.
+- Les [agences locales](architecture.md#les-agences-locales) : annuaire livré avec Scout, contrôle de leurs conditions, lecture générique.
+- [Regroupement](architecture.md#le-même-bien-sur-plusieurs-sites) du même bien publié sur plusieurs sites, annulable d'un clic.
 - Demandes d'accord aux réseaux qui interdisent les robots.
 
 **Fini quand**
@@ -143,7 +143,7 @@ Safti ouvre la voie : ville et date dans le plan de site, données complètes su
 
 - Prix au m² comparé aux ventes récentes de la commune.
 - Risques connus à proximité.
-- Temps de trajet vers une adresse.
+- Temps de trajet vers plusieurs adresses à la fois, par exemple le travail et la famille.
 - Carte.
 
 **Fini quand** chaque fiche affiche ces informations avec leur source et leur date, ou indique pourquoi elles manquent.

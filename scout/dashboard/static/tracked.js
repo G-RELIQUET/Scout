@@ -129,13 +129,13 @@ const movedSince = ({ previous_price, price_changed_at, decision }) =>
   previous_price && new Date(price_changed_at) > new Date(decision.decided_at);
 
 /** What changed since the user sorted it, why it was discarded, and how the note starts. */
-function marks({ previous_price, price, price_changed_at, online, decision }, moved) {
+function marks({ previous_price, price, price_changed_at, online, lost, decision }, moved) {
   const difference = price - previous_price;
   const words = `Prix ${difference < 0 ? "baissé" : "monté"} de ${euros(Math.abs(difference))}`;
   const tags = [
     moved && h("li", { class: ["tag", difference < 0 && "new"] },
       `${words} ${dated(price_changed_at)}`),
-    !online && h("li", { class: "tag" }, "N'est plus en ligne"),
+    !online && h("li", { class: "tag" }, lost ? "Pas revue depuis un mois" : "N'est plus en ligne"),
     decision.reason_label && h("li", { class: "tag" }, `Raison : ${decision.reason_label}`),
   ].filter(Boolean);
   return [

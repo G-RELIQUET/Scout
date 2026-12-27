@@ -42,7 +42,7 @@ Relevez en silence :
 
 Deux phrases, selon la situation. Par exemple :
 
-- **Première installation** : « Je vais installer Scout et vérifier avec vous qu'il marche. Il est en construction : pour l'instant, il cherche chez cinq réseaux d'agences, sans Leboncoin ni SeLoger. »
+- **Première installation** : « Je vais installer Scout et vérifier avec vous qu'il marche. Il est en construction : pour l'instant, il cherche chez dix-sept réseaux d'agences et dans les agences de votre secteur, sans Leboncoin ni SeLoger. »
 - **Déjà installé** : « Scout est déjà installé et il répond. Voulez-vous passer à la dernière version ? »
 - **À réparer** : « Scout est installé mais ne démarre plus. Je peux le réinstaller sans toucher à vos données : d'accord ? »
 
@@ -100,6 +100,7 @@ Traduisez le résultat en langage courant, sans montrer le texte brut. Un champ 
 | `problems` | Ce qui reste à régler, avec le geste à faire |
 | `loop` | `alive` : Scout tourne en ce moment, même s'il ne donne plus de nouvelles. Après une installation, `false` est normal |
 | `sites` | Les sites suivis, et ceux qui posent problème. Vide avant le premier `scout run` |
+| `agencies` | `near` : les agences indépendantes proches de la recherche. `read` : celles que Scout lit. L'écart est normal : beaucoup de sites l'interdisent, refusent les robots ou ne se laissent pas lire |
 | `home` | Le dossier des données |
 
 Vérifiez aussi qu'un nouveau terminal trouvera Scout. Sur macOS et Linux, cette commande doit afficher un chemin :
@@ -142,9 +143,9 @@ Demandez-lui d'abord d'arrêter Scout et son tableau de bord s'ils tournent (`Ct
 
 ### Ce que Scout fait aujourd'hui
 
-Toutes les deux heures tant qu'il tourne, il relève les annonces de vente de cinq réseaux d'agences (Safti, IAD, Orpi, Foncia, Citya) et les compare aux critères de la personne. Claude lit ensuite la description de celles qui peuvent convenir : il y cherche ce que la page ne dit pas ailleurs, comme l'exposition ou les travaux, juge les souhaits écrits librement et résume le bien en une phrase. Scout affiche la part de la recherche que le bien remplit, en pourcentage. Son tableau de bord sert à décrire la recherche, en une phrase ou dans un formulaire, à trier les annonces, à suivre celles qu'elle garde, et à voir les sites en panne. Il lit la consommation Claude, s'arrête à 80 % de la limite de 5 heures ou de celle de la semaine, et reprend après la remise à zéro.
+Toutes les deux heures tant qu'il tourne, il relève les annonces de vente de dix-sept réseaux d'agences et de notaires ([liste](docs/sources.md#état-des-sources)), et les compare aux critères de la personne. Il visite aussi, deux fois par jour, les sites des agences indépendantes proches de la recherche, quand leurs conditions le permettent et qu'il sait les lire. Claude lit ensuite la description de celles qui peuvent convenir : il y cherche ce que la page ne dit pas ailleurs, comme l'exposition ou les travaux, juge les souhaits écrits librement et résume le bien en une phrase. Un bien vendu par plusieurs agences n'a qu'une fiche, et la personne peut séparer deux annonces réunies à tort. Scout affiche la part de la recherche que le bien remplit, en pourcentage. Son tableau de bord sert à décrire la recherche, en une phrase ou dans un formulaire, à trier les annonces, à suivre celles qu'elle garde, et à voir les sites en panne. Il lit la consommation Claude, s'arrête à 80 % de la limite de 5 heures ou de celle de la semaine, et reprend après la remise à zéro.
 
-Il ne connaît ni Leboncoin, ni SeLoger, ni les agences indépendantes. Il ne contacte personne. La suite est dans [docs/roadmap.md](docs/roadmap.md), sans date : n'en donnez pas.
+Il ne connaît ni Leboncoin, ni SeLoger. Il ne contacte personne. La suite est dans [docs/roadmap.md](docs/roadmap.md), sans date : n'en donnez pas.
 
 ## 2. Contribuer au code
 

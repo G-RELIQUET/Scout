@@ -12,6 +12,7 @@ from scout.brain.prompts import AT_ONCE, LONGEST, ROOM, how_many, instructions, 
 from scout.brain.schemas import Sheet
 
 FORMATS = {
+    "compare_listings": schemas.comparison_format,
     "read_listing": schemas.reading_format,
     "read_page": schemas.page_format,
     "score_listing": partial(schemas.weighing_format, wishes=True),

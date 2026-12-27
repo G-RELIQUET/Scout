@@ -1,6 +1,6 @@
 """What stands in for Claude in the demonstration. Nothing leaves this computer.
 
-It only knows the sentences that ``scout.demo`` makes up, and the simplest words of a user who
+It only knows the sentences that ``homes.py`` makes up, and the simplest words of a user who
 says what they look for. Its answers have the shape of the real ones: facts and opinions with
 the words that prove them, one sentence, a form to check.
 """
@@ -9,7 +9,8 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from scout.brain import read_listing, score_listing, understand_search
+from scout.brain import compare_listings, read_listing, score_listing, understand_search
+from scout.brain.compare_listings import Pair
 from scout.brain.schemas import Reading, Sheet, Weighing
 from scout.brain.score_listing import Home
 from scout.core.clock import Clock
@@ -17,6 +18,7 @@ from scout.core.criteria import Level
 from scout.core.errors import BrainError
 from scout.core.french import bare
 from scout.core.listing import Condition, Fact, Kind, Origin
+from scout.core.pairs import Comparison, Likeness
 from scout.core.settings import ClaudeSettings
 from scout.core.state import BrainCall
 from scout.core.verdict import Finding, Opinion
@@ -36,6 +38,9 @@ _SAID: tuple[tuple[str, str, Any], ...] = (
     (r"un garage", "parking_spaces", 1),
 )
 """Words of a description, the fact that they prove, and its value. None: the figure in them."""
+
+_COST = re.compile(r"énergie estimées (entre .+? et .+?)\.")
+_MEASURES = re.compile(r"\d[\d\s]*m²")
 
 _PRAISED = {
     "rue calme": "une rue calme",
@@ -61,11 +66,15 @@ class StandIn:
 
     @property
     def reader(self) -> Reader:
-        return Reader(self._read, self._weigh)
+        return Reader(self._read, self._compare, self._weigh)
 
     async def _read(self, sheets: Sequence[Sheet]) -> Mapping[int, Reading]:
         await self._think(read_listing.TASK, self._models.reading_model, len(sheets), 1_500)
         return {place: Reading(tuple(_facts(sheet))) for place, sheet in enumerate(sheets)}
+
+    async def _compare(self, pairs: Sequence[Pair]) -> Mapping[int, Comparison]:
+        await self._think(compare_listings.TASK, self._models.reading_model, len(pairs), 600)
+        return {place: _likeness(pair) for place, pair in enumerate(pairs)}
 
     async def _weigh(self, homes: Sequence[Home], wishes: Sequence[str]) -> Mapping[int, Weighing]:
         await self._think(score_listing.TASK, self._models.scoring_model, len(homes), 1_300)
@@ -105,6 +114,16 @@ def _facts(sheet: Sheet) -> list[Fact]:
             figure = int(re.sub(r"\D", "", said[1])) if value is None else value
             found.setdefault(name, Fact(name, figure, Origin.TEXT, said[0]))
     return list(found.values())
+
+
+def _likeness(pair: Pair) -> Comparison:
+    """Two agencies change the words, and copy the figures: areas, and costs of the diagnosis."""
+    texts = pair.one.description, pair.other.description
+    costs = [_COST.search(text) for text in texts]
+    areas = [set(_MEASURES.findall(text)) for text in texts]
+    if None in costs or costs[0][1] != costs[1][1] or areas[0] != areas[1]:
+        return Comparison(Likeness.UNSURE)
+    return Comparison(Likeness.SAME, (f"mêmes dépenses d'énergie ({costs[0][1]})",))
 
 
 def _opinion(wish: str, sheet: Sheet) -> Opinion:

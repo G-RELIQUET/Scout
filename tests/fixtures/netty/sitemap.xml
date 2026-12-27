@@ -1,0 +1,15 @@
+<?xml version='1.0' encoding='utf-8'?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://www.agence.example</loc></url>
+  <url><loc>https://www.agence.example/vente/maison/vertou/44120</loc></url>
+  <url><loc>https://www.agence.example/vente/maison-individuelle-5-pieces-vertou-44120,VM99011</loc></url>
+  <url><loc>https://www.agence.example/vente/maison-ancienne-6-pieces-angers-49000,VM99010</loc></url>
+  <url><loc>https://www.agence.example/vente/vente-maison-oudon,VM99009</loc></url>
+  <url><loc>https://www.agence.example/vente/vente-appartement-nantes,VA99012</loc></url>
+  <url><loc>https://www.agence.example/vente/,VT99007</loc></url>
+  <url><loc>https://www.agence.example/viager/maison-4-pieces-vertou-44120,GM99014</loc></url>
+  <url><loc>https://www.agence.example/vente/stationnement-garage-vertou-44120,VS99015</loc></url>
+  <url><loc>https://www.agence.example/vente/immobilier-pro-bureaux-vertou-44120,VP99016</loc></url>
+  <url><loc>https://www.agence.example/location/maison-4-pieces-vertou-44120,LM99017</loc></url>
+  <url><loc>https://www.agence.example/blog/acheter-a-vertou,99018</loc></url>
+</urlset>

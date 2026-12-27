@@ -12,7 +12,10 @@ import pytest
 
 ROOT = Path(__file__).parents[1]
 WRITTEN_DOWN = ROOT / "tests" / "fixtures" / "private" / "never_publish.txt"
-EVERY_TOWN = ROOT / "scout" / "core" / "communes.csv"
+ALL_OF_FRANCE = {  # a list of the whole country says nothing of anyone
+    ROOT / "scout" / "core" / "communes.csv",
+    ROOT / "scout" / "search" / "local" / "agencies.csv",
+}
 NOT_TEXT = {".png", ".woff2"}
 
 
@@ -44,7 +47,7 @@ def test_nothing_private_is_in_a_public_file():
     found = [
         f"{file.relative_to(ROOT)}:{number}"
         for file in public_files()
-        if file != EVERY_TOWN
+        if file not in ALL_OF_FRANCE
         for number, line in enumerate(file.read_text(encoding="utf-8").splitlines(), 1)
         if private.search(line)
     ]

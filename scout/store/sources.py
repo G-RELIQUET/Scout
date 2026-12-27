@@ -1,17 +1,33 @@
-"""The sites Scout can read, and how each of them is doing."""
+"""The sites Scout can read, and how each of them is doing.
+
+Those of the networks, each with a file of its own in Scout, and those of the local agencies
+found near the searches: see ``agencies``. Both have a line here.
+"""
 
 import json
 import sqlite3
 from collections.abc import Iterable
+from dataclasses import fields
 from datetime import datetime
 from typing import Any
 
 from scout.core.codec import to_plain
 from scout.core.scope import Scope
-from scout.core.state import SourceInfo, SourceState, SourceStatus
+from scout.core.state import SourceInfo, SourceState, SourceStatus, Texts
 from scout.store.database import Database, decode
 
 _INFO = ("key", "label", "home", "kinds")
+_STATE = frozenset(field.name for field in fields(SourceState)) - {"info"}
+_NETWORKS = "FROM sources WHERE NOT retired AND key NOT IN (SELECT source FROM agencies)"
+SAVED = f"""
+    INSERT INTO sources (key, label, home, kinds, status)
+    VALUES (:key, :label, :home, :kinds, '{SourceStatus.NEW}') ON CONFLICT (key) DO UPDATE
+    SET label = excluded.label, home = excluded.home, kinds = excluded.kinds, retired = FALSE
+"""  # noqa: S608, only names from this program
+"""A known site keeps its state and the user's choice."""
+
+GIVEN_TO_CLAUDE = f"source NOT IN (SELECT key FROM sources WHERE texts <> '{Texts.FREE}')"  # noqa: S608
+"""For a line of ``listings``: its site doesn't ask that no AI reads its texts."""
 
 
 class Sources:
@@ -19,41 +35,56 @@ class Sources:
         self._database = database
 
     def register(self, infos: Iterable[SourceInfo]) -> None:
-        """Make the list match what this version of Scout can read.
+        """Make the list of networks match what this version of Scout can read.
 
         A new site is enabled. A known one keeps its state and the user's choice. One
-        that this version no longer reads goes away, and its listings stay.
+        that this version no longer reads is out of the list, but not forgotten: its
+        listings stay until they are ``out_of_sight``, and what it asks about their texts
+        still holds.
         """
-        rows = [
-            {**to_plain(info), "kinds": json.dumps(to_plain(info.kinds))}
-            | {"status": SourceStatus.NEW}
-            for info in infos
-        ]
+        rows = [saved(info) for info in infos]
         with self._database.write() as connection:
-            known = {row["key"] for row in connection.execute("SELECT key FROM sources")}
-            gone = known - {row["key"] for row in rows}
-            connection.executemany("DELETE FROM sources WHERE key = ?", [(key,) for key in gone])
-            connection.executemany(
-                "INSERT INTO sources (key, label, home, kinds, status)"
-                " VALUES (:key, :label, :home, :kinds, :status) ON CONFLICT (key) DO UPDATE"
-                " SET label = excluded.label, home = excluded.home, kinds = excluded.kinds",
-                rows,
+            connection.execute(
+                f"UPDATE sources SET retired = TRUE WHERE key IN (SELECT key {_NETWORKS})"  # noqa: S608
             )
+            connection.executemany(SAVED, rows)
 
     def all(self) -> list[SourceState]:
-        """In the order of their names."""
+        """The networks, in the order of their names. Not the agencies: see ``Agencies``."""
         with self._database.read() as connection:
-            rows = connection.execute("SELECT * FROM sources ORDER BY label").fetchall()
-        return [_state(row) for row in rows]
+            rows = connection.execute(f"SELECT * {_NETWORKS} ORDER BY label").fetchall()
+        return [read_state(row) for row in rows]
+
+    def reserved(self) -> set[str]:
+        """The sites, agencies included, that ask something about their texts: see ``Texts``."""
+        with self._database.read() as connection:
+            rows = connection.execute("SELECT key FROM sources WHERE texts <> ?", (Texts.FREE,))
+            return {row["key"] for row in rows}
+
+    def known(self) -> dict[str, tuple[str, Texts]]:
+        """The label of each site, agencies included, and what it lets be done with its texts."""
+        with self._database.read() as connection:
+            rows = connection.execute("SELECT key, label, texts FROM sources").fetchall()
+        return {row["key"]: (row["label"], Texts(row["texts"])) for row in rows}
 
     def get(self, key: str) -> SourceState | None:
+        """A network or an agency. None: this version of Scout reads no such site."""
         with self._database.read() as connection:
-            row = connection.execute("SELECT * FROM sources WHERE key = ?", (key,)).fetchone()
-        return None if row is None else _state(row)
+            row = connection.execute(
+                "SELECT * FROM sources WHERE key = ? AND NOT retired", (key,)
+            ).fetchone()
+        return None if row is None else read_state(row)
 
     def enable(self, key: str, enabled: bool) -> bool:
         """The user's choice. False when there is no such site."""
         return self._update(key, enabled=enabled)
+
+    def lets(self, key: str, texts: Texts) -> None:
+        """What may be done with its texts, as its ``robots.txt`` says today.
+
+        It counts at once for all its listings, those found before included.
+        """
+        self._update(key, texts=texts)
 
     def coverage(self, key: str) -> Scope:
         """What the last complete survey was asked for. Empty before the first one.
@@ -65,16 +96,19 @@ class Sources:
             row = connection.execute(
                 "SELECT coverage FROM sources WHERE key = ?", (key,)
             ).fetchone()
-        return Scope() if row is None else decode(Scope, json.loads(row["coverage"]))
+        return Scope() if row is None else read_coverage(row)
 
     def surveyed(
-        self, key: str, now: datetime, *, listed: int | None, unplaced: int, coverage: Scope
+        self, key: str, began: datetime, *, listed: int | None, unplaced: int, coverage: Scope
     ) -> None:
-        """Its whole list was read. To be saved together with the listings found in it."""
+        """Its whole list was read. To be saved together with the listings found in it.
+
+        ``began``: before the first of them was marked as seen.
+        """
         self._update(
             key,
-            tried_at=now,
-            surveyed_at=now,
+            tried_at=began,
+            surveyed_at=began,
             listed=listed,
             unplaced=unplaced,
             coverage=json.dumps(to_plain(coverage)),
@@ -139,10 +173,20 @@ def _set(connection: sqlite3.Connection, key: str, **columns: Any) -> bool:
     )
 
 
-def _state(row: sqlite3.Row) -> SourceState:
-    plain = dict(row)
-    info = {name: plain.pop(name) for name in _INFO}
-    del plain["coverage"]
+def saved(info: SourceInfo) -> dict[str, Any]:
+    """The values of ``SAVED``."""
+    return {**to_plain(info), "kinds": json.dumps(to_plain(info.kinds))}
+
+
+def read_coverage(row: sqlite3.Row) -> Scope:
+    """What the last complete survey of a site looked for."""
+    return decode(Scope, json.loads(row["coverage"]))
+
+
+def read_state(row: sqlite3.Row) -> SourceState:
+    """From a line that holds all the columns of ``sources``, and maybe others."""
+    plain = {name: row[name] for name in row.keys() if name in _STATE}  # noqa: SIM118, no dict
+    info = {name: row[name] for name in _INFO}
     return decode(
         SourceState,
         {

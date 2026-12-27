@@ -73,6 +73,15 @@ _NAME = """(() => {
   return e.getAttribute("aria-label") ?? e.labels?.[0]?.innerText ?? e.innerText ?? "";
 })()"""
 
+# What a page that shows nothing is waiting for: the answers that it has, how long each one is,
+# and when it came. The first one is the page itself.
+_STATE = """JSON.stringify([document.URL, document.readyState,
+  document.hidden ? "hidden" : "in sight", Math.round(performance.now()),
+  ...["navigation", "resource"].flatMap((kind) => performance.getEntriesByType(kind)).map(
+    ({ name, responseStatus, decodedBodySize, responseEnd }) =>
+      `${name.split("/").slice(3).join("/")} ${responseStatus} ${decodedBodySize} ${
+        Math.round(responseEnd)}`)])"""
+
 # What the browser says of a question when the page changes under it.
 _CUT = ("Inspected target navigated or closed", "Execution context was destroyed")
 
@@ -173,10 +182,15 @@ class Browser:
 
     def _change(self, address: str) -> None:
         """The browser answers a little before the page is there. A question asked meanwhile would
-        have no answer, and a page opened meanwhile would be lost.
+        have no answer, and a page opened meanwhile would be lost: the browser drops it when the
+        one before, left with something unsaved, has only just gone. It says so: asked again.
         """
-        coming = self.ask("Page.navigate", url=address).get("loaderId")  # none: the same page
         until = time.monotonic() + 30
+        while trouble := (told := self.ask("Page.navigate", url=address)).get("errorText"):
+            if trouble != "net::ERR_ABORTED" or time.monotonic() > until:
+                raise AssertionError(f"{address}: {trouble}")
+            time.sleep(0.05)
+        coming = told.get("loaderId")  # none: the same page
         while coming and coming not in self._arrived:
             self._note(self._next(until))
 
@@ -196,7 +210,8 @@ class Browser:
                 if self.run(f"Promise.resolve({expression}).then(Boolean)"):
                     return
             if time.monotonic() > until:
-                raise AssertionError(f"never true: {expression}\n{self.text('body')[:1500]}")
+                shown = f"{self.text('body')[:1500]}\n{self.run(_STATE)}\n{self.said}"
+                raise AssertionError(f"never true: {expression}\n{shown}")
             time.sleep(0.05)
 
     def text(self, selector: str = "main") -> str:

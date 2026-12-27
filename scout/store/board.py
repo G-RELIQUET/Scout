@@ -6,10 +6,12 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 
 from scout.core.decision import Choice, Decision
+from scout.core.home import as_one, in_order
 from scout.core.listing import Listing
 from scout.core.verdict import Outcome, Verdict
 from scout.store.database import Database
 from scout.store.decisions import read_decision
+from scout.store.homes import Joined, read_joined, where_is
 from scout.store.listings import read_listing
 from scout.store.matches import ALONE_AGAINST, read_verdict
 
@@ -27,9 +29,15 @@ class Estate:
     """One property as a page shows it."""
 
     id: int
-    listings: tuple[Listing, ...]  # at least one. Online first, then the last seen
+    listings: tuple[Listing, ...]  # at least one, ``in_order``: the first speaks for the home
     verdicts: Mapping[int, Verdict]  # by search
     decision: Decision | None = None
+    joined: Mapping[int, Joined] = field(default_factory=dict)  # by listing, when it has several
+
+    @property
+    def whole(self) -> Listing:
+        """All that its listings say of the home."""
+        return as_one(self.listings)
 
     def tab(self, search_id: int) -> Tab | None:
         """The drawer that holds it, or would without its decision: same rule as ``_INBOX``.
@@ -40,7 +48,7 @@ class Estate:
             return None
         if verdict.outcome is Outcome.DISCARDED:
             return Tab.DISCARDED
-        return Tab.STOCK if all(listing.starting_stock for listing in online) else Tab.NEW
+        return Tab.STOCK if any(listing.starting_stock for listing in online) else Tab.NEW
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -51,10 +59,11 @@ class Drawer:
     refusals: Mapping[str, int] = field(default_factory=dict)  # by criterion, for ``DISCARDED``
 
 
-# One line per property still online, whatever the number of its listings.
+# One line per property still online, whatever the number of its listings. It arrived with the
+# first of them: one more agency that sells a home doesn't make it new.
 _INBOX = f"""
     WITH online AS (
-        SELECT property_id, min(starting_stock) AS starting_stock, max(first_seen_at) AS arrived_at
+        SELECT property_id, max(starting_stock) AS starting_stock, min(first_seen_at) AS arrived_at
         FROM listings WHERE withdrawn_at IS NULL GROUP BY property_id
     )
     SELECT m.property_id AS id, m.judgments, online.arrived_at, m.score, m.outcome,
@@ -134,28 +143,41 @@ class Board:
             return dict.fromkeys(Choice, 0) | {Choice(name): count for name, count in rows}
 
     def estate(self, property_id: int) -> Estate | None:
+        """This property, or the one that shows its home now: ``id`` says which."""
         with self._database.read() as connection:
-            row = connection.execute(
-                "SELECT id FROM properties WHERE id = ?", (property_id,)
-            ).fetchone()
-            return None if row is None else _estate(connection, property_id)
+            home = where_is(connection, property_id)
+            return None if home is None else _estate(connection, home)
+
+    def for_sale(self, after: int = 0, limit: int = 500) -> list[tuple[Listing, ...]]:
+        """The listings of each home that has one online, ``in_order``, by property. For the
+        next batch, ``after`` is the last property."""
+        with self._database.read() as connection:
+            rows = connection.execute(
+                "SELECT DISTINCT property_id FROM listings WHERE withdrawn_at IS NULL"
+                " AND property_id > ? ORDER BY property_id LIMIT ?",
+                (after, limit),
+            ).fetchall()
+            return [_listings(connection, row["property_id"]) for row in rows]
 
 
 def _estate(connection: sqlite3.Connection, property_id: int) -> Estate:
-    listings = connection.execute(
-        "SELECT * FROM listings WHERE property_id = ?"
-        " ORDER BY withdrawn_at IS NOT NULL, last_seen_at DESC, id",
-        (property_id,),
-    ).fetchall()
+    listings = _listings(connection, property_id)
     verdicts = connection.execute(
         "SELECT * FROM matches WHERE property_id = ? ORDER BY search_id", (property_id,)
     ).fetchall()
+    several = len(listings) > 1
     return Estate(
         id=property_id,
-        listings=tuple(read_listing(connection, row) for row in listings),
+        listings=listings,
         verdicts={row["search_id"]: read_verdict(row) for row in verdicts},
         decision=read_decision(connection, property_id),
+        joined=read_joined(connection, [one.id for one in listings]) if several else {},
     )
+
+
+def _listings(connection: sqlite3.Connection, property_id: int) -> tuple[Listing, ...]:
+    rows = connection.execute("SELECT * FROM listings WHERE property_id = ?", (property_id,))
+    return in_order([read_listing(connection, row) for row in rows.fetchall()])
 
 
 def _marks(values: Collection[object]) -> str:

@@ -18,6 +18,7 @@ STYLES = sorted(STATIC.glob("*.css"))
 EVERYTHING = [*HTML, *SCRIPTS, *STYLES, *sorted(STATIC.glob("*.svg"))]
 
 SVG = "http://www.w3.org/2000/svg"  # a name, not an address that is opened
+LICENCE = "https://www.openstreetmap.org/copyright"  # a link, that of the list of agencies
 
 RAW_HTML = re.compile(
     r"\b(?:inner|outer)HTML\s*\+?=|insertAdjacentHTML\(|\bdocument\.write|setHTMLUnsafe\("
@@ -38,7 +39,7 @@ def test_every_page_and_what_they_share_are_there():
 
 @named(EVERYTHING)
 def test_nothing_comes_from_elsewhere(file):
-    text = file.read_text(encoding="utf-8").replace(SVG, "")
+    text = file.read_text(encoding="utf-8").replace(SVG, "").replace(f'"{LICENCE}"', "")
     assert re.findall(r"(?:https?:)?//[\w.-]+\.[a-z]{2,}[^\s\"']*", text) == []
 
 

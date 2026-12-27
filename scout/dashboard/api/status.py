@@ -8,6 +8,7 @@ from typing import Literal
 from fastapi import APIRouter
 
 from scout import __version__
+from scout.core.agency import Standing
 from scout.core.french import about, when
 from scout.core.settings import Settings
 from scout.core.state import (
@@ -65,11 +66,12 @@ def status(tools: Using) -> StatusSent:
     sites, runs = tools.store.sources.all(), tools.store.runs.latest(10, TaskName.SITES)
     last_ones = list(_last_passes(tools.store))
     since = tools.store.searches.active_since()
-    lacks = _lacks(since, sites)
+    lacks = _lacks(since, sites, tools.store)
     passes = [run for run in runs if since and run.started_at >= since]
     limits = settings_in_use(tools, last).claude
     sentence = _sentence(loop, lacks)
-    problems = _problems(loop, sites, last_ones, tools.store.searches.changed_at())
+    found = _problems(loop, sites, last_ones, tools.store.searches.changed_at())
+    problems = list(dict.fromkeys(found))
     return StatusSent(
         version=__version__,
         demo=tools.demo is not None,
@@ -167,13 +169,23 @@ def _is_asked_to_look(tools: Tools) -> bool:
     return any(control.kind in leads_to_a_pass for control in tools.store.controls.waiting())
 
 
-def _lacks(since: datetime | None, sites: list[SourceState]) -> Literal["search", "site"] | None:
+def _lacks(
+    since: datetime | None, sites: list[SourceState], store: Store
+) -> Literal["search", "site"] | None:
     """What leaves Scout with nothing to do, although it runs."""
     if since is None:
         return "search"
-    if sites and not any(site.enabled for site in sites):
+    if sites and not any(site.enabled for site in sites) and not _has_an_agency(store):
         return "site"
     return None
+
+
+def _has_an_agency(store: Store) -> bool:
+    """One that Scout reads, or whose site it has yet to discover."""
+    return store.agencies.are_wanted() and any(
+        one.state.enabled and one.look.standing in (Standing.READ, Standing.NEW)
+        for one in store.agencies.all()
+    )
 
 
 def _sentence(loop: _Loop, lacks: str | None) -> str:
@@ -208,6 +220,8 @@ def _activity(news: LoopSnapshot, now: datetime, lacks: str | None) -> str:
         return f"Scout est en marche, mais ne cherche rien. {_LACKS[lacks]}"
     if TaskName.SITES in news.working_on:
         return "Scout est en marche. Il cherche de nouvelles annonces en ce moment."
+    if TaskName.AGENCIES in news.working_on:
+        return "Scout est en marche. Il fait le tour des agences locales en ce moment."
     if TaskName.READING in news.working_on:
         return "Scout est en marche. Il fait lire des annonces à Claude en ce moment."
     if news.next_pass_at:
@@ -288,5 +302,6 @@ def _run(run: Run, loop: _Loop) -> RunSent:
         found=report.found,
         new=report.new,
         opened=report.opened,
+        joined=report.joined,
         errors=list(report.errors),
     )

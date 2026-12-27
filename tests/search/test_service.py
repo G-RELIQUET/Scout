@@ -8,9 +8,12 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from functools import partial
+from importlib import import_module
 from itertools import pairwise
 from pathlib import Path
+from pkgutil import iter_modules
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx2
 import pytest
@@ -18,6 +21,7 @@ import pytest
 from scout.brain.read_listing import TASK as READ
 from scout.brain.runtime import Account, Reply
 from scout.brain.schemas import reading_format
+from scout.core.agency import Agency, Standing
 from scout.core.criteria import (
     Between,
     Commune,
@@ -26,10 +30,12 @@ from scout.core.criteria import (
     Level,
     NoneOf,
     OneOf,
+    Present,
     Search,
 )
 from scout.core.geo import load_towns
 from scout.core.listing import Kind
+from scout.core.pairs import Comparison, Judge, Likeness
 from scout.core.paths import Home
 from scout.core.settings import ClaudeSettings, SearchSettings, Settings
 from scout.core.state import (
@@ -42,11 +48,13 @@ from scout.core.state import (
     TaskName,
 )
 from scout.core.verdict import Outcome, Verdict
-from scout.search import service
+from scout.search import local, service
+from scout.search.closed import is_closed
 from scout.search.fetch import Web
-from scout.search.rules import scope_of
+from scout.search.local.generic import Generic
+from scout.search.rules import judge, scope_of
 from scout.search.sources import SOURCES
-from scout.search.steps import Kit
+from scout.search.steps import AgencyTour, Kit, judge_property
 from scout.store import Store
 from tests.brain.fake_claude import usage_report
 from tests.fakes import NANTES, START, FakeClock, a_listing, a_search
@@ -65,11 +73,28 @@ def test_a_failure_nobody_waits_for_goes_to_the_log_of_scout(caplog):
 
 def test_every_site_that_scout_reads_can_be_told_from_the_others():
     keys = [source.info.key for source in SOURCES]
-    assert sorted(keys) == ["citya", "foncia", "iad", "orpi", "safti"]
+    assert len(set(keys)) == len({source.info.label for source in SOURCES}) == len(keys)
+    assert {"citya", "foncia", "iad", "orpi", "safti"} < set(keys)
     for source in SOURCES:
+        assert source.info.key == type(source).__module__.rpartition(".")[2]
         assert source.info.home.startswith("https://")
+        assert not is_closed(urlsplit(source.info.home).hostname)
         assert source.info.kinds
         assert Kind.OTHER not in source.info.kinds
+
+
+def test_every_reader_of_agencies_is_used_and_the_last_one_reads_any_site():
+    names = {one.name for one in iter_modules(local.__path__)} - {"base"}  # their contract
+    modules = [import_module(f"{local.__name__}.{name}") for name in names]
+    written = {
+        thing
+        for module in modules
+        for thing in vars(module).values()
+        if hasattr(thing, "knows") and thing.__module__ == module.__name__
+    }
+    assert {type(reader) for reader in local.READERS} == written
+    assert isinstance(local.READERS[-1], Generic)
+    assert len({reader.key for reader in local.READERS}) == len(written) > 3
 
 
 def test_the_sites_are_asked_at_the_pace_of_the_settings(kit):
@@ -78,9 +103,13 @@ def test_the_sites_are_asked_at_the_pace_of_the_settings(kit):
     assert (sites.name, sites.every, sites.wanted) == ("sites", timedelta(minutes=45), None)
 
 
-def test_only_the_reading_of_listings_waits_for_claude(kit):
-    tasks = service.tasks(Settings(), kit, SITES, web=None, reader=None)
+def test_only_the_reading_of_listings_waits_for_claude_and_ends_by_itself(kit):
+    """At 80 %, what asks something of the sites is cut at once."""
+    tour = AgencyTour(kit, web=None, readers=(), agencies=tuple)
+    tasks = service.tasks(Settings(), kit, SITES, web=None, reader=None, tour=tour)
+    assert [task.name for task in tasks] == ["sites", "reading", "agencies"]
     assert [task.name for task in tasks if task.needs_claude] == ["reading"]
+    assert [task.name for task in tasks if task.wind_down is not None] == ["reading"]
 
 
 def test_each_question_goes_to_the_model_of_the_settings(monkeypatch):
@@ -92,13 +121,19 @@ def test_each_question_goes_to_the_model_of_the_settings(monkeypatch):
     async def weigh(brain, homes, wishes, *, model):
         asked.append(("weigh", brain, homes, wishes, model))
 
+    async def compare(brain, pairs, *, model):
+        asked.append(("compare", brain, pairs, model))
+
     monkeypatch.setattr(service, "read_listings", read)
+    monkeypatch.setattr(service, "compare_listings", compare)
     monkeypatch.setattr(service, "weigh_listings", weigh)
     reader = service.reader("Claude", ClaudeSettings(reading_model="small", scoring_model="large"))
     asyncio.run(reader.read(["sheet"]))
+    asyncio.run(reader.compare(["pair"]))
     asyncio.run(reader.weigh(["home"], ["au calme"]))
     assert asked == [
         ("read", "Claude", ["sheet"], "small"),
+        ("compare", "Claude", ["pair"], "small"),
         ("weigh", "Claude", ["home"], ["au calme"], "large"),
     ]
 
@@ -144,7 +179,7 @@ def towns():
 def kit(tmp_path, towns) -> Kit:
     store = Store.open(tmp_path / "scout.db")
     store.sources.register(site.info for site in SITES)
-    return Kit(store=store, towns=towns, clock=FakeClock(), judge=None)
+    return Kit(store=store, towns=towns, clock=FakeClock(), judge=None, compare=None)
 
 
 @pytest.fixture
@@ -234,6 +269,10 @@ def test_when_no_site_can_be_visited_scout_says_so(kit, judged):
     kit.store.sources.enable("exemple", False)
     kit.store.sources.refused("autre", START, START + timedelta(days=1), "Ce site refuse.")
     answer, asked = tell(kit)
+    assert answer.startswith("C'est noté. Scout part chercher"), "to the local agencies"
+    assert asked == [], "they have a pace of their own"
+    kit.store.agencies.want(False)
+    answer, asked = tell(kit)
     assert "aucun site ne peut être visité pour le moment" in answer
     assert asked == []
 
@@ -259,6 +298,35 @@ def test_a_search_that_covers_no_town_is_said_at_once(kit, judged):
     assert answer.startswith("C'est noté. Scout part chercher")
     assert nothing in answer
     assert asked == [ControlKind.RUN_NOW]
+
+
+def test_homes_taken_apart_are_judged_at_once_each_on_what_it_says(kit):
+    """Only one of the two listings has the garden that this search asks for."""
+    search = kit.store.searches.save(
+        a_search(Criterion("garden", Level.REQUIRED, Present())), START
+    )
+    kit = replace(kit, judge=judge)
+    names = {"with": {"garden": True}, "without": {"garden": False}}
+    one, other = (
+        kit.store.listings.save(
+            a_listing(options={"external_id": name}, **facts), START, whole_page=True
+        ).listing
+        for name, facts in names.items()
+    )
+    kit.store.homes.settle(one, other, Comparison(Likeness.SAME), Judge.RULES, START)
+    judge_property(kit, one.property_id)
+    alone = kit.store.homes.separate(other.id, one.property_id, START)
+
+    def outcomes() -> list[Outcome]:
+        return [kit.store.matches.of(home)[search.id].outcome for home in (one.property_id, alone)]
+
+    before, same = outcomes()
+    assert before is same is not Outcome.DISCARDED
+    handler = service.handlers(kit, SITES)[ControlKind.HOMES_CHANGED]
+    homes = {"homes": [one.property_id, alone]}
+    answer = asyncio.run(handler(Control(1, ControlKind.HOMES_CHANGED, homes, START)))
+    assert answer.startswith("C'est noté.")
+    assert outcomes() == [before, Outcome.DISCARDED]
 
 
 def test_a_pause_asked_for_by_the_user_is_respected(kit, judged):
@@ -316,11 +384,14 @@ class QuickClock:
 
 
 class Internet(httpx2.AsyncBaseTransport):
-    """Safti sells these flats, and nothing is found on the other sites."""
+    """Safti sells these flats, and nothing is found on the other sites, but these ``pages``."""
 
-    def __init__(self, clock: QuickClock, flats: Mapping[str, Flat]) -> None:
+    def __init__(
+        self, clock: QuickClock, flats: Mapping[str, Flat], pages: Mapping[str, str]
+    ) -> None:
         self._clock = clock
         self._flats = flats
+        self._pages = pages
         self.asked: list[str] = []
         self.moments: dict[str, list[datetime]] = defaultdict(list)
 
@@ -328,6 +399,8 @@ class Internet(httpx2.AsyncBaseTransport):
         host, path = request.headers["host"], request.url.path
         self.asked.append(path)
         self.moments[host].append(self._clock.now())
+        if (page := self._pages.get(f"{host}{path}")) is not None:
+            return httpx2.Response(200, html=page)
         if host != "www.safti.fr" or path == "/robots.txt":
             return httpx2.Response(404)
         if path.startswith("/sitemaps/"):
@@ -350,9 +423,11 @@ class Internet(httpx2.AsyncBaseTransport):
 class Running:
     """``scout run`` on a folder of its own, a hundred times faster."""
 
-    def __init__(self, folder: Path, search: Search, flats: Mapping[str, Flat]) -> None:
+    def __init__(
+        self, folder: Path, search: Search, flats: Mapping[str, Flat], pages: Mapping[str, str]
+    ) -> None:
         self.clock = QuickClock()
-        self.internet = Internet(self.clock, flats)
+        self.internet = Internet(self.clock, flats, pages)
         self._home = Home(folder)
         self._home.data.mkdir()
         self.store = Store.open(self._home.database)
@@ -382,27 +457,35 @@ class Running:
         runs = self.store.runs.latest(100, task)
         return sum(run.finished_at is not None for run in runs)
 
-    def outcomes(self) -> dict[str, Outcome]:
+    def outcomes(self, source: str = "safti") -> dict[str, Outcome]:
+        """Of what is for sale there."""
         return {
             name: self.store.matches.of(found.property_id)[self.search.id].outcome
-            for name, found in self.found().items()
+            for name, found in self.found(source).items()
+            if found.withdrawn_at is None
         }
 
-    def found(self) -> dict[str, Any]:
-        known = self.store.listings.known("safti")
+    def found(self, source: str = "safti") -> dict[str, Any]:
+        known = self.store.listings.known(source)
         return {name: self.store.listings.get(one.id) for name, one in known.items()}
 
 
 @pytest.fixture
 def scout_run(tmp_path, monkeypatch) -> Callable[..., Running]:
-    def start(search: Search, flats: Mapping[str, Flat]) -> Running:
-        running = Running(tmp_path, search, flats)
+    def start(
+        search: Search,
+        flats: Mapping[str, Flat],
+        pages: Mapping[str, str] | None = None,
+        agencies: tuple[Agency, ...] = (),
+    ) -> Running:
+        running = Running(tmp_path, search, flats, pages or {})
 
         async def lookup(name: str) -> list[str]:
             return ["93.184.216.34"]
 
         web = partial(Web, transport=running.internet, lookup=lookup)
         monkeypatch.setattr(service, "Web", web)
+        monkeypatch.setattr(service, "load_agencies", lambda: agencies)
         return running
 
     return start
@@ -431,6 +514,79 @@ def test_from_a_search_to_its_verdicts(scout_run):
     assert set(moments) == {source.info.home.split("/")[2] for source in SOURCES}
     for one_site in moments.values():
         assert all(after - before >= timedelta(seconds=10) for before, after in pairwise(one_site))
+
+
+LAKE = "www.agence-du-lac.example"
+AGENCY = Agency(
+    site="agence-du-lac.example",
+    name="Agence du Lac",
+    home=f"https://{LAKE}/",
+    offices=((47.47, -0.55),),
+)
+ITS_NOTICE = """
+    <h1>Mentions légales</h1><p>Éditeur : Agence du Lac, SARL au capital de 8 000 €, 1 quai du
+    Lac, 49000 Angers. RCS Angers 000 000 000.</p><p>Directeur de la publication : le gérant.</p>
+    <p>Hébergeur : Exemple Hébergement, à Lyon.</p>
+"""
+
+
+def its_page(content: str) -> str:
+    return f"""<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">
+<title>Agence du Lac</title>
+        </head><body><nav><a href="/">Accueil</a> <a href="/a-vendre">Nos biens à vendre</a></nav>
+        <main>{content}</main><footer><a href="/mentions-legales">Mentions légales</a></footer>
+        </body></html>"""
+
+
+def its_flat(price: int, area: int, says: str = "") -> str:
+    return its_page(f"""<h1>Appartement 3 pièces à Angers</h1><p>{price} €</p>{says}
+        <h2>Description</h2><p>À deux pas du lac de Maine, cet appartement traversant profite d'un
+        séjour lumineux, d'une cuisine séparée et de deux chambres au calme sur le jardin de la
+        copropriété. Cave et place de parking complètent ce bien rare dans le quartier.</p>
+        <ul><li>Surface habitable : {area} m²</li><li>Pièces : 3</li><li>Chambres : 2</li>
+        <li>Ville : Angers (49000)</li></ul>""")
+
+
+def test_an_agency_of_the_neighbourhood_is_found_read_and_followed(scout_run):
+    """Nobody told Scout how this site is made, nor that it exists, but the directory."""
+    flats = {
+        "101": its_flat(215_000, 62),
+        "102": its_flat(900_000, 140),
+        "103": its_flat(198_000, 58, says="<p><strong>Vendu</strong></p>"),
+        "104": its_flat(232_000, 71),
+    }
+    links = "".join(
+        f'<article><a href="/annonces/appartement-angers-{name}">Appartement 3 pièces</a></article>'
+        for name in flats
+    )
+    pages = {
+        "/": its_page("<h1>Votre agence à Angers</h1>"),
+        "/mentions-legales": its_page(ITS_NOTICE),
+        "/a-vendre": its_page(f"<h1>Nos biens à vendre</h1>{links}"),
+    }
+    pages |= {f"/annonces/appartement-angers-{name}": page for name, page in flats.items()}
+    scout = scout_run(
+        flats_in_angers(), {}, {f"{LAKE}{path}": page for path, page in pages.items()}, (AGENCY,)
+    )
+
+    async def one_tour() -> None:
+        await scout.until(lambda: scout.ended(TaskName.AGENCIES))
+
+    scout.live(one_tour)
+    known = scout.store.agencies.get(AGENCY.site)
+    assert (known.look.standing, known.look.reader, known.town) == (
+        Standing.READ,
+        "generic",
+        "Angers",
+    )
+    assert known.look.notice == f"https://{LAKE}/mentions-legales"
+    kept = {"101": Outcome.KEPT, "102": Outcome.DISCARDED, "104": Outcome.KEPT}
+    assert scout.outcomes(AGENCY.site) == kept, "what is sold is not shown"
+    first = scout.found(AGENCY.site)["101"].known
+    assert (first.price, first.living_area, first.city, first.rooms) == (215_000, 62, "Angers", 3)
+
+    moments = scout.internet.moments[LAKE]
+    assert all(after - before >= timedelta(seconds=10) for before, after in pairwise(moments))
 
 
 class Reader:

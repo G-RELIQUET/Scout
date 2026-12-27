@@ -3,11 +3,11 @@
 import asyncio
 import gzip
 import zlib
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from io import BytesIO
 from itertools import chain
-from typing import BinaryIO
+from typing import BinaryIO, TypeVar
 from urllib.parse import urlsplit
 from xml.parsers import expat
 
@@ -24,6 +24,8 @@ _CHANGED = (
     "Ce site ne présente plus ses annonces de la même façon, et Scout ne les trouve plus."
     " Mettez Scout à jour."
 )
+
+T = TypeVar("T")
 
 _MEGABYTE = 1_000_000
 _LARGEST = 200  # megabytes, once unzipped
@@ -42,6 +44,8 @@ class Sitemap:
 
     is_index: bool
     addresses: tuple[str, ...]
+    # What some sites write under the first picture of an address: « Maison à vendre, 312 000 € ».
+    titles: Mapping[str, str]
 
 
 def read_sitemap(body: bytes) -> Sitemap:
@@ -56,6 +60,7 @@ def read_sitemap(body: bytes) -> Sitemap:
     - Addresses come out as a browser would use them: « &amp; » is « & », spaces and
       line breaks around are dropped. Only ``http`` and ``https`` ones are kept, of 2 048
       characters at most. The other languages of a page (``xhtml:link``) don't count.
+    - The rule wants nothing before the first tag, and some sites leave an empty line there.
     """
     zipped = body.startswith(b"\x1f\x8b")
     reader = _Reader()
@@ -64,7 +69,7 @@ def read_sitemap(body: bytes) -> Sitemap:
             reader.read(file)
     except (ValueError, OSError, EOFError, zlib.error, expat.ExpatError) as error:
         raise SiteChangedError(_UNREADABLE) from error
-    return Sitemap(reader.is_index, tuple(reader.addresses))
+    return Sitemap(reader.is_index, tuple(reader.addresses), reader.titles)
 
 
 class SitemapSource:
@@ -77,6 +82,7 @@ class SitemapSource:
     info: SourceInfo
     lists: tuple[str, ...]  # its files. In an index, those that ``follows`` accepts
     numbered = False  # whether its references are numbers that grow with time
+    mixed = False  # whether one of its files may well hold no listing for sale
 
     def follows(self, url: str) -> bool:
         """Whether to read this file of an index. All of them, unless the site mixes others."""
@@ -85,6 +91,10 @@ class SitemapSource:
     def read_address(self, url: str) -> ListingDraft | None:
         raise NotImplementedError
 
+    def read_entry(self, url: str, title: str) -> ListingDraft | None:
+        """All that the list says of one listing. ``title`` is empty for most sites."""
+        return self.read_address(url)
+
     def read_page(self, page: Page) -> ListingDraft:
         raise NotImplementedError
 
@@ -92,20 +102,21 @@ class SitemapSource:
         """Read every file, then every address, and keep what the target wants.
 
         - One file missing or faulty, and the whole survey fails. So does a list in which
-          ``read_address`` knows no address: the site has changed them.
+          ``read_address`` knows no address: the site has changed them. For a ``mixed``
+          site, that is when no file has any.
         - An index leads to files, never to another index. A file is read once.
         - The same listing in two files, or twice in one, counts once.
         - An address on another site is not a listing of this one.
         - ``unplaced`` counts the listings whose town ``target.towns`` does not know.
         - The reading happens in a thread: the loop goes on beating.
         """
-        files: dict[str, tuple[str, ...]] = {}
+        files: dict[str, Sitemap] = {}
         waiting = list(dict.fromkeys(self.lists))
         for url in waiting:  # an index adds its files to the end
             held = await asyncio.to_thread(read_sitemap, await fetch.file(url))
             if not held.is_index:
-                files[url] = held.addresses
-                if sum(map(len, files.values())) > _MOST:
+                files[url] = held
+                if sum(len(one.addresses) for one in files.values()) > _MOST:
                     raise SiteChangedError(_UNREADABLE) from ValueError("too many addresses")
                 continue
             followed = [inner for inner in held.addresses if self.follows(inner)]
@@ -116,22 +127,28 @@ class SitemapSource:
                 raise SiteChangedError(_UNREADABLE) from ValueError("too many files")
         return await asyncio.to_thread(self._sort, files, target)
 
-    def _sort(self, files: dict[str, tuple[str, ...]], target: Target) -> Survey:
+    def _sort(self, files: dict[str, Sitemap], target: Target) -> Survey:
         host = urlsplit(self.info.home).netloc.removeprefix("www.")
         own = tuple(
             f"{start}{host}/" for start in ("https://www.", "https://", "http://www.", "http://")
         )
 
-        def read(url: str) -> ListingDraft | None:
-            return self.read_address(url) if url.startswith(own) else None
+        def read(entry: tuple[str, str]) -> ListingDraft | None:
+            return self.read_entry(*entry) if entry[0].startswith(own) else None
 
-        for url, addresses in files.items():
-            if not any(map(read, addresses)):
+        entries = {
+            url: [(address, held.titles.get(address, "")) for address in held.addresses]
+            for url, held in files.items()
+        }
+        if self.mixed:
+            entries = {"any file": list(chain.from_iterable(entries.values()))}
+        for url, held in entries.items():
+            if not any(map(read, held)):
                 raise SiteChangedError(_CHANGED) from LookupError(f"no listing known in {url}")
         leads: list[ListingDraft] = []
         listed = unplaced = 0
         answers: dict[tuple[str | None, ...], tuple[bool, bool]] = {}
-        for lead in distinct(chain.from_iterable(files.values()), read):
+        for lead in distinct(chain.from_iterable(entries.values()), read):
             known = lead.known
             place = (known.kind, known.insee, known.city, known.postcode)  # all ``wants`` looks at
             if place not in answers:  # finding a town is slow, and one may have hundreds of them
@@ -142,23 +159,26 @@ class SitemapSource:
             if is_wanted:
                 leads.append(lead)
         if self.numbered:
-            leads.sort(key=_age)
+            leads.sort(key=age)
         return Survey(leads=tuple(leads), listed=listed, unplaced=unplaced)
 
 
 def distinct(
-    addresses: Iterable[str], read_address: Callable[[str], ListingDraft | None]
+    entries: Iterable[T], read: Callable[[T], ListingDraft | None]
 ) -> Iterator[ListingDraft]:
     """The listings among these addresses, each one once, in the order of the file."""
     seen: set[str] = set()
-    for lead in map(read_address, addresses):
+    for lead in map(read, entries):
         if lead is not None and lead.external_id not in seen:
             seen.add(lead.external_id)
             yield lead
 
 
-def _age(lead: ListingDraft) -> tuple[int, str]:
-    """« 1520264 », or « 1520264-5 »: two numbers of the same length compare as texts."""
+def age(lead: ListingDraft) -> tuple[int, str]:
+    """To sort references that grow with time: « 1520264 », or « 1520264-5 ».
+
+    Two numbers of the same length compare as texts.
+    """
     number = lead.external_id.partition("-")[0]
     return len(number), number
 
@@ -169,8 +189,10 @@ class _Reader:
     def __init__(self) -> None:
         self.is_index = False
         self.addresses: list[str] = []
+        self.titles: dict[str, str] = {}
         self._depth = 0
         self._loc = ""  # the name of this tag: some files put a prefix
+        self._address = self._title = ""  # of the entry being read
         self._text: list[str] = []  # since the last tag
 
     def read(self, file: BinaryIO) -> None:
@@ -180,10 +202,14 @@ class _Reader:
         parser.StartElementHandler = self._start
         parser.EndElementHandler = self._end
         parser.CharacterDataHandler = self._text.append
+        is_blank = True
         for _ in range(_LARGEST):
-            piece = file.read(_MEGABYTE)
-            parser.Parse(piece, not piece)
-            if not piece:
+            piece = held = file.read(_MEGABYTE)
+            if is_blank:
+                piece = held.lstrip()
+                is_blank = not piece
+            parser.Parse(piece, not held)
+            if not held:
                 break
         else:
             raise ValueError(f"more than {_LARGEST} MB")
@@ -203,15 +229,26 @@ class _Reader:
                 raise ValueError(f"not a site map: <{tag[:40]}>")
             self.is_index = name == "sitemapindex"
             self._loc = f"{prefix}{colon}loc"
+        elif self._depth == 2:
+            self._address = self._title = ""
         elif self._depth > _DEEPEST:
             raise ValueError("too many tags inside each other")
 
     def _end(self, tag: str) -> None:
         self._depth -= 1
-        if self._depth != 2 or tag != self._loc:
+        if self._depth == 1:
+            self._keep()
+        elif self._depth == 2 and tag == self._loc:
+            self._address = "".join(self._text).strip()
+        elif self._depth == 3 and tag == "image:title" and not self._title:
+            self._title = " ".join("".join(self._text).split())
+
+    def _keep(self) -> None:
+        address, title = self._address, self._title
+        if not address.startswith(("https://", "http://")) or len(address) > _LONGEST:
             return
-        address = "".join(self._text).strip()
-        if address.startswith(("https://", "http://")) and len(address) <= _LONGEST:
-            self.addresses.append(address)
-            if len(self.addresses) > _MOST:
-                raise ValueError("too many addresses")
+        self.addresses.append(address)
+        if len(self.addresses) > _MOST:
+            raise ValueError("too many addresses")
+        if title and len(title) <= _LONGEST:
+            self.titles[address] = title

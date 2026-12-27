@@ -3,18 +3,23 @@
 import asyncio
 import threading
 import time
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from scout import demo
+from scout.core.agency import Standing
 from scout.core.decision import KEPT_CHOICES
 from scout.core.geo import load_towns
 from scout.core.listing import Kind, Origin
 from scout.core.scope import Scope, Zone
-from scout.core.state import LoopStatus, SourceStatus
-from scout.demo_claude import StandIn
-from scout.demo_photos import drawn
+from scout.core.state import LoopStatus, SourceInfo, SourceStatus
+from scout.demo.claude import StandIn
+from scout.demo.homes import Invented
+from scout.demo.photos import drawn
+from scout.demo.sites import AGENCIES, SITES, Network, Shop, offices
+from scout.demo.stage import EARLIER, Stage
 from scout.search.sources.base import Page, Target
 from scout.search.sources.text import facts
 from scout.store import Store
@@ -22,7 +27,7 @@ from scout.store.board import Tab
 from tests.fakes import FakeClock
 
 OPENING = datetime(2026, 12, 23, 17, 0, tzinfo=UTC)
-NANTES, GUERET = "44109", "23096"
+NANTES, GUERET, AJACCIO = "44109", "23096", "2A004"
 SEARCHED = [kind for kind in Kind if kind is not Kind.OTHER]
 
 
@@ -38,13 +43,26 @@ class OpenDoor:
         return b""
 
 
-def site(towns, index: int = 0) -> demo._Site:
-    return demo._Site(*demo.SITES[index], FakeClock(OPENING), OPENING, towns)
+def site(towns, index: int = 0) -> Network:
+    return Network(*SITES[index], FakeClock(OPENING), OPENING, towns)
+
+
+def shops(towns, *codes: str) -> list[Shop]:
+    """All the agencies of these towns, those that Scout can't read included."""
+    infos = (
+        SourceInfo(key=one.site, label=one.name, home=one.home, kinds=frozenset(Kind))
+        for one in offices(codes, towns)
+    )
+    return [Shop(info, (), FakeClock(OPENING), OPENING, towns) for info in infos]
+
+
+def sold_by(one: Network, towns, kind: Kind, town: str) -> list:
+    target = Target(Scope((Zone(frozenset({kind}), frozenset({town})),)), towns)
+    return list(asyncio.run(one.discover(target, OpenDoor())).leads)
 
 
 def found(towns, kind: Kind, town: str, index: int = 0) -> list:
-    target = Target(Scope((Zone(frozenset({kind}), frozenset({town})),)), towns)
-    return list(asyncio.run(site(towns, index).discover(target, OpenDoor())).leads)
+    return sold_by(site(towns, index), towns, kind, town)
 
 
 # What is invented
@@ -54,7 +72,7 @@ def found(towns, kind: Kind, town: str, index: int = 0) -> list:
 @pytest.mark.parametrize("town", [NANTES, GUERET])
 def test_every_invented_listing_is_believable(towns, kind, town):
     for index in range(80):
-        made = demo.Invented(kind, towns.get(town), index, OPENING)
+        made = Invented(kind, towns.get(town), index, OPENING, "a-site")
         stated = made.fields(OPENING)
         read = facts(Origin.FIELD, **stated)
         assert {fact.name for fact in read} == stated.keys(), "a reader would not believe the rest"
@@ -79,13 +97,56 @@ def test_the_same_address_always_gives_the_same_listing(towns):
         assert page.known.kind is Kind.HOUSE
 
 
-def test_two_sites_never_show_the_same_listing(towns):
+def test_two_sites_sell_a_few_of_the_same_homes_in_their_own_words(towns):
     first, second = (
-        {lead.external_id for lead in found(towns, Kind.HOUSE, NANTES, index)} for index in (0, 1)
+        {lead.external_id: lead.url for lead in found(towns, Kind.HOUSE, NANTES, index)}
+        for index in (0, 1)
     )
-    assert first
-    assert second
-    assert first.isdisjoint(second)
+    both = first.keys() & second.keys()
+    assert 0 < len(both) < len(first) / 2
+    for home in both:
+        one = site(towns, 0).read_page(Page(first[home], ""))
+        other = site(towns, 1).read_page(Page(second[home], ""))
+        assert one.source != other.source
+        assert one.known.living_area == other.known.living_area
+        assert one.photos == other.photos
+        assert abs(one.known.price - other.known.price) <= 0.09 * one.known.price
+    texts = {(first[home], second[home]) for home in both}
+    assert any(
+        site(towns, 0).read_page(Page(a, "")).description
+        != site(towns, 1).read_page(Page(b, "")).description
+        for a, b in texts
+    )
+
+
+@pytest.mark.parametrize("town", [NANTES, GUERET, AJACCIO])
+@pytest.mark.parametrize("kind", SEARCHED)
+def test_an_agency_has_homes_of_its_own(towns, kind, town):
+    networks = {lead.external_id for index in (0, 1) for lead in found(towns, kind, town, index)}
+    agencies = shops(towns, town)
+    assert [one.info.label for one in agencies] == list(AGENCIES)
+    seen: Counter[str] = Counter()
+    for one in agencies:
+        sold = {lead.external_id for lead in sold_by(one, towns, kind, town)}
+        assert sold - networks, "nothing that a network does not have"
+        seen.update(sold - networks)
+        for lead in sold_by(one, towns, kind, town):
+            assert lead.known.city == towns.get(town).name
+            assert one.read_page(Page(lead.url, "")).external_id == lead.external_id
+    assert set(seen.values()) == {1}, "two agencies have the same exclusive home"
+
+
+def test_an_agency_only_sells_in_its_town(towns):
+    both = shops(towns, NANTES, GUERET)
+    assert {one.info.key.rpartition("-")[2] for one in both} == {"44109.example", "23096.example"}
+    for one in both:
+        sold = [bool(sold_by(one, towns, Kind.HOUSE, town)) for town in (NANTES, GUERET)]
+        assert sorted(sold) == [False, True]
+
+
+def test_no_town_no_agency(towns):
+    assert offices((), towns) == ()
+    assert offices(("99999",), towns) == ()
 
 
 @pytest.mark.parametrize("town", [NANTES, GUERET])
@@ -98,7 +159,7 @@ def test_new_homes_arrive_while_the_user_looks(towns, kind, town):
 
     def online(minutes: int) -> int:
         clock = FakeClock(OPENING + timedelta(minutes=minutes))
-        sites = [demo._Site(*one, clock, OPENING, towns) for one in demo.SITES[:2]]
+        sites = [Network(*one, clock, OPENING, towns) for one in SITES[:2]]
         target = Target(Scope((zone,)), towns)
         return sum(len(asyncio.run(one.discover(target, OpenDoor())).leads) for one in sites)
 
@@ -116,10 +177,14 @@ def test_an_address_from_elsewhere_is_no_listing(towns):
 # What the user finds
 
 
-def test_every_page_has_something_to_show(tmp_path, towns):
-    store = Store.open(tmp_path / "scout.db")
-    demo.Stage(store, OPENING, towns).play_the_past()
+@pytest.fixture(scope="module")
+def store(towns, tmp_path_factory):
+    store = Store.open(tmp_path_factory.mktemp("demo") / "scout.db")
+    Stage(store, OPENING, towns).play_the_past()
+    return store
 
+
+def test_every_page_has_something_to_show(store):
     (search,) = store.searches.all(active_only=True)
     assert search.problems() == []
     drawers = {tab: store.board.inbox(search.id, tab) for tab in Tab}
@@ -137,6 +202,32 @@ def test_every_page_has_something_to_show(tmp_path, towns):
         "demo-temoin": SourceStatus.WORKING,
         "demo-refus": SourceStatus.PAUSED,
     }
+
+
+def test_a_home_sold_by_several_is_shown_once(store):
+    """Whether the rules saw it by themselves, or left it to Claude."""
+    homes = store.board.for_sale()
+    joined = [listings for listings in homes if len(listings) > 1]
+    assert len(joined) >= 8
+    for listings in joined:
+        assert len({listing.source for listing in listings}) == len(listings)
+        assert len({listing.external_id for listing in listings}) == 1, "two homes in one"
+    sellers = {listing.source for listings in joined for listing in listings}
+    assert sellers > {"demo-exemple", "demo-temoin"}, "no agency sells what a network does"
+    apart = Counter(listings[0].external_id for listings in homes)
+    assert len(joined) > 3 * sum(count > 1 for count in apart.values()), "too many left apart"
+
+
+def test_the_agencies_near_the_search_have_been_looked_at(store):
+    agencies = store.agencies.all()
+    assert {one.state.info.label: one.look.standing for one in agencies} == AGENCIES
+    assert {one.look.standing for one in agencies} == set(Standing) - {Standing.NEW}
+    clauses = [one.look.clause for one in agencies if one.look.standing is Standing.CONDITIONS]
+    assert None in clauses, "one without a notice"
+    assert any(clause and "robot" in clause for clause in clauses)
+    read = [one for one in agencies if one.look.standing is Standing.READ]
+    assert {one.state.status for one in read} == {SourceStatus.WORKING}
+    assert all(one.town for one in agencies)
 
 
 @pytest.mark.parametrize("blank", [False, True])
@@ -167,5 +258,5 @@ def test_the_loop_lives_as_long_as_the_dashboard(monkeypatch, blank):
 
 
 def test_a_day_goes_by_before_the_last_pass():
-    _, the_day_before, just_before = demo.EARLIER
+    _, the_day_before, just_before = EARLIER
     assert the_day_before - just_before > timedelta(days=1), "nothing was followed"

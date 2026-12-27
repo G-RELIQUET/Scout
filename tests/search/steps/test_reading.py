@@ -6,13 +6,15 @@ from datetime import timedelta
 
 import pytest
 
+from scout.brain.compare_listings import Pair
 from scout.brain.prompts import AT_ONCE
 from scout.brain.schemas import Reading, Sheet, Weighing
 from scout.brain.score_listing import Home
 from scout.core.criteria import Between, Criterion, Level
 from scout.core.errors import BrainReplyError, BudgetReachedError, StoreError
-from scout.core.listing import Fact, Origin
-from scout.core.state import RunReport
+from scout.core.listing import Fact, Origin, SaleForm
+from scout.core.pairs import Comparison, Judge, Likeness
+from scout.core.state import RunReport, Texts
 from scout.core.verdict import Finding, Opinion, Outcome, Verdict, wish_key
 from scout.search import rules
 from scout.search.sources.base import Page
@@ -21,7 +23,7 @@ from scout.search.steps import reading as steps
 from scout.search.steps.judging import judge_property
 from scout.search.steps.reading import AT_A_STRETCH, CONTROL, Reader, ReadingPass
 from scout.store.matches import TRIES, Matches
-from tests.search.steps.world import AT_LEAST_FOUR_ROOMS, Site, World
+from tests.search.steps.world import AT_LEAST_FOUR_ROOMS, DAY, HOUR, Site, World
 
 CALM, BRIGHT = "au calme", "lumineux"
 CONTROLLED = CONTROL.description.split()[0]
@@ -39,13 +41,16 @@ class Claude:
         self.questions: list[tuple[str, list[str]]] = []
         self.sheets: dict[str, Sheet] = {}
         self.homes: dict[str, Home] = {}
+        self.pairs: list[Pair] = []
         self.wishes: list[tuple[str, ...]] = []  # of each question about homes
         self.finding = Finding.MET
+        self.likeness = Likeness.UNSURE
         self.facts: dict[str, tuple[Fact, ...]] = {}
         self.leaves_out: set[str] = set()
         self.says: Callable[[str, list[str]], str | None] = lambda name, names: (
             f"Une phrase sur {name}."
         )
+        self.quotes: Callable[[str], str | None] = lambda name: f"{name} au calme"
         self.breaks: set[str] = set()  # wishes on which nothing can be asked
         self.on: Callable[[str, list[str]], None] = lambda kind, names: None
 
@@ -53,6 +58,15 @@ class Claude:
         names = await self._note("read", sheets)
         return {
             place: Reading(self.facts.get(name, five_rooms(name)))
+            for place, name in enumerate(names)
+            if name not in self.leaves_out
+        }
+
+    async def compare(self, pairs: Sequence[Pair]) -> dict[int, Comparison]:
+        names = await self._note("compare", [pair.one for pair in pairs])
+        self.pairs += pairs
+        return {
+            place: Comparison(self.likeness, ("même véranda",))
             for place, name in enumerate(names)
             if name not in self.leaves_out
         }
@@ -65,7 +79,7 @@ class Claude:
         self.wishes.append(tuple(wishes))
         return {
             place: Weighing(
-                tuple(Opinion(wish, self.finding, f"{name} au calme") for wish in wishes),
+                tuple(Opinion(wish, self.finding, self.quotes(name)) for wish in wishes),
                 self.says(name, names),
             )
             for place, name in enumerate(names)
@@ -96,7 +110,7 @@ def claude() -> Claude:
 def reading(world: World, claude: Claude) -> ReadingPass:
     """One search: four rooms at least, and peace and quiet. No site gives the rooms."""
     world.search(AT_LEAST_FOUR_ROOMS, id=1, wishes=(CALM,))
-    return ReadingPass(world.kit, Reader(claude.read, claude.weigh))
+    return ReadingPass(world.kit, Reader(claude.read, claude.compare, claude.weigh))
 
 
 @pytest.fixture
@@ -104,12 +118,12 @@ def ruled(world: World, claude: Claude) -> ReadingPass:
     """The same pass with the real rules, that say why."""
     world.judge = rules.judge
     world.search(AT_LEAST_FOUR_ROOMS, id=1, wishes=(CALM,))
-    return ReadingPass(world.kit, Reader(claude.read, claude.weigh))
+    return ReadingPass(world.kit, Reader(claude.read, claude.compare, claude.weigh))
 
 
-def online(world: World, site: Site, *names: str, **states) -> None:
+def online(world: World, site: Site, *names: str, text: str = "maison de ville", **states) -> None:
     for name in names:
-        site.sell(name, **states).description = f"{name} : maison de ville."
+        site.sell(name, **states).description = f"{name} : {text}."
     world.collect()
 
 
@@ -163,11 +177,55 @@ def test_claude_is_shown_what_the_page_already_says_and_what_was_concluded(
     ]
 
 
+def test_claude_looks_for_a_count_that_the_page_got_wrong(world, site, claude, reading):
+    online(world, site, "A1", price=250_000, rooms=3, bedrooms=3)
+    run(reading)
+    assert claude.sheets["A1"].known == {"price", "bedrooms"}
+
+
+def test_claude_looks_for_other_kinds_of_sale_than_the_one_a_field_gives(
+    world, site, claude, reading
+):
+    """« Loué » is ticked, and « vente en viager » is only written."""
+    tenanted, annuity = SaleForm.TENANTED, SaleForm.LIFE_ANNUITY
+    online(world, site, "A1", rooms=5, sale_forms=frozenset({tenanted}))
+    claude.facts["A1"] = (Fact("sale_forms", {annuity}, Origin.TEXT, "maison de ville"),)
+    run(reading)
+    assert claude.sheets["A1"].known == {"rooms"}
+    assert world.listing("A1").known.sale_forms == {tenanted, annuity}
+
+
 def test_what_is_out_of_the_question_is_never_asked_about(world, site, claude, reading):
     online(world, site, "dear", price=900_000)
     site.sell("wordless")
     online(world, site, "sold")
     world.store.listings.withdraw([world.listing("sold").id], world.clock.now())
+    assert not reading.wanted()
+    assert run(reading) == RunReport()
+    assert claude.questions == []
+
+
+@pytest.mark.parametrize("texts", [Texts.NOT_BY_AI, Texts.EXTRACT])
+def test_a_site_that_keeps_its_texts_from_an_ai_is_obeyed(world, site, claude, reading, texts):
+    online(world, site, "read_before")
+    run(reading)
+    claude.questions.clear()
+    world.store.sources.lets("exemple", texts)
+    online(world, site, "A1")
+    world.search(AT_LEAST_FOUR_ROOMS, id=1, wishes=(CALM, "lumineux"))
+    world.collect()  # one to read, and another wish to hold against the one read before
+    assert not reading.wanted()
+    assert run(reading) == RunReport()
+    assert claude.questions == []
+    world.store.sources.lets("exemple", Texts.FREE)
+    run(reading)
+    assert sorted(claude.names("read")) == ["A1"]
+
+
+def test_so_is_one_that_an_update_of_scout_has_left_out(world, site, claude, reading):
+    world.store.sources.lets("exemple", Texts.NOT_BY_AI)
+    online(world, site, "A1")
+    world.store.sources.register([])
     assert not reading.wanted()
     assert run(reading) == RunReport()
     assert claude.questions == []
@@ -609,3 +667,238 @@ def test_a_text_that_changes_just_after_the_opinions_drops_the_sentence(
     online(world, site, "A1")
     assert run(reading) == RunReport(read=2, weighed=1)
     assert claude.about("weigh") == [["A1"], ["A1"]]
+
+
+# Several listings of the same home
+
+
+FORGE = "maison et ancienne forge"
+
+
+def in_doubt(world: World, site: Site) -> None:
+    """Two listings that only Claude can tell apart: a single page gives the year."""
+    online(world, site, "A1", text=FORGE, year_built=1998, living_area=112)
+    online(world, site, "B1", text=FORGE, price=310_000)
+
+
+def together(world: World, *names: str) -> bool:
+    return len({world.listing(name).property_id for name in names}) == 1
+
+
+def test_a_doubt_is_settled_once_both_are_read_then_they_are_weighed_as_one(
+    world, site, claude, reading
+):
+    claude.likeness = Likeness.SAME
+    in_doubt(world, site)
+    assert run(reading) == RunReport(read=2, joined=1, weighed=1)
+    assert [kind for kind, _ in claude.questions] == ["read", "compare", "weigh"]
+    (pair,) = claude.pairs
+    assert pair.one.text.strip() == "A1 : maison et ancienne forge."
+    assert [line.replace("\u202f", " ") for line in pair.fields] == [
+        "Maison, Nantes, 112 m², 5 pièces, construction de 1998, 300 000 €",
+        "Maison, Nantes, 5 pièces, 310 000 €",
+    ]
+    assert together(world, "A1", "B1")
+    shown = claude.homes["A1"].sheet
+    assert shown.description == "A1 : maison et ancienne forge.\n\nB1 : maison et ancienne forge."
+    assert "living_area" in shown.known
+    assert verdict(world, "B1").summary == "Une phrase sur A1."
+    assert not reading.wanted()
+
+
+def test_a_doubt_that_claude_can_not_settle_is_asked_about_once(world, site, claude, reading):
+    in_doubt(world, site)
+    assert run(reading) == RunReport(read=2, weighed=2)
+    assert claude.names("compare") == ["A1"]
+    assert not together(world, "A1", "B1")
+    world.collect(after=DAY + HOUR)  # both pages are read again, and say the same
+    assert not reading.wanted()
+
+
+def test_what_was_found_of_a_text_that_has_changed_is_not_kept(world, site, claude, reading):
+    def change(kind, names):
+        if claude.about("compare") == [["A1"]]:
+            open_again(world, site, "B1", "maison avec forge et véranda", price=310_000)
+
+    claude.on, claude.likeness = change, Likeness.SAME
+    in_doubt(world, site)
+    assert run(reading) == RunReport(read=3, joined=1, weighed=2)
+    assert claude.about("read") == [["B1", "A1"], ["B1"]]
+    assert [pair.other.text.strip() for pair in claude.pairs] == [
+        "B1 : maison et ancienne forge.",
+        "B1 : maison avec forge et véranda.",
+    ]
+
+
+def test_two_texts_with_nothing_rare_in_common_cost_no_question(world, site, claude, reading):
+    claude.likeness = Likeness.SAME
+    online(world, site, "A1", text="maison avec jardin clos", year_built=1998, living_area=112)
+    online(world, site, "B1", text="maison avec jardin clos", price=310_000)
+    assert run(reading) == RunReport(read=2, weighed=2)
+    assert claude.about("compare") == []
+    assert not together(world, "A1", "B1")
+    assert world.store.homes.doubts(9) == [], "settled once and for all"
+    assert not reading.wanted()
+
+
+def test_a_comparison_that_fails_keeps_nobody_waiting(world, site, claude, reading):
+    def trouble(kind, names):
+        if kind == "compare":
+            raise USELESS
+
+    claude.on = trouble
+    in_doubt(world, site)
+    for _ in range(TRIES + 1):  # Claude is to blame, not these two: they are asked about again
+        with pytest.raises(BrainReplyError):
+            run(reading)
+    assert verdict(world, "A1").summary and verdict(world, "B1").summary
+    claude.on, claude.likeness = lambda kind, names: None, Likeness.SAME
+    assert run(reading) == RunReport(joined=1, weighed=1)
+
+
+def test_two_listings_that_claude_never_compares_are_left_apart(world, site, claude, reading):
+    def silent(kind, names):
+        claude.leaves_out = {"A1"} if kind == "compare" else set()
+
+    claude.on = silent
+    in_doubt(world, site)
+    assert run(reading) == RunReport(read=2, weighed=2)
+    assert claude.about("compare") == [["A1"], [CONTROLLED]] * TRIES
+    assert not reading.wanted()
+
+
+def test_a_home_is_weighed_again_once_its_new_text_is_read(world, site, claude, reading):
+    online(world, site, "A1", year_built=1998)
+    run(reading)
+    claude.questions.clear()
+    online(world, site, "B1", year_built=1998)
+    assert together(world, "A1", "B1"), "rules were enough"
+    assert world.store.matches.unweighed(1, 9) == [], "what the new one says comes first"
+    assert run(reading) == RunReport(read=1, weighed=1)
+    assert claude.questions == [("read", ["B1"]), ("weigh", ["A1"])]
+
+
+def test_a_home_split_while_claude_answers_is_weighed_again(world, site, claude, reading):
+    """The sentence would speak of the garden of the other one."""
+
+    def change(kind, names):
+        if claude.about("weigh") == [["A1"]]:
+            other = world.listing("B1")
+            world.store.homes.separate(other.id, other.property_id, world.clock.now())
+
+    online(world, site, "A1", "B1", year_built=1998)
+    claude.on = change
+    assert run(reading) == RunReport(read=2, weighed=2)
+    for name in ("A1", "B1"):
+        assert verdict(world, name).summary == f"Une phrase sur {name}."
+        assert claude.homes[name].sheet.description == f"{name} : maison de ville."
+
+
+def test_a_home_joined_while_claude_answers_is_weighed_again(world, site, claude, reading):
+    def change(kind, names):
+        if sorted(names) == ["A1", "B1"] and kind == "weigh":
+            one, other, same = world.listing("A1"), world.listing("B1"), Comparison(Likeness.SAME)
+            world.store.homes.settle(one, other, same, Judge.RULES, world.clock.now())
+
+    online(world, site, "A1", year_built=1998)
+    online(world, site, "B1", year_built=2004)
+    claude.on = change
+    assert run(reading) == RunReport(read=2, weighed=1)
+    assert "B1 : " in claude.homes["A1"].sheet.description
+    assert not reading.wanted()
+
+
+@pytest.mark.parametrize(
+    ("finding", "asked"),
+    [(Finding.MET, ()), (Finding.NOT_MET, ()), (Finding.UNKNOWN, (CALM,))],
+)
+def test_another_text_may_settle_a_wish_that_the_first_one_left_open(
+    world, site, claude, reading, finding, asked
+):
+    claude.finding = finding
+    online(world, site, "A1", year_built=1998)
+    run(reading)
+    claude.finding = Finding.MET
+    online(world, site, "B1", year_built=1998)
+    run(reading)
+    assert claude.wishes == [(CALM,), asked]
+    after = Finding.MET if asked else finding
+    assert verdict(world, "A1").judgments[-1].finding is after
+    assert not reading.wanted()
+
+
+@pytest.mark.parametrize("quote", [None, "mots que personne n'a écrits"])
+def test_a_wish_that_no_text_settles_is_not_asked_again(world, site, claude, ruled, quote):
+    claude.finding, claude.quotes = Finding.UNKNOWN, lambda name: quote
+    online(world, site, "A1", year_built=1998, living_area=80)
+    online(world, site, "B1", year_built=1998, living_area=80)
+    world.compare = lambda *both: Comparison(Likeness.SAME)
+    world.collect(after=DAY + HOUR)
+    assert together(world, "A1", "B1")
+    run(ruled)
+    judged_again(world, LARGE)  # it lacks something new: another sentence is needed
+    assert run(ruled) == RunReport(weighed=1)
+    assert claude.wishes == [(CALM,), ()]
+
+
+@pytest.mark.parametrize("text", ["", "B1 : maison de ville."])
+def test_a_text_that_can_not_be_read_keeps_no_home_waiting(world, site, claude, reading, text):
+    """None at all, or one that Claude never manages to read: it is not shown again."""
+    claude.on = lambda kind, names: claude.leaves_out.update({"B1"} if kind == "read" else ())
+    online(world, site, "A1", year_built=1998)
+    site.sell("B1", year_built=1998).description = text
+    world.collect()
+    assert together(world, "A1", "B1")
+    assert run(reading) == RunReport(read=1, weighed=1)
+    assert claude.homes["A1"].sheet.description.startswith("A1 : maison de ville.")
+    assert "B1 : " not in claude.homes["A1"].sheet.description
+    assert not reading.wanted()
+
+
+def test_a_wish_that_only_a_withdrawn_listing_settled_is_asked_again(world, site, claude, reading):
+    claude.quotes = lambda name: "au calme"
+    online(world, site, "A1", year_built=1998)
+    site.sell("B1", year_built=1998).description = "B1 : maison au calme."
+    world.collect()
+    run(reading)
+    claude.wishes.clear()
+    world.store.listings.withdraw([world.listing("B1").id], world.clock.now())
+    judged_again(world)
+    assert verdict(world, "A1").judgments[-1].finding is Finding.UNKNOWN
+    run(reading)
+    assert claude.wishes == [(CALM,)]
+
+
+def test_an_opinion_leaves_with_the_listing_that_proves_it(world, site, claude, reading):
+    claude.quotes = lambda name: "au calme"
+    online(world, site, "A1", year_built=1998)
+    site.sell("B1", year_built=1998).description = "B1 : maison au calme."
+    world.collect()
+    run(reading)
+    one, other = world.listing("A1"), world.listing("B1")
+    assert one.property_id == other.property_id
+    assert set(world.store.opinions.of([one.id, other.id])) == {other.id}
+
+    world.store.homes.separate(other.id, one.property_id, world.clock.now())
+    world.collect()
+    findings = [verdict(world, name).judgments[-1].finding for name in ("A1", "B1")]
+    assert findings == [Finding.UNKNOWN, Finding.MET]
+    claude.wishes.clear()
+    assert run(reading) == RunReport(weighed=2)
+    assert sorted(claude.wishes) == [(), (CALM,)], "what is known of the other is not asked again"
+
+
+def test_only_the_texts_that_their_sites_let_are_shown(tmp_path, claude):
+    world = World.open(tmp_path / "scout.db", Site("un"), Site("deux"))
+    world.search(AT_LEAST_FOUR_ROOMS, id=1, wishes=(CALM,))
+    for number, site in enumerate(world.sites, 1):
+        advert = site.sell(f"A{number}", year_built=1998, price=300_000 + number)
+        advert.description = f"A{number} : maison de ville."
+    assert world.collect().joined == 1
+    reading = ReadingPass(world.kit, Reader(claude.read, claude.compare, claude.weigh))
+    assert run(reading) == RunReport(read=2, weighed=1)
+    assert "A2 : maison de ville." in claude.homes["A1"].sheet.description
+    world.store.sources.lets("deux", Texts.NOT_BY_AI)  # it has changed its mind
+    judged_again(world, wishes=(CALM, BRIGHT))
+    assert run(reading) == RunReport(weighed=1)
+    assert claude.homes["A1"].sheet.description == "A1 : maison de ville."

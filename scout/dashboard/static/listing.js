@@ -4,12 +4,12 @@
  * after the other. What is typed stays in this browser until the server has it: see `draft`. */
 
 import {
-  api, asked, attempt, button, clock, count, dated, drawing, euros, fill, h, icon, link, once,
-  onOthers, path, percent, problem, start, tellOthers, write,
+  api, asked, attempt, button, clock, count, dated, drawing, euros, fill, h, icon, link,
+  once, onOthers, outside, path, percent, problem, reload, start, tellOthers, write,
 } from "/static/base.js";
 import {
-  cameFrom, draft, figures, lowered, mainReasons, meets, named, origin, photo, price, queue,
-  reasonList, REFUSALS, sign, stepField, whereItIs,
+  cameFrom, draft, estateAddress, figures, lowered, mainReasons, meets, named, origin, photo,
+  price, queue, reasonList, REFUSALS, sign, stepField, troubles, whereItIs,
 } from "/static/estate.js";
 
 const VERDICTS = {
@@ -40,7 +40,8 @@ async function render(main) {
     if (![404, 422].includes(error.status)) throw error;
     return fill(main, nowhere());
   }
-  const { card, listings, missing } = page;
+  const { card, listings, facts, missing, apart } = page;
+  if (card.id !== id) return moveTo(card);
   const first = card.verdict; // of the search that the user comes from
   const verdicts = [first, ...page.verdicts.filter((one) => one.search_id !== first?.search_id)];
   const photos = [...new Set(listings.flatMap((one) => one.photos))];
@@ -67,16 +68,17 @@ async function render(main) {
         ),
         choice,
         place,
-        h("div", { class: "stack" }, listings.map(wayOut)),
+        h("div", { class: "stack" }, wayOut(listings[0]), several && toTheOthers(listings)),
         h("div", { class: "field" },
           h("label", { for: "note" }, "Votre note"), note, noteState, noteTrouble),
       ),
       h("div", { class: "body" },
         verdicts.filter(Boolean).map((one, rank, all) => why(one, all.length > 1, rank > 0)),
-        listings.map((one) => facts(one, several)),
+        together(listings, apart),
+        allFacts(facts, listings),
         // Before Scout has read the page, it may well say it.
         card.opened && !card.unreadable && missing.length > 0 && toAsk(missing),
-        listings.map((one) => description(one, several)),
+        descriptions(listings),
         goBack(),
       ),
     ),
@@ -85,6 +87,16 @@ async function render(main) {
   showNote();
   saveNote(); // typed the last time, and not sent since
   if (location.hash === "#note") note.focus();
+}
+
+/** Its listings were put with those of another property since this address was kept: that one has
+ *  it all. What was typed here goes there, after the note that it may have already. */
+function moveTo({ id: home, decision }) {
+  const [here, there] = [draft(id), draft(home)];
+  const [text, note] = [here.get(), there.get() ?? decision?.note ?? ""];
+  if (text) there.set(text.includes(note) ? text : `${note}\n${text}`);
+  here.clear();
+  location.replace(estateAddress(home));
 }
 
 const nowhere = () =>
@@ -137,7 +149,11 @@ function album(addresses, { kind, photo_count }) {
     turn(keys[event.key]);
   };
   turn(0);
-  if (total === 1) return h("div", { class: "album" }, stage);
+  if (total === 1) {
+    const others = photo_count > 1
+      && h("p", { class: "small soft" }, `${count(photo_count, "photo")} sur le site`);
+    return h("div", { class: "album" }, stage, others);
+  }
   const about = { class: "album", role: "group", "aria-label": "Photos", tabindex: -1 };
   return h("div", { ...about, onkeydown: press },
     stage,
@@ -177,16 +193,16 @@ const inWords = ({ score, summary }) => [
   summary && h("p", { class: "small soft" }, "Résumé écrit par Claude d'après l'annonce."),
 ];
 
-/** In another tab, so that Scout stays open: a single one, even for a double click. The site is
- *  not told where the visit comes from. */
-function wayOut({ source, url }) {
-  const about = { class: "button", target: "_blank", rel: "noreferrer noopener" };
-  const onclick = (event) => event.detail > 1 && event.preventDefault();
-  return url && h("a", { ...about, href: url, onclick },
+const wayOut = ({ source, url }) =>
+  url && h("a", { class: "button", ...outside(url) },
     icon("out"),
     h("span", {}, `Voir l'annonce sur ${source}`, h("small", {}, " dans un nouvel onglet")),
   );
-}
+
+/** The first one is where the home costs the least. */
+const toTheOthers = ({ length }) =>
+  h("a", { class: "small", href: "#together" },
+    length > 2 ? `Comparer avec les ${length - 1} autres annonces` : "Comparer avec l'autre annonce");
 
 // --- The choice ---
 
@@ -216,6 +232,7 @@ async function save(wanted) {
   }
   const { choice, reason, note } = decision ?? {};
   tellOthers({ id, wanted: choice ? { choice, reason } : null, note });
+  if (decision && decision.id !== id) moveTo({ id: decision.id, decision });
 }
 
 // Sorted in another tab of the browser, or its note written there. This page may stay open for
@@ -378,24 +395,100 @@ function why(verdict, several, apart) {
   );
 }
 
-function facts(listing, several) {
-  const { source, opened, unreadable, withdrawn_at } = listing;
-  const one = ({ label, text, origin, quote }) =>
+/** The home as each agency sells it. When Scout is wrong about it, the user takes one apart: that
+ *  one is again a home to sort, and what was decided here stays here. */
+function together(listings, apart) {
+  const several = listings.length > 1;
+  const name = ({ source, url }) =>
+    !url ? h("b", {}, source) : h("a", outside(url), source, icon("out"),
+      h("span", { class: "hidden-text" }, " dans un nouvel onglet"));
+  const row = (one, rank) =>
+    h("li", {},
+      h("p", {},
+        name(one),
+        h("span", {}, one.prices.length ? euros(one.prices.at(-1).price) : "prix non précisé"),
+        h("small", {}, troubles(one).join(" · ")),
+        rank > 0 && one.joined && h("small", {}, one.joined),
+      ),
+      // Even of two: what was decided stays with the one that is left.
+      button("small", "Séparer", ({ currentTarget }) => separate(currentTarget, one),
+        { "aria-label": `Séparer l'annonce vue sur ${one.source}` }),
+    );
+  return (several || apart.length > 0) && h("section", { class: "stack" },
+    several && [
+      h("h2", { id: "together", tabindex: -1 }, `${listings.length} annonces pour ce bien`),
+      h("p", { class: "soft text" }, "Scout y a reconnu le même bien. S'il se trompe, séparez" +
+        " l'annonce de trop : elle redevient un bien à trier."),
+      h("ul", { class: "together" }, listings.map(row)),
+    ],
+    apart.length > 0 && h("ul", { class: "together" }, apart.map(takenApart)),
+  );
+}
+
+/** Another home, that the user has separated from this one, just now or long ago. */
+function takenApart({ id: home, listing_id, sources }) {
+  const sites = new Intl.ListFormat("fr").format(new Set(sources));
+  const those = `${sources.length > 1 ? "les annonces vues" : "l'annonce vue"} sur ${sites}`;
+  return h("li", { id: `apart-${home}`, class: "apart", tabindex: -1 },
+    h("p", {},
+      h("span", {}, `Vous avez séparé de ce bien ${those}.`),
+      h("a", { href: estateAddress(home) }, "Voir l'autre bien"),
+    ),
+    button("small", "Réunir", ({ currentTarget }) => putBack(currentTarget, listing_id),
+      { "aria-label": `Réunir avec ${those}` }),
+  );
+}
+
+async function separate(button, { id: listing }) {
+  let home;
+  const done = await attempt(button, () => inTurn(async () => {
+    ({ id: home } = await api(`/estates/${id}/listings/${listing}`, { method: "DELETE" }));
+  }));
+  if (done) await drawAgain(`apart-${home}`);
+}
+
+/** Then the page may lead to the other one: the home stays where the user has sorted it. */
+async function putBack(button, listing) {
+  const done = await attempt(button, () => inTurn(() =>
+    api(`/estates/${id}/listings/${listing}`, { method: "PUT" })));
+  if (done) await drawAgain("together");
+}
+
+/** All of the page changes with it. The keyboard goes on from what has just been done. */
+async function drawAgain(place) {
+  await reload(document.getElementById("main"), render);
+  document.getElementById(place)?.focus();
+}
+
+/** What all of its listings say, once. Where one says something else, both are there. */
+function allFacts(facts, listings) {
+  const several = listings.length > 1;
+  const one = ({ label, text, origin, quote, others }) =>
     h("div", {},
       h("dt", {}, label),
       h("dd", {}, text,
         origin !== USUAL && h("small", {}, ` ${origin}`),
         quote && h("q", {}, h("mark", {}, quote)),
+        others.map((words) => h("small", {}, ` ${words}`)),
       ),
     );
   return h("section", { class: "stack" },
-    h("h2", {}, "Ce que dit l'annonce", several && ` (${source})`),
-    withdrawn_at && h("p", {}, `Elle n'est plus en ligne depuis ${since(withdrawn_at)}.`),
+    h("h2", {}, several ? "Ce que disent les annonces" : "Ce que dit l'annonce"),
+    !several && inTrouble(listings[0]),
+    h("dl", {}, facts.map(one)),
+  );
+}
+
+/** In whole sentences, what `troubles` says in a few words. */
+function inTrouble({ opened, unreadable, lost, last_seen_at, withdrawn_at }) {
+  const gone = withdrawn_at && `Elle n'est plus en ligne depuis ${since(withdrawn_at)}.`;
+  return [
+    gone && h("p", {}, !lost ? gone : `Scout ne l'a pas revue depuis ${since(last_seen_at)}\u00a0:` +
+      " son site n'est plus lu. Ouvrez l'annonce pour savoir si elle est encore en ligne."),
     !opened && h("p", {}, "Scout n'a pas encore lu sa page. Il ne connaît que son adresse."),
     unreadable && h("p", {}, "Scout n'a pas pu lire sa page. Il ne connaît que son adresse :" +
       " ouvrez l'annonce pour en savoir plus."),
-    h("dl", {}, listing.facts.map(one)),
-  );
+  ];
 }
 
 /** « hier », « le mardi 15 décembre »: today reads better as an hour. */
@@ -404,21 +497,35 @@ const since = (iso) => (dated(iso) === "aujourd'hui" ? clock(iso) : dated(iso));
 /** What no field of the listing states. When its text speaks of it, the user reads the sentence:
  *  Scout does not conclude from a word. */
 function toAsk(missing) {
-  const silent = missing.filter((one) => !one.quote).map((one) => lowered(one.label));
-  const told = missing.filter((one) => one.quote);
+  const isTold = (one) => one.quote || one.further;
+  const silent = missing.filter((one) => !isTold(one)).map((one) => lowered(one.label));
+  const told = missing.filter(isTold);
   const line = (title, ...words) =>
     h("li", {}, sign("unknown"), h("span", {}, h("b", {}, `${title} : `), words));
   return h("ul", { class: "reasons" },
     silent.length > 0 && line("Non précisé", `${silent.join(", ")}. À demander à l'agence.`),
-    told.map(({ label, quote }) =>
-      line(label, "à vérifier, le texte dit : ", h("q", {}, h("mark", {}, quote)))),
+    told.map(({ label, quote }) => quote
+      ? line(label, "à vérifier, le texte dit : ", h("q", {}, h("mark", {}, quote)))
+      : line(label, "à vérifier sur la page de l'annonce, la suite du texte en parle.")),
   );
 }
 
-const description = (listing, several) =>
-  listing.description && h("section", { class: "stack" },
-    h("h2", {}, "Description", several && ` (${listing.source})`),
-    h("p", { class: "prose" }, listing.description),
+/** The first one to read, the others folded: agencies often say the same in other words. */
+function descriptions(listings) {
+  const text = ({ description, reserve }) => [
+    h("p", { class: "prose" }, description),
+    reserve && h("p", { class: "small soft" }, reserve),
+  ];
+  const [first, ...others] = listings.filter((one) => one.description);
+  return first && h("section", { class: "stack" },
+    h("h2", {}, "Description", listings.length > 1 && ` (${first.source})`),
+    text(first),
+    others.map((one) =>
+      h("details", {},
+        h("summary", {}, `Description (${one.source})`),
+        h("div", { class: "stack" }, text(one)),
+      )),
   );
+}
 
 start(render);

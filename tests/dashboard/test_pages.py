@@ -5,33 +5,21 @@ every day, on invented listings.
 """
 
 import json
-import os
-import re
-import socket
-import subprocess
-import sys
-import threading
 import time
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Iterator
 from dataclasses import replace
 from datetime import timedelta
-from pathlib import Path
 
-import httpx2
 import pytest
-import uvicorn
 
 from scout.core.criteria import Level
 from scout.core.decision import Choice, Decision, Refusal
 from scout.core.errors import BudgetReachedError, ClaudeSignedOutError
-from scout.core.geo import load_towns
-from scout.core.listing import Fact, Origin
-from scout.core.settings import Settings
+from scout.core.listing import Fact, Listing, Origin
+from scout.core.pairs import Comparison, Judge, Likeness
 from scout.core.state import (
     BrainCall,
     ControlKind,
-    LoopSnapshot,
     LoopStatus,
     PauseReason,
     RunOutcome,
@@ -39,74 +27,22 @@ from scout.core.state import (
     SourceInfo,
     SourceStatus,
     TaskName,
+    Texts,
 )
 from scout.core.verdict import Finding, Judgment, Outcome, Verdict
-from scout.dashboard.api.tools import Tools
-from scout.dashboard.app import PAGES, create_app
-from scout.dashboard.auth import Keys
+from scout.dashboard.app import PAGES
 from scout.store import Store
 from scout.store.database import Database
-from tests.browser import Browser, find
-from tests.fakes import START, FakeBrain, FakeClock, a_listing, a_search
-
-DEMO = (
-    "from scout import demo;"
-    "demo.run(lambda said: print(said, flush=True), blank={}, open_browser=lambda address: True)"
+from tests.browser import Browser
+from tests.dashboard.pages import (
+    HAS_FOUND,
+    add_home,
+    at_work,
+    demonstration,
+    served,
+    until,
 )
-
-
-# A pass has ended with something to show.
-HAS_FOUND = """
-    fetch("/api/status", {
-        headers: { Authorization: `Bearer ${localStorage.getItem("scout-key")}` },
-    }).then((answer) => answer.json())
-      .then(({ runs, searching }) => runs.some((run) => run.found) && !searching)
-"""
-
-
-@pytest.fixture(scope="module")
-def browser(tmp_path_factory) -> Iterator[Browser]:
-    program = find()
-    if program is None:
-        pytest.skip("needs Chrome, Chromium or Edge, on macOS or Linux")
-    try:
-        browser = Browser(program, tmp_path_factory.mktemp("browser"))
-    except TimeoutError:
-        pytest.skip("the browser does not start on this computer")
-    yield browser
-    browser.close()
-
-
-@pytest.fixture
-def page(browser) -> Browser:
-    browser.leave()
-    browser.said.clear()
-    browser.asked.clear()
-    browser.size(1280)
-    return browser
-
-
-@contextmanager
-def demonstration(blank: bool = False) -> Iterator[tuple[str, subprocess.Popen]]:
-    """Its address, with a ticket, and its program."""
-    program = subprocess.Popen(
-        [sys.executable, "-c", DEMO.format(blank)],
-        cwd=Path(__file__).parents[2],
-        env={**os.environ, "PYTHONUTF8": "1"},
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        encoding="utf-8",
-    )
-    with program:
-        try:
-            seen = ""
-            while not (found := re.search(r"http://127\.0\.0\.1:\d+/#\S+", seen)):
-                line = program.stdout.readline()
-                assert line, f"the demonstration has not started: {seen}"
-                seen += line
-            yield found[0], program
-        finally:
-            program.terminate()
+from tests.fakes import START, FakeBrain, a_listing, a_search, worked_daily
 
 
 @pytest.fixture(scope="module")
@@ -280,69 +216,14 @@ def test_a_server_that_goes_silent_is_said(page):
 # --- On a database of its own -----------------------------------------------------
 
 
-@contextmanager
-def served(store: Store) -> Iterator[str]:
-    """The dashboard on this database, and its address with a ticket."""
-    with socket.create_server(("127.0.0.1", 0)) as listener:
-        port = listener.getsockname()[1]
-        keys = Keys("k" * 43, FakeClock())
-        nowhere = httpx2.Client(transport=httpx2.MockTransport(lambda _: httpx2.Response(500)))
-        tools = Tools(
-            store=store,
-            clock=FakeClock(),
-            towns=load_towns(),
-            settings=Settings(),
-            loop_is_running=lambda: True,
-            web=nowhere,
-            brain=FakeBrain(),
-        )
-        app = create_app(tools, keys, port)
-        server = uvicorn.Server(uvicorn.Config(app, lifespan="off", ws="none", log_config=None))
-        thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]})
-        thread.start()
-        try:
-            yield f"http://127.0.0.1:{port}/#ticket={keys.ticket()}"
-        finally:
-            server.should_exit = True
-            thread.join(20)
-
-
-@pytest.fixture
-def store(tmp_path) -> Store:
-    """A search, and a loop at work."""
-    store = Store.open(tmp_path / "scout.db")
-    store.searches.save(a_search(), START)
-    at_work(store)
-    return store
-
-
-def at_work(store: Store, *tasks: TaskName) -> None:
-    """The loop runs, and does this right now."""
-    now = {"status": LoopStatus.RUNNING, "started_at": START, "heartbeat_at": START}
-    store.loop.save(LoopSnapshot(**now, working_on=tasks))
-
-
-def add_home(
-    store: Store, name: str, *reasons: Judgment, hours: int = 0, stock=False, outcome=Outcome.KEPT
-) -> int:
-    """A house that the search keeps, first seen so many hours after the start."""
-    draft = a_listing(options={"external_id": name, "title": f"Maison {name}"})
-    seen = START + timedelta(hours=hours)
-    home = store.listings.save(draft, seen, starting_stock=stock, whole_page=True)
-    [search] = store.searches.all()
-    verdict = Verdict(outcome, reasons)
-    store.matches.save(search.id, {home.listing.property_id: verdict}, seen)
-    return home.listing.property_id
-
-
 def weigh(store: Store, home: int, score: float, sentence: str) -> None:
     """What Claude thinks of this property, for the only search."""
     [search] = store.searches.all()
     estate = store.board.estate(home)
     verdict = estate.verdicts[search.id]
     store.matches.save(search.id, {home: replace(verdict, score=score)}, START)
-    listing, judgments = estate.listings[0], verdict.judgments
-    assert store.matches.weighed(search.id, listing, judgments, sentence, START)
+    told = estate.listings, verdict.judgments
+    assert store.matches.weighed(search.id, *told, sentence, START)
 
 
 SAVES = "document.querySelector('.save').checkVisibility()"  # the pill that offers to save
@@ -828,14 +709,6 @@ ROWS = "[...document.querySelectorAll('.rows > li')].map((one) => Number(one.dat
 NOW = "document.dispatchEvent(new Event('visibilitychange'))"  # the state is asked for at once
 
 
-def until(true: Callable[[], bool], why: str) -> None:
-    """What the page sends takes a moment to reach the server."""
-    end = time.monotonic() + 30
-    while not true():
-        assert time.monotonic() < end, why
-        time.sleep(0.02)
-
-
 def test_what_is_undone_in_another_tab_stays_undone(page, store):
     """A page left open must not send again the choice and the note that it had."""
     home = add_home(store, "à deux")
@@ -1311,6 +1184,8 @@ BAR = """(() => {
         if (over && level) trouble.push(`${one.text} is covered`);
     }
     if (state.right > room) trouble.push("the state is cut");
+    if (room > 384 && state.height > 40) trouble.push("the state is on two lines");
+    if (box(document.querySelector(".top .home svg")).width < 28) trouble.push("the logo is cut");
     if (document.documentElement.scrollWidth > room) trouble.push("the page is too wide");
     return trouble;
 })()"""
@@ -1333,11 +1208,12 @@ def test_the_top_bar_holds_in_any_window(page, store, longest):
     )
     for key in keys[1:]:
         store.sources.failed(key, START, SourceStatus.CHANGED, "Ce site a changé.")
+    widths = (320, 360, 383, 384, 448, 511, 512, 600, 703, 704, 768, 863, 864, 959, 960, 1280)
     with served(store) as address:
         page.go(address)
         page.wait_for(longest, ".state")
         found = {}
-        for width in (320, 360, 383, 384, 448, 511, 512, 600, 703, 704, 760, 860, 959, 960, 1280):
+        for width in widths:
             for height in (900, 400):
                 page.size(width, height)
                 found[width, height] = page.run(BAR)
@@ -1444,6 +1320,256 @@ def test_a_page_that_scout_could_not_read_sends_to_the_site(page, store):
         assert "ouvrez l'annonce pour en savoir plus" in page.text()
         assert "pas encore lu" not in page.text()
         assert "À demander" not in page.text()
+
+
+def test_what_a_site_keeps_on_its_page_is_to_be_read_there(page, store):
+    """Neither a quote of it, nor « à demander à l'agence »: the listing does say it."""
+    home = "https://safti.example"
+    store.sources.register([SourceInfo(key="safti", label="Safti", home=home, kinds=frozenset())])
+    store.sources.lets("safti", Texts.EXTRACT)
+    text = f"Quatre chambres. {'Une maison de ville. ' * 30}DPE en cours."
+    draft = a_listing(options={"source": "safti", "description": text})
+    home = store.listings.save(draft, START, whole_page=True).listing.property_id
+    with served(store) as address:
+        page.go(address)
+        page.go(address.partition("#")[0] + f"bien?id={home}")
+        page.wait_for("DPE : à vérifier sur la page de l'annonce, la suite du texte en parle.")
+        assert "Chambres : à vérifier, le texte dit : Quatre chambres." in page.text()
+        assert "DPE en cours" not in page.text()
+        silent = page.run("document.querySelector('.reasons li').textContent")
+        assert "Non précisé" in silent, silent
+        assert "DPE" not in silent
+        assert page.said == []
+
+
+def sold_by(store: Store, *sites: str, together: bool = True) -> list[Listing]:
+    """One home, that each of these agencies sells for a little more than the one before."""
+    [search] = store.searches.all()
+    listings = []
+    for rank, site in enumerate(sites):
+        about = {
+            "external_id": f"A{rank}",
+            "source": site,
+            "url": f"https://{site}.example/A{rank}",
+            "description": f"Vue par {site}.",
+        }
+        price, area = 300_000 + rank * 10_000, 118 + rank
+        draft = a_listing(price=price, living_area=area, options=about)
+        listing = store.listings.save(draft, START, whole_page=True).listing
+        store.matches.save(search.id, {listing.property_id: Verdict(Outcome.KEPT, ())}, START)
+        listings.append(listing)
+    if together:
+        put_together(store, *listings)
+    return listings
+
+
+def put_together(store: Store, first: Listing, *others: Listing) -> None:
+    same = Comparison(Likeness.SAME, ("même terrain de 812 m²",))
+    for other in others:
+        assert store.homes.settle(first, other, same, Judge.RULES, START) == {first.property_id}
+
+
+def of_the_home(store: Store, home: int) -> list[str]:
+    return [listing.source for listing in store.board.estate(home).listings]
+
+
+def test_a_listing_put_with_the_wrong_home_leaves_it_and_comes_back(page, store):
+    home = sold_by(store, "orpi", "safti")[0].property_id
+    store.decisions.save(home, Decision(choice=Choice.TO_CONTACT, decided_at=START))
+    with served(store) as address:
+        page.go(address)
+        page.go(address.partition("#")[0] + f"bien?id={home}")
+        page.wait_for("2 annonces pour ce bien")
+        assert "Même terrain de 812 m²." in page.text(".together")
+        page.tab_to("Séparer l'annonce vue sur Orpi")  # the wrong one may be the cheapest
+        page.tab_to("Séparer l'annonce vue sur Safti")
+        page.press("Enter")
+        page.wait_for("Vous avez séparé de ce bien l'annonce vue sur Safti.")
+        there = page.run("document.activeElement.id")
+        assert there.startswith("apart-"), "a screen reader says it"
+        assert "2 annonces" not in page.text()
+        assert page.text(".choice").startswith("Gardé")
+        assert of_the_home(store, home) == ["orpi"]
+        page.go(address.partition("#")[0] + f"bien?id={home}")  # days later
+        page.wait_for("Vous avez séparé de ce bien l'annonce vue sur Safti.")
+        page.tab_to("Réunir avec l'annonce vue sur Safti")
+        page.press("Enter")
+        page.wait_for("2 annonces pour ce bien")
+        assert page.run("document.activeElement.id") == "together"
+        assert "Vous avez séparé" not in page.text()
+        assert "Vous l'avez remise avec ce bien." in page.text(".together")
+        assert of_the_home(store, home) == ["orpi", "safti"]
+        assert page.said == []
+
+
+def test_a_listing_taken_apart_is_a_home_to_look_at(page, store):
+    """Of three, the first one may be the intruder. What was decided stays with the others."""
+    home = sold_by(store, "orpi", "safti", "foncia")[0].property_id
+    store.decisions.save(home, Decision(choice=Choice.TO_CONTACT, decided_at=START))
+    with served(store) as address:
+        page.go(address)
+        page.go(address.partition("#")[0] + f"bien?id={home}")
+        page.wait_for("3 annonces pour ce bien")
+        page.click(".together button")
+        page.wait_for("Vous avez séparé de ce bien l'annonce vue sur Orpi.")
+        assert "2 annonces pour ce bien" in page.text()
+        assert page.text(".choice").startswith("Gardé")
+        assert page.text(".price").startswith("310 000 €")
+        page.click("[id^='apart-'] a")
+        page.wait_for("Voir l'annonce sur Orpi")
+        assert page.text(".choice").startswith("Garder")
+        assert page.text(".price").startswith("300 000 €")
+        # From there too, they go back together, to where the user has sorted the home.
+        page.wait_for("Vous avez séparé de ce bien les annonces vues sur Safti et Foncia.")
+        page.click("[id^='apart-'] button")
+        page.wait_for("3 annonces pour ce bien")
+        assert page.run("location.search") == f"?id={home}"
+        assert page.text(".choice").startswith("Gardé")
+        assert "Vous avez séparé" not in page.text()
+        assert page.said == []
+
+
+def test_what_agencies_say_of_one_home_is_not_repeated(page, store):
+    infos = [
+        SourceInfo(key=key, label=key.title(), home=f"https://{key}.example", kinds=frozenset())
+        for key in ("orpi", "safti")
+    ]
+    store.sources.register(infos)
+    store.sources.lets("safti", Texts.NOT_BY_AI)
+    home = sold_by(store, "orpi", "safti", "safti")[0].property_id
+    with served(store) as address:
+        page.go(address)
+        page.wait_for("Orpi, Safti · 3 annonces", ".rows")
+        page.click(".rows h2 a")
+        page.wait_for("Ce que disent les annonces")
+        assert page.run(f"location.search.includes('id={home}')")
+        assert page.run("document.querySelectorAll('.body dl').length") == 1
+        area = "118 m² Safti n° 1 : 119 m² Safti n° 2 : 120 m²"
+        assert f"Surface habitable {area}" in page.text(".body dl")
+        assert "Vue par orpi." in page.text()
+        assert "Vue par safti." not in page.text(), "folded: often the same in other words"
+        page.tab_to("Description (Safti n° 1)")
+        page.press("Enter")
+        page.wait_for("Vue par safti.")
+        assert "Claude ne l'a pas lue" in page.text("details[open]")
+        page.click(".side a[href='#together']")
+        page.wait("document.querySelector('.together').getBoundingClientRect().top < innerHeight")
+        links = "[...document.querySelectorAll('.together a')]"
+        assert page.run(f"{links}.map((one) => one.host)") == [
+            "orpi.example",
+            "safti.example",
+            "safti.example",
+        ]
+        assert page.run(f"{links}.every((one) => one.target === '_blank')")
+
+
+def test_an_old_address_leads_to_the_home_with_the_note_begun_there(page, store):
+    one, other = sold_by(store, "orpi", "safti", together=False)
+    with served(store) as address:
+        base = address.partition("#")[0]
+        page.go(address)
+        page.go(base + f"bien?id={other.property_id}#note")
+        page.write("Rappeler l'agence.")
+        page.wait_for("elle reste dans ce navigateur")
+        put_together(store, one, other)
+        page.go(base + f"bien?id={other.property_id}")
+        page.wait(f"location.search === '?id={one.property_id}'")
+        page.wait_for("2 annonces pour ce bien")
+        assert page.run("document.getElementById('note').value") == "Rappeler l'agence."
+
+
+VISIT = Decision(choice=Choice.VISIT_PLANNED, decided_at=START, note="Samedi, 10 h.")
+SORTED_ALREADY = "Vous avez déjà trié ce bien, vu dans une autre annonce : « visite prévue »."
+
+
+def test_an_old_card_never_replaces_a_choice_that_it_does_not_show(page, store):
+    """Its home was put with one that the user has sorted, after the list was drawn."""
+    one, other = sold_by(store, "orpi", "safti", together=False)
+    store.decisions.save(one.property_id, VISIT)
+    with served(store) as address:
+        page.go(address)
+        page.wait_for("Safti", ".rows")
+        put_together(store, one, other)
+        page.tab_to("Écarter :")
+        page.press("Enter")
+        page.wait_for(SORTED_ALREADY, ".say [role=alert]")
+        page.wait("!document.querySelector('.sorted')")
+        assert store.decisions.get(one.property_id) == VISIT
+
+
+def test_an_old_card_sorts_the_home_and_takes_it_back(page, store):
+    one, other = sold_by(store, "orpi", "safti", together=False)
+    row = f".rows [data-id='{other.property_id}']"
+    with served(store) as address:
+        page.go(address)
+        page.wait_for("Safti", ".rows")
+        put_together(store, one, other)
+        page.click(f"{row} [aria-label^=Garder]")
+        until(lambda: store.decisions.get(one.property_id), "never sorted")
+        page.click(f"{row} [aria-label^=Annuler]")
+        until(lambda: store.decisions.get(one.property_id) is None, "never taken back")
+        assert page.said == []
+
+
+def test_an_old_page_leads_to_the_home_once_it_is_sorted(page, store):
+    one, other = sold_by(store, "orpi", "safti", together=False)
+    with served(store) as address:
+        page.go(address)
+        page.go(address.partition("#")[0] + f"bien?id={other.property_id}")
+        put_together(store, one, other)
+        page.tab_to("Garder")
+        page.press("Enter")
+        page.wait(f"location.search === '?id={one.property_id}'")
+        page.wait_for("2 annonces pour ce bien")
+        assert page.text(".choice").startswith("Gardé")
+
+
+def test_a_note_written_on_an_old_page_goes_after_the_one_of_the_home(page, store):
+    one, other = sold_by(store, "orpi", "safti", together=False)
+    store.decisions.save(one.property_id, VISIT)
+    with served(store) as address:
+        old = address.partition("#")[0] + f"bien?id={other.property_id}"
+        page.go(address)
+        page.go(f"{old}#note")
+        page.write("Toiture à revoir.")
+        put_together(store, one, other)
+        page.tab_to("Écarter")
+        page.press("Enter")
+        page.wait_for(SORTED_ALREADY, ".say [role=alert]")
+        assert store.decisions.get(one.property_id) == VISIT
+        both = replace(VISIT, note="Samedi, 10 h.\nToiture à revoir.")
+        for _ in range(2):  # the same address again changes nothing more
+            page.go(old)
+            page.wait(f"location.search === '?id={one.property_id}'")
+            page.wait_for("2 annonces pour ce bien")
+            until(lambda: store.decisions.get(one.property_id) == both, "never sent")
+
+
+def test_a_home_that_no_list_shows_any_more_is_not_said_to_be_sold(page, store):
+    home = add_home(store, "perdue de vue")
+    store.decisions.save(home, Decision(choice=Choice.TO_CONTACT, decided_at=START))
+    month_after = START + timedelta(days=31)
+    worked_daily(store, month_after)
+    store.listings.lose_sight(month_after)
+    with served(store) as address:
+        base = address.partition("#")[0]
+        page.go(address)
+        page.go(base + "suivi")
+        page.wait_for("pas revue depuis un mois")
+        assert "plus disponible" not in page.text()
+        page.go(base + f"bien?id={home}")
+        page.wait_for("Scout ne l'a pas revue depuis")
+        assert "son site n'est plus lu" in page.text()
+        assert "plus en ligne" not in page.text()
+
+
+def test_the_journal_counts_the_listings_of_homes_already_known(page, store):
+    report = RunReport(found=12, new=3, joined=2)
+    store.runs.finish(store.runs.start("sites", START), RunOutcome.DONE, report, START)
+    with served(store) as address:
+        page.go(address)
+        page.go(address.partition("#")[0] + "etat")
+        page.wait_for("2 annonces d'un bien déjà connu")
 
 
 def test_a_photo_fills_a_frame_of_almost_its_shape(page, filled):
@@ -1554,11 +1680,9 @@ HELD = """{
 
 
 @pytest.fixture
-def brain(monkeypatch) -> FakeBrain:
+def brain() -> FakeBrain:
     """What Claude says to the dashboard of ``served``: a test gives its ``answers``."""
-    brain = FakeBrain()
-    monkeypatch.setitem(globals(), "FakeBrain", lambda: brain)
-    return brain
+    return FakeBrain()
 
 
 def open_new_search(page: Browser, address: str) -> None:
@@ -1576,7 +1700,7 @@ def say_it(page: Browser, sentence: str = SENTENCE) -> None:
 def test_a_sentence_becomes_a_search_without_a_mouse(page, store, brain):
     """Claude fills the form, and the user has the last word: nothing is saved before."""
     brain.answers = [UNDERSTOOD]
-    with served(store) as address:
+    with served(store, brain) as address:
         open_new_search(page, address)
         page.tab_to("Que cherchez-vous ?")
         page.write(SENTENCE)
@@ -1652,7 +1776,7 @@ def test_what_claude_left_aside_is_said_beside_the_sentence(page, store, brain):
     brain.answers = [
         {"criteria": {"kind": house, "cities": towns}, "wishes": [], "unclear": ["avant juin"]}
     ]
-    with served(store) as address:
+    with served(store, brain) as address:
         open_new_search(page, address)
         say_it(page, "Si possible une maison, à Saint-Denis, avant juin")
         page.wait_for(f"{FILLED}, 3 points à revoir", ".sentence")
@@ -1666,7 +1790,7 @@ def test_what_claude_left_aside_is_said_beside_the_sentence(page, store, brain):
 
 def test_a_sentence_that_asks_for_nothing_changes_nothing(page, store, brain):
     brain.answers = [{"criteria": {}, "wishes": [], "unclear": ["Quel temps fait-il"]}]
-    with served(store) as address:
+    with served(store, brain) as address:
         open_new_search(page, address)
         say_it(page, "Quel temps fait-il ?")
         page.wait_for("Claude n'a rien trouvé à remplir", ".sentence")
@@ -1679,7 +1803,7 @@ def test_a_sentence_that_asks_for_nothing_changes_nothing(page, store, brain):
 def test_an_answer_with_nothing_in_it_leaves_the_user_where_they_are(page, store, brain):
     """They have gone on to the form: a title at the top must not take the keyboard away."""
     brain.answers = [{"criteria": {}, "wishes": [], "unclear": ["Quel temps fait-il"]}]
-    with served(store) as address:
+    with served(store, brain) as address:
         open_new_search(page, address)
         page.run(HELD)
         say_it(page, "Quel temps fait-il ?")
@@ -1696,7 +1820,7 @@ def test_an_answer_with_nothing_in_it_leaves_the_user_where_they_are(page, store
 def test_a_failure_keeps_the_sentence_and_says_why(page, store, brain):
     why = "Claude n'est pas connecté. Tapez « scout login » dans un terminal."
     brain.answers = [ClaudeSignedOutError(why), UNDERSTOOD]
-    with served(store) as address:
+    with served(store, brain) as address:
         open_new_search(page, address)
         say_it(page)
         page.wait_for(why, ".sentence .notice.alert")
@@ -1719,7 +1843,7 @@ def test_without_claude_the_form_is_filled_by_hand(page, store, brain):
         " Remplissez le formulaire vous-même, ou réessayez après la remise à zéro."
     )
     brain.answers = [BudgetReachedError("Scout est en pause.")]
-    with served(store) as address:
+    with served(store, brain) as address:
         open_new_search(page, address)
         page.run(HELD)
         say_it(page)
@@ -1743,7 +1867,7 @@ def test_without_claude_the_form_is_filled_by_hand(page, store, brain):
 
 def test_an_answer_that_comes_after_the_save_changes_nothing(page, store, brain):
     brain.answers = [UNDERSTOOD]
-    with served(store) as address:
+    with served(store, brain) as address:
         open_new_search(page, address)
         page.run(HELD)
         say_it(page)
@@ -1767,7 +1891,7 @@ def test_an_answer_that_comes_after_the_save_changes_nothing(page, store, brain)
 def test_the_page_is_not_stuck_while_claude_reads(page, store, brain):
     """One question for a double click, and what is typed meanwhile is not lost in silence."""
     brain.answers = [UNDERSTOOD]
-    with served(store) as address:
+    with served(store, brain) as address:
         open_new_search(page, address)
         page.run(HELD)
         page.run("document.querySelector('#sentence').focus()")
@@ -1796,7 +1920,7 @@ def test_the_page_is_not_stuck_while_claude_reads(page, store, brain):
 
 def test_what_the_user_has_filled_is_not_replaced_without_asking(page, store, brain):
     brain.answers = [UNDERSTOOD, {**UNDERSTOOD, "wishes": ["lumineux"]}]
-    with served(store) as address:
+    with served(store, brain) as address:
         open_new_search(page, address)
         page.tab_to("Maximum")
         page.write("200000")
@@ -1821,7 +1945,7 @@ def test_what_the_user_has_filled_is_not_replaced_without_asking(page, store, br
 
 def test_a_sentence_that_claude_never_read_is_not_forgotten(page, store, brain):
     brain.answers = [UNDERSTOOD]
-    with served(store) as address:
+    with served(store, brain) as address:
         open_new_search(page, address)
         say_it(page)
         page.wait_for(FILLED, ".sentence")
@@ -1853,7 +1977,7 @@ def test_a_sentence_that_claude_never_read_is_not_forgotten(page, store, brain):
     ids=["empty", "too long"],
 )
 def test_a_sentence_that_can_not_be_read_is_not_sent(page, store, brain, typed, why):
-    with served(store) as address:
+    with served(store, brain) as address:
         open_new_search(page, address)
         say_it(page, typed)
         page.wait_for(why, "#sentence-error")
@@ -1934,7 +2058,7 @@ def test_nothing_that_the_user_or_claude_writes_is_too_wide(page, store, brain, 
         {"criteria": {"kind": HOUSE}, "wishes": wishes, "unclear": ["m" * 110, "avant juin"]}
     ]
     page.size(width)
-    with served(store) as address:
+    with served(store, brain) as address:
         open_new_search(page, address)
         page.run("""document.documentElement.style.fontFamily = 'Verdana, "DejaVu Sans"'""")
         say_it(page)

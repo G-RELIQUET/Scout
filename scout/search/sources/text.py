@@ -2,14 +2,15 @@
 
 import math
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from html import unescape
 from itertools import islice
 from typing import Any
 from unicodedata import category, normalize
+from urllib.parse import urlsplit
 
-from scout.core.listing import FACT_NAMES, Fact, Origin, fact_type
+from scout.core.listing import FACT_NAMES, Fact, Kind, Origin, fact_type
 
 _SPACE = re.compile(r"[^\S\n]")  # of any width. A line break parts two numbers
 _SQUARE_METRES = re.compile(r"m2(?![0-9])", re.I)  # its figure is not a number
@@ -28,9 +29,15 @@ _BLOCK = re.compile(
 )
 _CELL = re.compile(r"</?t[dh]\b[^<>]*>", re.I)
 _TAG = re.compile(r"<(?:/|\?|!\[?)?[a-z][^<>]*>", re.I)  # « <![if » and « <?xml » come from Word
+# After its name there is nothing, or « href=… ».
+_SURE_TAG = re.compile(r"<(?:[/?!].*|[^\s<>/]+(?:\s*/?|\s.*[\w-]=\S.*))>", re.S)
 _ENTITY = re.compile(r"&#?\w{1,32};")
 _INVISIBLE = {"Cc", "Cf", "Co", "Cs"}  # controls, zero widths, private uses, halves of emoji
 _ACCENT_APART = re.compile(r"[a-z][\u0300-\u036f]", re.I)
+
+_PUBLIC_NAME = re.compile(r"(?:[\w-]{1,63}\.)+([^\W\d_]{2,63}|xn--[a-z0-9-]{1,59})", re.I)
+# How the names end that a box or a company gives at home: « nas.local », « localhost ».
+_AT_HOME = re.compile(r"arpa|corp|home|internal|intranet|lan|local\w*|private", re.I)
 
 _FRENCH_DATE = re.compile(r"(\d\d)/(\d\d)/(\d{4})")
 _OLDEST = datetime(1990, 1, 1, tzinfo=UTC)  # programs write « no date » as 1970, or as the year 1
@@ -39,9 +46,9 @@ _PARIS_AHEAD = timedelta(hours=2)  # its days begin that long before those of UT
 _NUMBERS = {n for n in FACT_NAMES if fact_type(n) in (int | None, float | None)}
 _POSSIBLE = {  # the lowest and the highest value that may be true. For the others, 0 or more
     "price": (1_000, 100_000_000),
-    "condo_fees": (1, math.inf),
+    "condo_fees": (12, math.inf),
     "living_area": (5, 10_000),
-    "land_area": (1, math.inf),
+    "land_area": (10, math.inf),
     "garden_area": (1, math.inf),
     "rooms": (1, 100),
     "floor": (-5, math.inf),
@@ -83,12 +90,13 @@ def plain(html: str | None) -> str:
     """The text of a piece of HTML, one line per paragraph, as a person would copy it.
 
     Also for a text without tags. Entities are read, twice when the site wrote them
-    twice (« &amp;eacute; »). Runs of spaces and of empty lines are reduced, invisible
+    twice (« &amp;eacute; »), and what they put between brackets stays when it is no tag:
+    « &lt;Maison de 120 m²&gt; ». Runs of spaces and of empty lines are reduced, invisible
     characters removed, and half an emoji too: SQLite would refuse it.
     """
     text = html if isinstance(html, str) else ""
-    for _ in range(2):
-        text = _ENTITY.sub(lambda entity: unescape(entity[0]), _without_tags(text))
+    for remove in ("", _unless_it_speaks):
+        text = _ENTITY.sub(lambda entity: unescape(entity[0]), _without_tags(text, remove))
     text = "".join(c for c in text if c.isspace() or category(c) not in _INVISIBLE)
     # Written apart from its letter, an accent makes another word of the same one.
     text = _ACCENT_APART.sub(lambda letter: normalize("NFC", letter[0]), text)
@@ -114,11 +122,29 @@ def moment(text: Any) -> datetime | None:
 
 
 def web_addresses(values: Iterable[Any], limit: int = 40) -> tuple[str, ...]:
-    """The ``https`` addresses among these values, each one once, for ``ListingDraft.photos``."""
+    """The ``https`` addresses among these values, each one once, for ``ListingDraft.photos``.
+
+    Only those of a site: the browser of the user opens a photo by itself, and a page must not
+    make it knock on the doors of their own network (« https://192.168.1.1/reboot »).
+    """
     if isinstance(values, str) or not isinstance(values, Iterable):
         values = (values,)  # a site with a single photo gives it without a list, or None without
     texts = (value.strip() for value in values if isinstance(value, str))
-    return tuple(islice(dict.fromkeys(t for t in texts if t.startswith("https://")), limit))
+    return tuple(islice(dict.fromkeys(filter(_is_on_a_site, texts)), limit))
+
+
+def _is_on_a_site(address: str) -> bool:
+    """« https://photos.agence.example/1.jpg », by its public name and nothing else."""
+    if not address.startswith("https://"):
+        return False
+    try:
+        there = urlsplit(address)
+        if there.port not in (None, 443) or "@" in there.netloc:
+            return False
+    except ValueError:
+        return False
+    name = _PUBLIC_NAME.fullmatch((there.hostname or "").removesuffix("."))
+    return name is not None and not _AT_HOME.fullmatch(name[1])
 
 
 def facts(origin: Origin, **found: Any) -> tuple[Fact, ...]:
@@ -135,9 +161,11 @@ def facts(origin: Origin, **found: Any) -> tuple[Fact, ...]:
       ground floor. Yet no bedroom among several rooms is a field that nobody filled in;
     - what can't be true: a negative number (except ``floor``, down to -5), a price
       under 1 000 € or over 100 million, an area under 5 m² or over 10 000 m² for
-      ``living_area``, more than 100 rooms, a year outside 1000 to 2100, a postcode that
-      isn't five digits, an energy class outside A to G, coordinates at 0, 0, one
-      without the other, or outside France and its overseas departments.
+      ``living_area``, land under 10 m² and fees under 12 € a year, for some programs want a
+      figure there and get a 1, more than 100 rooms, a year outside 1000 to 2100, a postcode
+      that isn't five digits, an energy class outside A to G, coordinates at 0, 0, one
+      without the other, or outside France and its overseas departments;
+    - the floor of a house: « 1 » says that it has an upstairs, not where it is.
 
     A name that isn't a fact is a mistake of the reader: ``ValueError``.
     """
@@ -159,17 +187,24 @@ def facts(origin: Origin, **found: Any) -> tuple[Fact, ...]:
     if not _in_france(kept.get("latitude"), kept.get("longitude")):
         kept.pop("latitude", None)
         kept.pop("longitude", None)
+    if "kind" in kept and kept["kind"].value is Kind.HOUSE:
+        kept.pop("floor", None)
+        kept.pop("top_floor", None)
     return tuple(kept.values())
 
 
-def _without_tags(html: str) -> str:
+def _without_tags(html: str, remove: str | Callable[[re.Match[str]], str]) -> str:
     html = _HIDDEN.sub("", html)
     if _LINE_BREAK.search(html) or _BLOCK.search(html):
         # The line breaks of the code mean nothing then: those of the page are its tags.
         html = re.sub(r"[ \t\r\n\f]+", " ", html)
         html = _BLOCK.sub("\f", _LINE_BREAK.sub("\n", html))
         html = re.sub(r"\n?[ \f]*\f[ \f]*", "\n", html)
-    return _TAG.sub("", _CELL.sub(" ", html))
+    return _TAG.sub(remove, _CELL.sub(" ", html))
+
+
+def _unless_it_speaks(tag: re.Match[str]) -> str:
+    return "" if _SURE_TAG.fullmatch(tag[0]) else tag[0]
 
 
 def _as_value(name: str, found: Any) -> Any:

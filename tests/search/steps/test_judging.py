@@ -7,12 +7,20 @@ import pytest
 
 from scout.core.criteria import Between, Criterion, Level
 from scout.core.errors import PageClosedError
+from scout.core.pairs import Comparison, Judge, Likeness
+from scout.core.state import Texts
 from scout.core.verdict import Finding, Opinion, Outcome, wish_key
 from scout.search.steps import judge_again, judging
-from scout.store.database import Database
 from scout.store.matches import TRIES
 from tests.fakes import START
-from tests.search.steps.world import AT_MOST_TWO_DAYS_OLD, DAY, NANTES_AND_REZE, World, judge
+from tests.search.steps.world import (
+    AT_MOST_TWO_DAYS_OLD,
+    DAY,
+    NANTES_AND_REZE,
+    Site,
+    World,
+    judge,
+)
 
 KEPT, DISCARDED = {1: Outcome.KEPT}, {1: Outcome.DISCARDED}
 
@@ -79,6 +87,21 @@ def test_a_wish_that_claude_never_spoke_of_says_why(world, site):
     assert said("unread") == "« lumineux » : Claude n'a pas réussi à se prononcer"
 
 
+def test_a_wish_on_a_text_that_claude_may_not_read_is_left_to_the_user(world, site):
+    site.sell("A1").description = "Maison au calme."
+    site.sell("wordless")
+    world.store.sources.lets("exemple", Texts.NOT_BY_AI)
+    world.search(at_most(400_000), id=1, wishes=("lumineux",))
+    world.collect()
+
+    def said(name: str) -> str:
+        return world.store.matches.of(world.listing(name).property_id)[1].judgments[-1].reason
+
+    reason = "à vous de voir, ce site ne veut pas que Claude lise ses textes"
+    assert said("A1") == f"« lumineux » : {reason}"
+    assert said("wordless") == "« lumineux » : cette annonce n'a pas de description"
+
+
 def test_a_home_is_only_scored_once_its_page_is_read(world, site):
     """Nor is a page that Scout may not read said to have no description."""
     site.sell("closed").at_the_door = PageClosedError("Page fermée aux programmes.")
@@ -97,6 +120,89 @@ def test_a_home_is_only_scored_once_its_page_is_read(world, site):
     world.collect()
     assert said("closed") == (None, "« lumineux » : Scout n'a pas pu lire cette annonce")
     assert said("open") == (75, "« lumineux » : cette annonce n'a pas de description")
+
+
+# Several listings of the same home
+
+
+@pytest.fixture
+def shared(world, site) -> World:
+    """Two listings of the same home, the first one at a lower price."""
+    for number in (1, 2):
+        advert = site.sell(f"A{number}", price=number * 1_000 + 300_000, year_built=1998)
+        advert.description = "Maison de ville."
+    world.search(at_most(400_000), id=1, wishes=("au calme",))
+    assert world.collect().joined == 1
+    return world
+
+
+def of_the_wish(world: World):
+    asyncio.run(judge_again(world.kit))
+    return world.store.matches.of(world.listing("A1").property_id)[1].judgments[-1]
+
+
+@pytest.mark.parametrize(
+    ("findings", "expected"),
+    [
+        ((Finding.MET, Finding.NOT_MET), Finding.MET),  # the first one speaks for the home
+        ((Finding.NOT_MET, Finding.MET), Finding.NOT_MET),
+        ((Finding.UNKNOWN, Finding.NOT_MET), Finding.NOT_MET),  # it does not say: the other does
+        ((None, Finding.MET), Finding.MET),
+        ((Finding.UNKNOWN, None), Finding.UNKNOWN),
+    ],
+)
+def test_a_wish_is_settled_by_the_first_text_that_speaks_of_it(shared, findings, expected):
+    for number, finding in enumerate(findings, 1):
+        if finding is not None:
+            said = Opinion("au calme", finding, f"mots de A{number}")
+            shared.store.opinions.save(shared.listing(f"A{number}"), [said], START)
+    wish = of_the_wish(shared)
+    assert wish.finding is expected
+    settled_by = 1 if findings[0] is expected else 2
+    assert wish.quote == f"mots de A{settled_by}"
+
+
+def test_what_a_withdrawn_listing_said_no_longer_counts(shared):
+    said = Opinion("au calme", Finding.MET, "impasse")
+    shared.store.opinions.save(shared.listing("A2"), [said], START)
+    assert of_the_wish(shared).finding is Finding.MET
+    shared.store.listings.withdraw([shared.listing("A2").id], START)
+    assert of_the_wish(shared).finding is Finding.UNKNOWN
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ({}, "Claude ne s'est pas encore prononcé"),
+        ({"text": ""}, "Claude ne s'est pas encore prononcé"),  # the other one has a text
+        ({"tries": TRIES}, "Claude ne s'est pas encore prononcé"),  # the other one is to be read
+        ({"tries": TRIES, "text": ""}, "Claude n'a pas réussi à se prononcer"),
+    ],
+)
+def test_a_home_waits_for_claude_as_long_as_one_of_its_texts_does(world, site, change, reason):
+    for number in (1, 2):
+        advert = site.sell(f"A{number}", year_built=1998)
+        advert.description = change.get("text", "Maison.") if number == 2 else "Maison."
+    world.search(at_most(400_000), id=1, wishes=("au calme",))
+    assert world.collect().joined == 1
+    for _ in range(change.get("tries", 0)):
+        world.store.listings.not_read([world.listing("A1").id])
+    assert of_the_wish(world).reason == f"« au calme » : {reason}"
+
+
+def test_a_text_that_claude_may_not_read_is_not_waited_for(tmp_path):
+    world = World.open(tmp_path / "scout.db", Site("un"), Site("deux"))
+    for number, site in enumerate(world.sites, 1):
+        site.sell(f"A{number}", year_built=1998).description = "Maison."
+    world.store.sources.lets("deux", Texts.NOT_BY_AI)
+    world.search(at_most(400_000), id=1, wishes=("au calme",))
+    assert world.collect().joined == 1
+    listing = world.listing("A1", "un")
+    for _ in range(TRIES):
+        world.store.listings.not_read([listing.id])
+    asyncio.run(judge_again(world.kit))
+    wish = world.store.matches.of(listing.property_id)[1].judgments[-1]
+    assert wish.reason == "« au calme » : Claude n'a pas réussi à se prononcer"
 
 
 def test_the_age_of_a_listing_changes_by_itself(read):
@@ -202,12 +308,10 @@ def test_the_latest_search_wins_when_two_judges_cross(read):
     assert read.outcomes("A2") == DISCARDED
 
 
-def test_a_property_is_judged_from_the_first_of_its_listings_online(read):
-    """Grouping comes with milestone 6. The database already allows it."""
+def test_a_home_is_judged_from_the_first_of_its_listings_online(read):
     cheap, dear = read.listing("A1"), read.listing("A5")
-    with Database(read.path).write() as connection:
-        both = (cheap.property_id, dear.id)
-        connection.execute("UPDATE listings SET property_id = ? WHERE id = ?", both)
+    same = Comparison(Likeness.SAME)
+    assert read.store.homes.settle(cheap, dear, same, Judge.RULES, START) == {cheap.property_id}
     outcomes = []
     for withdrawn in ([], [cheap.id], [dear.id]):
         read.store.listings.withdraw(withdrawn, START)

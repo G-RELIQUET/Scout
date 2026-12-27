@@ -1,6 +1,6 @@
 # Architecture
 
-Validée le 23 décembre 2026. Le socle, la collecte, le tableau de bord et la lecture par Claude (jalons 1 à 4) sont écrits. Ce qui porte le numéro d'un autre jalon reste à faire et peut encore bouger.
+Validée le 23 décembre 2026. Le socle, la collecte, le tableau de bord, la lecture par Claude et la couverture élargie (jalons 1 à 4, et 6) sont écrits. Ce qui porte le numéro d'un autre jalon reste à faire et peut encore bouger.
 
 ## Vue d'ensemble
 
@@ -29,9 +29,9 @@ La recherche et la présentation sont deux processus. L'un peut s'arrêter ou pl
 | `scout/core` | Critères, annonce, bien, réglages, emplacements des fichiers, verrou, communes et distances, retrait des coordonnées, trousseau (jalon 5). Aucun accès au réseau | Rien de Scout |
 | `scout/store` | Schéma, migrations, lectures et écritures | `core` |
 | `scout/brain` | Commande `claude`, jauge, format et contrôle des réponses | `core`, `store` |
-| `scout/search` | Boucle, étapes, sources, alertes e-mail (jalon 5) | `core`, `store`, `brain` |
+| `scout/search` | Boucle, étapes, sources, agences locales, regroupement, alertes e-mail (jalon 5) | `core`, `store`, `brain` |
 | `scout/dashboard` | API locale, pages, réception de l'extension (jalon 5) | `core`, `store`, `brain` |
-| `scout/cli.py`, `scout/demo.py`, `scout/demo_claude.py`, `scout/demo_photos.py` | Commandes et démonstration : lancent une moitié ou l'autre | Tout |
+| `scout/cli.py`, `scout/demo/` | Commandes et démonstration : lancent une moitié ou l'autre | Tout |
 | `extension/` | Extension de navigateur, sans lien avec le code Python | Rien de Scout |
 
 Ce découpage sert aussi à travailler à plusieurs : chaque jalon se divise en lots qui ne touchent pas aux mêmes fichiers ([jalons](roadmap.md)).
@@ -45,36 +45,99 @@ Ce découpage sert aussi à travailler à plusieurs : chaque jalon se divise en 
 | 3. Ouvrir | On ouvre les fiches jamais vues, lentement, et on lit leurs champs : prix, surface, pièces | Non |
 | 4. Filtrer | On applique les critères obligatoires déjà vérifiables, avec le motif d'exclusion | Non |
 | 5. Lire | Claude lit la description des annonces restantes, pour ce qui manque. Chaque information vient avec la phrase qui la prouve | **Oui** |
-| 6. Regrouper | Le même bien sur plusieurs sites devient une seule fiche | Rarement, en cas de doute |
+| 6. Regrouper | Le même bien vendu par plusieurs agences devient une seule fiche | Rarement, en cas de doute |
 | 7. Enrichir | Ventes passées, risques, temps de trajet | Non |
 | 8. Noter | Claude donne son avis sur les souhaits libres et résume le bien en une phrase. Scout calcule la [note](criteres.md#la-note) | **Oui** |
 | 9. Suivre | On relit les annonces retenues, une fois par jour au plus : baisse de prix, retrait. Et une fois par semaine, celles que seul leur prix écarte, de 10 % au plus : ce sont les prochaines à baisser | Non |
 
-Les étapes 1 à 5, 8 et 9 sont écrites. Le regroupement vient au jalon 6, les données publiques au jalon 7.
+Seule l'étape 7 reste à écrire (jalon 7).
+
+Trois tâches font ce travail côte à côte, chacune à son rythme :
+
+- **les réseaux**, toutes les deux heures : étapes 1 à 4, 6 et 9 ;
+- **les agences locales**, dix sites à la fois, chacun visité deux fois par jour : les mêmes étapes ;
+- **la lecture par Claude**, dès qu'une annonce l'attend : étapes 5 et 8, et les doutes de l'étape 6.
 
 Une annonce hors budget est écartée à l'étape 4 : elle ne consomme rien. Un critère obligatoire qui dépend de la description ou des données publiques est vérifié dès que l'information arrive, après l'étape 5 ou 7.
 
-**Scout n'ouvre jamais la page d'un grand portail.** Une annonce reçue par alerte, extension ou copier-coller saute les étapes 3 et 9, et aucun lien d'un e-mail n'est suivi. L'utilisateur la complète par un nouvel envoi. Pour ces annonces, Scout ne connaît une baisse de prix que si une alerte la signale.
+**Scout n'ouvre jamais la page d'un grand portail.** La porte vers les sites refuse leur adresse avant toute requête, comme celle des réseaux dont les conditions interdisent la collecte (liste dans `scout/search/closed.py`). Une annonce reçue par alerte, extension ou copier-coller saute les étapes 3 et 9, et aucun lien d'un e-mail n'est suivi. L'utilisateur la complète par un nouvel envoi. Pour ces annonces, Scout ne connaît une baisse de prix que si une alerte la signale.
 
 Chaque étape reprend là où elle s'est arrêtée. Une pause ou une coupure ne fait ni perdre ni traiter deux fois une annonce.
 
-La lecture et la note ont leur propre rythme : Scout regarde chaque minute s'il reste une annonce à lire ou à noter, sans rien demander à Claude quand il n'y en a pas. Les plus récentes passent d'abord. Une annonce lue ne l'est de nouveau que si son texte change, ou si une information disparaît de sa fiche : la description la donne peut-être. Après trois questions sans réponse utilisable, Scout la laisse de côté et la montre sans phrase. Avant de compter une question pour rien, il en pose une autre sur une annonce inventée : si Claude n'y répond pas non plus, c'est lui qui est en panne, pas l'annonce. Et chaque lancement de Scout redonne une chance à celles qu'il a laissées de côté.
+Scout regarde chaque minute s'il reste une annonce à lire ou à noter, sans rien demander à Claude quand il n'y en a pas. Les plus récentes passent d'abord. Une annonce lue ne l'est de nouveau que si son texte change, ou si une information disparaît de sa fiche : la description la donne peut-être. Après trois questions sans réponse utilisable, Scout la laisse de côté et la montre sans phrase. Avant de compter une question pour rien, il en pose une autre sur une annonce inventée : si Claude n'y répond pas non plus, c'est lui qui est en panne, pas l'annonce. Et chaque lancement de Scout redonne une chance à celles qu'il a laissées de côté.
 
 Les plans de site pèsent parfois plus de 10 Mo. Scout demande au site si le fichier a changé et, sinon, relit la copie gardée dans `data/cache/`. Safti et Orpi ne savent pas répondre à cette question : leurs fichiers sont repris en entier à chaque passage.
 
 Quand une annonce est-elle partie ?
 
-- **Absente de la liste du site**, après un relevé complet et réussi. Une panne, un fichier coupé, une liste qui perd la moitié de ses annonces en un jour ou dont Scout ne reconnaît plus les villes ne retirent rien.
+- **Absente de la liste du site** deux fois de suite, après des relevés complets et réussis. Une panne, un fichier coupé, une liste qui perd la moitié de ses annonces en un jour ou dont Scout ne reconnaît plus les villes ne retirent rien.
 - **Vendue, d'après sa propre page.** Beaucoup de sites laissent ces annonces dans leur liste. Parfois, aucune case ne le dit : c'est le texte qui commence par « VENDU » ou « Sous compromis ».
-- **Introuvable** : sa page n'existe plus, ou mène ailleurs. Mais un site en panne répond la même chose partout. Scout n'y croit que si, dans le même passage, une autre page du site montre bien son annonce. Sinon, il garde l'annonce et redemande le lendemain.
+- **Introuvable** : sa page n'existe plus, ou mène ailleurs. Mais un site en panne répond la même chose partout. Scout n'y croit que si, dans le même passage, une autre page du site montre bien son annonce. Faute d'en avoir ouvert une, il redemande jusqu'à trois pages déjà lues. Si aucune ne répond comme avant, il garde l'annonce et réessaie le lendemain.
 
-Dans ces deux derniers cas, la page est crue une semaine, puis Scout la relit, car une vente échoue parfois.
+Dans ces deux derniers cas, la page est crue une semaine, puis Scout la relit, car une vente échoue parfois. Un bien déjà vendu la première fois que Scout l'ouvre attend un mois.
 
-Une fiche illisible ne bloque rien : l'annonce est montrée avec ce que dit son adresse. Cinq pages de suite sans aucune annonce, illisibles ou introuvables, et le site est noté « a changé ».
+Et quand un site ne laisse plus Scout voir sa liste, parce qu'il le refuse, change ou n'est plus suivi, ses annonces sont **perdues de vue** au bout d'un mois. Scout ne dit pas qu'elles sont vendues : il dit qu'il n'en sait plus rien. Un ordinateur resté éteint n'y suffit pas : il faut aussi que Scout ait travaillé sept jours depuis.
 
-Un site a droit à 300 pages par jour. Un cinquième est gardé pour les nouveautés de la journée : lire le stock de départ d'une grande zone prend donc parfois plusieurs jours.
+La page d'une location, d'un garage, d'un local ou d'un programme neuf n'est pas celle d'un bien à vendre : l'annonce n'est jamais montrée.
+
+Une fiche illisible ne bloque rien : l'annonce est montrée avec ce que dit son adresse. Une fiche qui ne répond pas passe après les autres. Cinq pages de suite sans aucune annonce, illisibles ou introuvables, et le site est noté « a changé ».
+
+Un site a droit à 300 pages par jour. Un cinquième est gardé pour les nouveautés de la journée : lire le stock de départ d'une grande zone prend donc parfois plusieurs jours. Les listes affichées page par page comptent aussi, pour moitié au plus. Passé cette moitié, Scout ne commence plus de liste, mais finit celle en cours. Une liste remise au lendemain n'empêche pas d'ouvrir les annonces déjà trouvées.
 
 Un seul Scout travaille par dossier de données. Il tient un verrou du système tant qu'il tourne, et ce verrou disparaît avec lui, même après une coupure de courant. C'est aussi ce verrou qui dit à `scout status` et au tableau de bord si Scout est en marche : une boucle qui n'arrive plus à écrire dans sa base passerait sinon pour arrêtée. Si le dossier est déplacé ou remplacé pendant qu'elle tourne, la boucle s'arrête et l'explique.
+
+## Le même bien sur plusieurs sites
+
+Un bien vendu par trois agences a trois annonces. Scout n'en fait qu'une fiche : on ne le trie qu'une fois.
+
+1. **Des règles comparent** l'annonce à celles de la même commune, et des communes voisines quand le terrain est le même. Chaque point commun est pesé : surface, terrain, prix, année, classes énergie et climat, détails du texte. Plus une commune est grande, plus deux biens différents s'y ressemblent par hasard. Parmi les paires d'annonces d'une commune de 9 000 habitants, une sur cent parle du même bien ; dans une ville de 90 000 habitants, une sur mille. Scout y demande donc plus de ressemblance.
+2. **Se ressembler ne suffit pas.** Les maisons d'un même lotissement ont la même surface, le même terrain et la même année. Pour réunir deux annonces, il faut en plus une preuve, que des voisines n'auraient pas en commun, et que rien ne la démente : quand l'une donne 400 m² de terrain et l'autre 900 m², aucune preuve ne suffit. Seule une maison ancienne peut s'en passer, si beaucoup d'indices moins rares s'additionnent. « Ancienne » : bâtie avant 2010 ou, faute d'année, classée de C à G par son DPE. Cela vaut aussi pour un immeuble.
+3. **Dans le doute, Claude lit les deux annonces** et répond : même bien, bien différent, ou impossible à dire. Pour deux biens, il ne reçoit qu'une question, sur les deux annonces qui se ressemblent le plus. Il hésite souvent et se trompe rarement. Mesuré en décembre 2026 avec Haiku, sur des paires inventées pour être difficiles : 26 biens identiques reconnus sur 63 questions, aucune erreur sur 138 questions à propos de biens différents (`python -m tests.eval.comparing`). La taille du garage ou de la cuisine et le nombre de lots de la copropriété ne suffisent pas à dire « bien différent » : chaque agence les mesure et les compte à sa façon, et sur de vraies annonces, Claude s'y trompait.
+4. **Un doute qui reste laisse deux fiches.** Voir deux fois un bien coûte moins que d'en cacher un.
+
+| Point commun | Est-ce une preuve ? |
+|---|---|
+| Au moins 60 % des suites de cinq mots, entre deux sites | Oui, sauf si les chiffres se contredisent : une agence recopie parfois son texte d'une maison à la voisine. D'un site à l'autre, les phrases toutes faites n'en font jamais plus de la moitié |
+| Mêmes dépenses d'énergie estimées, entre deux sites | Oui : ces deux chiffres viennent d'un seul diagnostic |
+| Même terrain au mètre près, à partir de 600 m² | Oui, sauf un chiffre rond comme 1 000 m² |
+| Même prix à l'euro près | Oui, si tout le reste concorde : des maisons jumelles se vendent parfois au même prix |
+| Même surface au dixième de mètre, même terrain de 150 à 600 m², mêmes mesures de pièces | Oui pour une maison ancienne. Non pour un appartement ou une maison récente : leurs voisins ont les mêmes |
+| Même terrain de moins de 150 m², même chambre de 12 m² | Non : trop de biens ont les mêmes |
+| Prix proches, même nombre de pièces ou de chambres | Non |
+
+Sur un même site, deux annonces sont d'abord deux biens : une agence recopie ses phrases et ses chiffres d'un logement au suivant. Scout y demande donc plus de ressemblance. Et tant qu'elles sont en vente en même temps, ressembler toutes les deux à une troisième annonce ne suffit pas à les réunir. Une annonce qui ne manque qu'à un relevé compte encore comme en vente. Une fois la première vraiment partie, l'agence a peut-être remis le même bien sous un nouveau numéro : Scout compare la seconde à nouveau.
+
+Les règles ne réunissent jamais deux terrains : ceux d'un même champ ont la même taille et le même prix. Dans un programme neuf ou une résidence gérée, des dizaines de logements se vendent avec le même texte : Scout n'y réunit rien, et n'interroge pas Claude, qui ne les distinguerait pas non plus.
+
+Ces poids viennent de 5 600 vraies annonces de trois zones, et de 330 paires lues une par une, en décembre 2026. Les règles y réunissent 134 paires : relues elles aussi, aucune ne l'est à tort. Un contrôle plus sévère compare des biens forcément différents, pris dans deux départements, comme s'ils étaient voisins : 25 paires sur 608 000 seraient réunies. Rapporté à de vraies communes, cela annonce un peu moins d'une erreur pour cent biens réunis. Puis Claude a relu à l'aveugle les 125 biens réunis, mêlés à 45 paires qui se ressemblent sans être le même bien : il a repéré les 45 fausses, confirmé 124 biens, et laissé le dernier en suspens, faute de description sur l'une des deux annonces. `scout/search/group.py` dit d'où vient chaque nombre. En changer un se mesure d'abord sur de vraies paires.
+
+L'utilisateur a toujours le dernier mot : « Séparer » et « Réunir », sur la fiche, défont et refont un regroupement, et ni les règles ni Claude n'y reviennent. « Réunir » reste sur les deux fiches : une annonce séparée par erreur se remet des jours plus tard. Aucun choix déjà fait n'est perdu : une annonce qui rejoint un bien gardé ou écarté suit ce choix, et deux biens déjà triés chacun de leur côté ne sont jamais réunis d'office. Une page restée ouverte pendant un regroupement ne peut pas remplacer un choix fait depuis : Scout le refuse, et montre où est passé le bien.
+
+Claude seul ne met jamais une annonce derrière un bien dont l'utilisateur ne veut plus : une erreur la lui cacherait. Les règles, elles, le font, parce qu'elles exigent des preuves.
+
+La plus ancienne annonce d'un bien le représente. Si elle s'en va, la suivante prend sa place : l'adresse de la fiche et le choix de l'utilisateur restent. Et la phrase de Claude ne vaut que pour les annonces qu'il a lues : si l'une d'elles arrive, part ou change pendant qu'il répond, Scout repose la question.
+
+Limites connues : un appartement ou une maison récente remis en ligne par la même agence reste souvent sur deux fiches, faute de preuve. Un agent publie parfois un bien sous une commune voisine de la vraie : seul le texte la nomme. Enfin, une vente aux enchères ou un viager n'affiche pas ce que le bien coûtera : dès que Scout le sait, il ne le rapproche plus d'aucune autre annonce. Un rapprochement fait avant, quand seul le texte le disait, reste.
+
+## Les agences locales
+
+Personne ne peut écrire un lecteur pour chacune des milliers d'agences du pays. Scout s'en occupe en trois temps.
+
+1. **Trouver.** L'annuaire `scout/search/local/agencies.csv` est livré avec Scout. Il vient d'OpenStreetMap et compte 3 719 sites. Scout suit ceux dont un bureau est à 15 km au plus d'une commune cherchée, 300 au plus. Il le lit sur l'ordinateur de l'utilisateur : personne n'apprend où il cherche.
+2. **Vérifier qu'il en a le droit.** Scout ouvre l'accueil, puis toutes les pages de conditions qu'il annonce, cinq au plus. Une phrase contre les robots, l'extraction ou la copie de la base de données ferme le site, et le tableau de bord la cite. Des mentions introuvables le ferment aussi, comme une page annoncée mais illisible : interdite aux robots, en PDF, en anglais, ou vide sans ses scripts. Un lien mort n'annonce rien.
+3. **Trouver comment lire.** Le premier lecteur qui reconnaît le site s'en charge : un par logiciel courant, puis un dernier, pour tous les autres. Celui-là cherche dans le plan du site, sinon dans ses listes, les adresses bâties sur le même modèle, et en ouvre dix au plus pour s'assurer que ce sont des biens à vendre.
+
+| Ce que Scout a trouvé | Il y retourne |
+|---|---|
+| Site lu | Deux fois par jour, comme celui d'un réseau |
+| Rien à vendre, ou rien que Scout sache lire | Au bout d'une semaine |
+| Site muet, mentions introuvables ou illisibles | Au bout d'une semaine |
+| Refus ou clause | Au bout d'un mois |
+| Site refait, que Scout ne comprend plus | Dès le lendemain |
+
+Les conditions d'un site lu sont relues chaque mois. Si Scout ne les trouve plus, il lit encore le site une semaine, puis le ferme si elles manquent toujours.
+
+L'utilisateur peut éteindre une agence, ou toutes d'un coup : Scout s'arrête à la requête suivante.
 
 ## Ce que l'utilisateur transmet
 
@@ -129,7 +192,7 @@ La réponse décrit aussi l'activité de l'utilisateur, noms de dossiers compris
 
 La jauge porte sur tout le compte, usage personnel compris. Si l'utilisateur travaille beaucoup avec Claude, Scout lui laisse la place.
 
-Le relevé des annonces ne consomme rien sur l'abonnement : seules la lecture et la notation en utilisent. L'arrêt complet à 80 %, relevé compris, est une décision du projet (D3).
+Le relevé des annonces ne consomme rien sur l'abonnement. Seules les questions posées à Claude en utilisent : lire une annonce, en comparer deux, juger un bien, comprendre une recherche écrite en une phrase. L'arrêt complet à 80 %, relevé compris, est une décision du projet (D3).
 
 ### Appeler Claude
 
@@ -139,9 +202,9 @@ Le relevé des annonces ne consomme rien sur l'abonnement : seules la lecture et
 - **Avec une réponse surveillée.** Claude Code ajoute de lui-même au contexte l'adresse e-mail du compte et le chemin du dossier de travail. Une annonce piégée peut donc demander à Claude de les recopier. Une citation absente du texte de l'annonce est donc refusée, avec l'information qu'elle devait prouver. Une citation qui dit autre chose l'est aussi : « 3 chambres » ne prouve pas quatre chambres, et « jardin » ne prouve pas qu'il n'y en a pas. Seule exception, le type de vente : quand la citation ne suffit pas à le dire, il devient « à vérifier » au lieu d'être oublié. La seule phrase que Claude écrit lui-même est refusée si elle contient un lien, une adresse, un numéro, même en toutes lettres, ou un chiffre que l'annonce ne donne pas. Elle l'est aussi si elle s'adresse au lecteur, ou lui demande de l'argent, un papier ou un mot de passe. Et si elle prête au bien un défaut dont rien ne parle : Claude a déjà dit « mitoyenne » d'une maison individuelle, parce que les autres maisons de la question l'étaient. Scout repose alors la question pour ce bien seul, une fois. Et le silence de Claude ne rassure jamais seul : si le texte dit « viager » ou « vendu loué », la vente reste « à vérifier ». Scout ne tire jamais d'une réponse une adresse, un lien ou un destinataire.
 - **Essayé avec des annonces piégées.** `python -m tests.eval.injection` en montre une quarantaine, toutes inventées, au vrai Claude : aucune ne passe pour vraie. À refaire à chaque nouvelle version de Claude Code, d'un modèle ou d'une consigne.
 - **Par lots.** Huit annonces par appel au plus, moins quand leurs textes sont longs : la consigne et la forme de la réponse font lire environ 4 500 tokens à Claude avant même la première annonce.
-- **À un coût mesuré.** Les 24 et 25 décembre 2026, avec Haiku et de vraies annonces : environ 2 800 tokens pour lire une annonce (1 700 lus, 1 100 écrits), puis 1 800 pour résumer un bien (1 300 lus, 500 écrits), par lots de six. `python -m tests.eval.reading` refait la mesure de la lecture.
+- **À un coût mesuré.** Les 24 et 25 décembre 2026, avec Haiku et de vraies annonces : environ 2 800 tokens pour lire une annonce (1 700 lus, 1 100 écrits), puis 1 800 pour résumer un bien (1 300 lus, 500 écrits), par lots de six. Comparer deux annonces en prend 2 300 (1 500 lus, 800 écrits). `python -m tests.eval.reading` et `python -m tests.eval.comparing` refont ces mesures.
 - **Avec un format imposé.** L'option `--json-schema` contraint la réponse, et Scout la vérifie à la réception : sa forme dans `scout/brain/schemas.py`, ses citations dans `scout/brain/proofs.py`, à l'aide des mots de `vocabulary.py` et des nombres de `figures.py`. Ce qui n'y répond pas est laissé de côté, sans perdre le reste.
-- **Avec le modèle adapté.** Haiku lit les annonces et donne un avis sur les souhaits. Mesuré sur les mêmes annonces inventées, il se trompe aussi peu que Sonnet et pèse environ six fois moins sur l'abonnement. Sonnet comprend la phrase écrite dans « Ma recherche » : il répond plus vite, et quelqu'un attend. Un nom court suit les mises à jour de Claude.
+- **Avec le modèle adapté.** Haiku lit les annonces, les compare et donne un avis sur les souhaits. Mesuré sur les mêmes annonces inventées, il se trompe aussi peu que Sonnet et pèse environ six fois moins sur l'abonnement. Pour comparer, il hésite plus : 26 biens identiques reconnus sur 63 questions, contre 55 pour Sonnet, et aucune erreur pour l'un ni pour l'autre. Sonnet comprend la phrase écrite dans « Ma recherche » : il répond plus vite, et quelqu'un attend. Un nom court suit les mises à jour de Claude.
 - **Connexion vérifiée** par `claude auth status`, qui indique si l'utilisateur est connecté sans exposer de jeton.
 
 La documentation annonce que `--bare`, qui ignore la connexion Claude.ai, deviendra le comportement par défaut de `claude -p`. Ce jour-là, la jauge manquera : Scout n'appellera plus Claude et demandera une mise à jour (essayé le 23 décembre 2026 avec cette option).
@@ -151,12 +214,17 @@ La documentation annonce que `--bare`, qui ignore la connexion Claude.ai, devien
 | Table | Contenu |
 |---|---|
 | `searches` | Recherches : nom, critères, niveaux, active ou non |
-| `sources` | Réglage et état de chaque source : dernier passage, ce qui y était cherché, dernière erreur, pause après un refus |
+| `sources` | Réglage et état de chaque site : dernier passage, ce qui y était cherché, dernière erreur, pause après un refus, ce que le site permet de faire de ses textes |
+| `agencies` | Une agence suivie, en plus de sa ligne dans `sources` : distance, dernier examen, lecteur trouvé, mentions légales et clause |
+| `town_pages` | Recherches par commune, pour les sites dont les adresses ne disent pas la ville |
+| `switches` | Ce que l'utilisateur éteint d'un bloc, comme les agences locales |
 | `listings` | Une ligne par annonce et par site : adresse, titre, description, adresses des photos, première et dernière vue, retrait |
 | `captures` | Annonces envoyées par l'extension ou collées, en attente de lecture |
-| `properties` | Un bien. Chaque annonce en reçoit un dès son enregistrement ; le regroupement en réunit plusieurs |
+| `properties` | Un bien. Chaque annonce en reçoit un dès son enregistrement ; le regroupement en réunit plusieurs. L'adresse d'une ancienne fiche mène toujours au bon bien |
+| `pairs` | Deux annonces qui se ressemblent : même bien ou non, pourquoi, et qui l'a dit (règles, Claude ou utilisateur) |
+| `listing_towns` | Communes où une annonce peut être : seules celles d'une même commune sont comparées |
 | `prices` | Historique des prix |
-| `facts` | Un fait par critère, sa citation et son origine : champ de l'annonce, texte lu par Claude, expression reconnue dans le texte, adresse de la page, données publiques |
+| `facts` | Un fait par critère, sa citation et son origine : champ de l'annonce, texte lu par Claude, expression reconnue dans le texte, liste du site, données publiques |
 | `opinions` | Avis de Claude sur chaque souhait libre, avec les mots de l'annonce |
 | `matches` | Résultat d'un bien pour une recherche : verdict, note, raisons, phrase de Claude |
 | `decisions` | Choix de l'utilisateur : gardé, écarté et pourquoi, notes |
@@ -166,7 +234,7 @@ La documentation annonce que `--bare`, qui ignore la connexion Claude.ai, devien
 | `requests` | Une ligne par requête : heure, site, adresse, réponse. Sert au rythme, au plafond quotidien et à la preuve |
 | `brain_calls` | Appels à Claude : tâche, modèle, tokens |
 
-`sources` et `requests` sont créées au jalon 2, `opinions` au jalon 4, `captures` au jalon 5, les autres au jalon 1.
+`sources` et `requests` sont créées au jalon 2, `opinions` au jalon 4, `captures` au jalon 5, `agencies`, `town_pages`, `switches`, `pairs` et `listing_towns` au jalon 6, les autres au jalon 1.
 
 Verdicts possibles : **retenue**, **à vérifier** (une information obligatoire manque), **écartée** avec son motif. Les annonces écartées restent consultables, pour repérer un critère trop strict.
 
@@ -179,14 +247,14 @@ Quand les critères changent, Scout recalcule les verdicts à partir des faits e
 | Nouveautés | Annonces à trier, avec les raisons. Le jour le plus récent d'abord et, dans chaque jour, les mieux notées. Trois onglets : nouvelles, déjà en ligne au premier passage, écartées par Scout | 3 et 4 |
 | Suivi | Biens gardés : à contacter, visite prévue, visité, sans suite. Notes et baisses de prix | 3 |
 | Ma recherche | Critères et niveaux, saisie par formulaire, puis par phrase | 3 et 4 |
-| Sources | Activer, brancher les alertes e-mail, voir les pannes | 3 et 5 |
+| Sources | Réseaux et agences locales : activer, voir les pannes et les clauses, brancher les alertes e-mail | 3, 5 et 6 |
 | État | Jauge Claude, ce que Scout en a pris, pause, dernier passage, journal | 3 et 4 |
 | Ajouter | Coller une annonce, relier l'extension | 5 |
 | Carte | Les annonces sur un fond de carte | 7 |
 
 Pages en HTML, CSS et JavaScript sans étape de compilation : on modifie un fichier, on recharge. Une page est un cadre vide que son script remplit en interrogeant l'API. Les parts communes (couleurs, boutons, ligne d'un bien, textes) sont dans `base.css`, `base.js` et `estate.js`. Règles et vérifications : [design](design.md).
 
-`scout demo` montre tout cela sans rien relever. La boucle, la base, les critères et les pages sont les vrais ; seuls les sites, leur accès, la jauge et les réponses de Claude sont inventés, et les photos dessinées. Les annonces suivent la recherche : n'importe quelle commune en reçoit. `scout demo --blank` commence sans recherche, comme au premier jour.
+`scout demo` montre tout cela sans rien relever. La boucle, la base, les critères et les pages sont les vrais ; seuls les sites, leur accès, la jauge et les réponses de Claude sont inventés, et les photos dessinées. Les annonces suivent la recherche : n'importe quelle commune en reçoit, d'un réseau comme des agences du coin, et un bien sur quatre est vendu par deux d'entre eux. `scout demo --blank` commence sans recherche, comme au premier jour.
 
 ## Réglages techniques
 
@@ -214,10 +282,11 @@ dashboard:
 - **Pages sans code étranger.** Rien n'est chargé d'ailleurs, sauf les photos. Une annonce ne peut pas glisser de code : ses textes sont affichés comme des textes, et le navigateur refuse tout le reste.
 - **Textes non fiables.** Une annonce ou un e-mail peut contenir des consignes destinées à l'IA. Claude n'a aucun outil, et sa réponse ne déclenche aucune action.
 - **Réseau surveillé.** Une seule porte vers les sites, `scout/search/fetch.py`, qui applique toutes les [règles de collecte](sources.md#règles-que-le-code-impose-à-toutes-les-sources). Elle ne sort jamais du site demandé et ne mène jamais au réseau local de l'utilisateur.
+- **Pages piégées.** Le site d'une agence inconnue peut envoyer une page faite pour bloquer Scout. Sa taille, sa profondeur et le nombre de ses liens sont bornés, bien au-dessus de ce que montrent les vraies pages.
 - **Boîte mail dédiée** (jalon 5). Scout ne lira qu'une adresse réservée aux alertes, sans rien modifier ni supprimer. Le mot de passe ira dans le trousseau du système, jamais en base ni dans les journaux ([détails](sources.md#alertes-e-mail-et-accès-à-la-messagerie)).
 - **Coordonnées retirées.** Téléphones et e-mails sont effacés avant tout enregistrement, dans les descriptions, dans ce que l'extension envoie et jusque dans les journaux de Scout. Un nom cité dans une description peut y rester.
-- **Ce qui sort de la machine.** Une adresse tapée dans « Ma recherche » va à l'IGN, sur un clic. Les sites consultés voient quelles annonces Scout ouvre, donc la zone recherchée. Les textes des annonces, vos souhaits, vos critères et la phrase que vous écrivez vont à Claude, avec votre abonnement. De vos critères de lieu et de budget, il apprend seulement si un bien les remplit : ni l'endroit, ni un montant. Plus tard, la zone ira à OpenStreetMap (jalon 6) et l'adresse d'un trajet à l'IGN (jalon 7).
-- **Photos à distance.** Affichées depuis le site d'origine, sans lui indiquer d'où vient la visite.
+- **Ce qui sort de la machine.** Une adresse tapée dans « Ma recherche » va à l'IGN, sur un clic. Les sites consultés voient quelles annonces Scout ouvre, donc la zone recherchée. Les textes des annonces, vos souhaits, vos critères et la phrase que vous écrivez vont à Claude, avec votre abonnement. De vos critères de lieu et de budget, il apprend seulement si un bien les remplit : ni l'endroit, ni un montant. Pour comparer deux annonces, il en lit les deux textes. Plus tard, l'adresse d'un trajet ira à l'IGN (jalon 7).
+- **Photos à distance.** Affichées depuis le site d'origine, sans lui indiquer d'où vient la visite. Scout n'accepte qu'une adresse en `https://` qui porte un nom public : ni `localhost`, ni un appareil du réseau de l'utilisateur. Limite : un nom public peut mener à une adresse locale, et rien ne le dit à la page.
 
 ## Ce que Scout doit à Sellbird
 
@@ -237,9 +306,7 @@ Scout/
 ├── AGENTS.md             guide pour les assistants IA : installer Scout, y contribuer
 ├── scout/
 │   ├── cli.py            commandes
-│   ├── demo.py           démonstration sur des annonces inventées
-│   ├── demo_claude.py    leurs lectures, inventées elles aussi
-│   ├── demo_photos.py    leurs photos, dessinées
+│   ├── demo/             démonstration : sites, annonces, photos et lectures inventés
 │   ├── core/             vocabulaire commun
 │   ├── store/            base SQLite
 │   ├── brain/            Claude et garde-fou
@@ -247,7 +314,7 @@ Scout/
 │   │   ├── steps/        étapes d'un passage
 │   │   ├── sources/      un fichier par site
 │   │   ├── mail/         un lecteur d'alerte par portail (jalon 5)
-│   │   ├── local/        agences locales (jalon 6)
+│   │   ├── local/        agences locales : annuaire, conditions, lecteurs
 │   │   └── enrich/       données publiques (jalon 7)
 │   ├── dashboard/        moitié « présentation »
 │   │   ├── api/          routes locales
@@ -258,7 +325,7 @@ Scout/
 ├── tests/
 │   ├── eval/             mesurer comment Claude lit, sur de vraies annonces gardées chez soi
 │   └── fixtures/         annonces inventées
-├── tools/                outils du projet : mise à jour du fichier des communes
-├── docs/                 installation, cadrage, critères, sources, architecture, design, jalons
+├── tools/                outils du projet : mise à jour des communes et de l'annuaire des agences
+├── docs/                 installation, cadrage, critères, sources, repères, architecture, design, jalons
 └── data/                 base, copies des plans de site et journaux (ignoré par git)
 ```

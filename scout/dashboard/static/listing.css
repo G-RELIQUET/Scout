@@ -196,6 +196,46 @@
   opacity: 0;
 }
 
+/* One line per agency. */
+.together {
+  & > li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--s4);
+    padding-block: var(--s3);
+    border-bottom: 1px solid var(--line);
+  }
+  & p {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--s4);
+  }
+  & > li > p > :first-child {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    font-weight: 650;
+  }
+  & .icon {
+    width: 1em;
+  }
+  & small {
+    flex-basis: 100%;
+    color: var(--soft);
+    text-wrap: pretty;
+  }
+  & > .apart > p > :first-child {
+    color: var(--soft);
+    font-weight: inherit;
+  }
+}
+@media (width >= 40rem) {
+  .together > li > p > :first-child {
+    min-width: 12rem; /* the prices one under the other */
+  }
+}
+
 .pair,
 .body dl {
   display: grid;

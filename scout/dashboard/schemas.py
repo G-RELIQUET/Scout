@@ -12,6 +12,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from scout.brain.understand_search import LONGEST
+from scout.core.agency import Standing
 from scout.core.criteria import Level
 from scout.core.decision import Choice, Refusal
 from scout.core.errors import ToFix
@@ -79,6 +80,10 @@ class DecisionSent(Sent):
     decided_at: datetime
 
 
+class DecisionSaved(DecisionSent):
+    id: int  # of the property that holds it: maybe another one, if the page is old
+
+
 class Link(Sent):
     """Where one of its listings is."""
 
@@ -116,6 +121,7 @@ class EstateCard(Sent):
     photo_count: int | None
     links: list[Link]  # one per listing, online first
     online: bool  # at least one of them
+    lost: bool  # no longer online, but only because Scout has not seen it for a month
     opened: bool  # False: known by its address only, its page has not been read yet
     unreadable: bool  # known by its address only too: Scout could not read its page
     first_seen_at: datetime
@@ -146,13 +152,14 @@ class Tracked(Sent):
 
 
 class FactLine(Sent):
-    """One thing that the listing says, ready to be read."""
+    """One thing that the listings say of the home, ready to be read."""
 
     name: str
     label: str  # « Surface habitable »
     text: str  # « 92 m² », « sud, ouest », « oui »
-    origin: str  # « champ de l'annonce », « lu dans le texte », « adresse de la page »
+    origin: str  # « champ de l'annonce », « lu dans le texte », « annonce sur IAD »
     quote: str | None
+    others: list[str]  # what other listings say instead: « IAD : 95 m² »
 
 
 class Price(Sent):
@@ -164,11 +171,13 @@ class ListingSent(Sent):
     """One listing of the property, on one site."""
 
     id: int
-    source: str
+    source: str  # « IAD », or « IAD n° 2 » when two of its agents sell it
     url: str | None
     title: str
-    description: str
+    description: str  # its first lines only, when the site asks for it
+    reserve: str | None  # French: what the site asks about its texts. None: nothing
     online: bool
+    lost: bool  # not seen for a month: its site can't be read any more, or is turned off
     opened: bool
     unreadable: bool
     published_at: datetime | None
@@ -176,8 +185,8 @@ class ListingSent(Sent):
     last_seen_at: datetime
     withdrawn_at: datetime | None
     photos: list[str]
-    facts: list[FactLine]
     prices: list[Price]  # oldest first
+    joined: str | None  # French: why Scout takes it for the same home as another one there
 
 
 class Missing(Sent):
@@ -185,13 +194,30 @@ class Missing(Sent):
 
     label: str  # « Étage », « DPE »
     quote: str | None  # the sentence of a description that speaks of it. The user reads it
+    further: bool  # or it does, but in the part that its site asks not to show
+
+
+class Apart(Sent):
+    """Another home, that the user has separated from this one. The page of each says it."""
+
+    id: int  # of the property
+    listing_id: int  # one of its listings: enough to put them all back
+    sources: list[str]  # the site of each of those that were here: « Safti »
 
 
 class EstatePage(Sent):
     card: EstateCard
     listings: list[ListingSent]  # in the order of ``card.links``
+    facts: list[FactLine]  # all that they state
     missing: list[Missing]
     verdicts: list[SearchVerdict]  # one per search that it concerns
+    apart: list[Apart]
+
+
+class HomeSent(Sent):
+    """Where a listing is, once the user has separated it from others, or put it back."""
+
+    id: int  # of the property
 
 
 class DecisionReceived(Received):
@@ -325,18 +351,38 @@ class SourceSent(Sent):
     enabled: bool
     status: SourceStatus
     problem: str | None  # French. None when all is well
+    reserve: str | None  # French: what it asks about its texts. None: nothing
     paused_until: datetime | None
     tried_at: datetime | None
     surveyed_at: datetime | None
     listed: int | None  # listings for sale on the whole site
     unplaced: int | None  # those whose town Scout did not recognise
     online: int  # listings in Scout, still online
-    pages_today: int  # opened in the last 24 hours
+    # How much of what the user looks for was read, in percent, on a site that is read one
+    # town after the other. None when all of it was, and for the other sites.
+    progress: int | None
+    pages_today: int  # opened in the last 24 hours, those of results included
     pages_limit: int
 
 
 class SourceReceived(Received):
     enabled: bool
+
+
+class AgencySent(Sent):
+    """A local agency near the searches, and whether its site can be read."""
+
+    site: SourceSent
+    town: str | None  # of its office nearest to the searches
+    standing: Standing
+    looked_at: datetime | None  # None: not yet
+    notice: str | None  # the address of its legal notice
+    clause: str | None  # the sentence that closes it. None with ``conditions``: no notice found
+
+
+class AgenciesSent(Sent):
+    enabled: bool  # the user's choice for all of them at once
+    agencies: list[AgencySent]  # the nearest first
 
 
 class RequestSent(Sent):
@@ -377,6 +423,7 @@ class RunSent(Sent):
     found: int
     new: int
     opened: int
+    joined: int  # found to be about a home that Scout already had
     errors: list[str]
 
 

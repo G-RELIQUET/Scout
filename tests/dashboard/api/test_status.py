@@ -6,8 +6,10 @@ from datetime import timedelta
 import pytest
 
 from scout import __version__
+from scout.core.agency import Agency, Look, Standing
 from scout.core.french import when
 from scout.core.listing import Kind
+from scout.core.scope import Scope
 from scout.core.settings import ClaudeSettings, Settings
 from scout.core.state import (
     BrainCall,
@@ -141,6 +143,10 @@ def test_the_page_says_all_that_is_known_of_a_running_loop(status, loop):
             "Scout est en marche. Il fait lire des annonces à Claude en ce moment.",
         ),
         (
+            {"working_on": ("reading", "agencies"), "next_pass_at": START + HOUR},
+            "Scout est en marche. Il fait le tour des agences locales en ce moment.",
+        ),
+        (
             {"working_on": ("envois",), "next_pass_at": START + HOUR},
             f"Scout est en marche. Il retournera voir les sites {when(START + HOUR, START)}.",
         ),
@@ -181,6 +187,16 @@ def test_a_loop_with_nothing_to_look_for_says_why(status, loop, store, site, sea
     for key in ("atlas", "boréal", "comète"):
         assert status()["lacks"] is None
         store.sources.enable(key, False)
+    assert status()["lacks"] == "site", "no local agency near this search"
+    home = "https://quai.example/"
+    quai = Agency(site="quai.example", name="Quai", home=home, offices=(), town="Nantes")
+    store.agencies.follow([quai], Scope())
+    assert status()["lacks"] is None, "an agency to discover"
+    for standing, lacks in ((Standing.READ, None), (Standing.REFUSED, "site")):
+        store.agencies.looked("quai.example", Look(standing=standing), START)
+        assert status()["lacks"] == lacks, standing
+    store.agencies.looked("quai.example", Look(standing=Standing.READ), START)
+    store.agencies.want(False)
     idle = "Scout est en marche, mais ne cherche rien. "
     answer = status()
     assert (answer["lacks"], answer["problems"]) == ("site", [])
@@ -380,9 +396,8 @@ def test_a_reading_that_failed_is_past_once_nothing_is_left_to_read(
     assert status()["problems"] == ["Claude n'a pas répondu."]
     read_by_claude(home)
     assert status()["problems"] == ["Claude n'a pas répondu."], "it is still to be weighed"
-    [listing] = store.board.estate(home).listings
-    told = store.matches.of(home)[search_id].judgments
-    assert store.matches.weighed(search_id, listing, told, None, START)
+    told = store.board.estate(home).listings, store.matches.of(home)[search_id].judgments
+    assert store.matches.weighed(search_id, *told, None, START)
     assert status()["problems"] == []
     ran("Votre disque est plein.")
     assert status()["problems"] == ["Votre disque est plein."], "the sites are always looked at"
@@ -455,7 +470,7 @@ def test_the_state_only_reads(status, loop, site, monkeypatch):
 
 
 def test_the_last_ten_passes_over_the_sites_come_the_most_recent_first(status, loop, store):
-    report = RunReport(found=12, new=3, opened=5, errors=("Atlas ne répond pas.",))
+    report = RunReport(found=12, new=3, opened=5, joined=2, errors=("Atlas ne répond pas.",))
     for minute in range(12):
         run = store.runs.start("sites", START + minute * MINUTE)
         store.runs.finish(run, RunOutcome.DONE, report, START + minute * MINUTE + 30 * SECOND)
@@ -471,6 +486,7 @@ def test_the_last_ten_passes_over_the_sites_come_the_most_recent_first(status, l
         "found": 12,
         "new": 3,
         "opened": 5,
+        "joined": 2,
         "errors": ["Atlas ne répond pas."],
     }
 

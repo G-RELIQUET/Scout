@@ -62,6 +62,8 @@ Chaque liste et chaque bloc existe en cinq versions : en chargement, vide, en pa
 
 Un geste ne fait rien disparaître : l'annonce triée laisse la place à une carte de même hauteur, qui garde sa photo, dit ce qui s'est passé et propose « Annuler ». Rien ne bouge sous la souris.
 
+Une longue liste se replie. « Sources » montre les réseaux un par un, puis les agences par groupes fermés, avec leur nombre : on ouvre celui qui intéresse. Ce qui a un problème passe en premier à l'ouverture. Ensuite, aucune ligne ne change de place : celle qui change de groupe dit où elle est partie, et les nouvelles attendent derrière un bouton, « Voir 3 agences de plus ».
+
 L'état se met à jour toutes les dix secondes. Cela ne doit ni déplacer la page, ni prendre la main sur ce que l'utilisateur écrit, ni faire relire par un lecteur d'écran ce qui n'a pas changé (`write`).
 
 ## Montrer ce qui vient de Claude
@@ -101,12 +103,12 @@ On trie vite, dans plusieurs onglets, et on ferme la page sans attendre.
 
 ## Fermé aux textes des annonces
 
-N'importe qui peut écrire une annonce. Aucun texte ne devient donc du code : les éléments se créent un par un avec `h`. `innerHTML`, scripts et styles dans la page sont interdits, et le navigateur les refuse. Les photos viennent de leur propre site, qui ne sait pas d'où vient la visite. Celles de la démonstration sont dessinées par Scout (`scout/demo_photos.py`).
+N'importe qui peut écrire une annonce. Aucun texte ne devient donc du code : les éléments se créent un par un avec `h`. `innerHTML`, scripts et styles dans la page sont interdits, et le navigateur les refuse. Les photos viennent de leur propre site, qui ne sait pas d'où vient la visite. Celles de la démonstration sont dessinées par Scout (`scout/demo/photos.py`).
 
 ## Voir et vérifier
 
 ```sh
-scout demo           # des annonces inventées, un site qui refuse
+scout demo           # des annonces inventées, des agences de toute sorte, un site qui refuse
 scout demo --blank   # comme au premier jour, sans recherche
 ```
 

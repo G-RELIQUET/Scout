@@ -432,13 +432,18 @@ CASES = [
         ({"rooms": 6}, MET, "6 pièces pour 5 demandées"),
         ({"rooms": 5}, MET, "5 pièces pour 5 demandées"),
         ({"rooms": 4}, NOT_MET, "4 pièces, 5 demandées au minimum"),
+        ({"rooms": 4, "bedrooms": 4}, MET, "4 chambres, soit 5 pièces au moins"),
+        ({"bedrooms": 4}, MET, "4 chambres, soit 5 pièces au moins"),
+        ({"bedrooms": 3}, UNKNOWN, "Nombre de pièces non précisé"),
         ({}, UNKNOWN, "Nombre de pièces non précisé"),
     ),
+    *about("rooms", Between(1), ({"bedrooms": 0}, UNKNOWN, "Nombre de pièces non précisé")),
     *about(
         "rooms",
         Between(3, 3),
         ({"rooms": 3}, MET, "3 pièces pour 3 demandées"),
         ({"rooms": 4}, NOT_MET, "4 pièces, 3 demandées au maximum"),
+        ({"bedrooms": 2}, UNKNOWN, "Nombre de pièces non précisé"),
     ),
     *about(
         "bedrooms",
@@ -565,13 +570,28 @@ CASES = [
         Present(),
         ({"parking_spaces": 1}, MET, "1 place de stationnement"),
         ({"parking_spaces": 0}, NOT_MET, "Aucune place de stationnement"),
+        ({"parking": True}, MET, "Stationnement"),
+        ({"parking": True, "parking_spaces": 0}, MET, "Stationnement"),
+        ({"parking": True, "parking_spaces": 2}, MET, "2 places de stationnement"),
+        ({"parking": False}, NOT_MET, "Pas de stationnement"),
         ({}, UNKNOWN, "Stationnement non précisé"),
+    ),
+    *about(
+        "parking",
+        Present(1),
+        ({"parking": True}, MET, "Stationnement"),
     ),
     *about(
         "parking",
         Present(2),
         ({"parking_spaces": 2}, MET, "2 places de stationnement pour 2 demandées"),
         ({"parking_spaces": 1}, NOT_MET, "1 place de stationnement, 2 demandées au minimum"),
+        ({"parking": True}, UNKNOWN, "Stationnement, nombre de places non précisé"),
+        (
+            {"parking": True, "parking_spaces": 1},
+            NOT_MET,
+            "1 place de stationnement, 2 demandées au minimum",
+        ),
     ),
     *about(
         "storage_rooms",
@@ -853,6 +873,11 @@ def test_scout_says_what_it_cannot_check_yet(towns, key):
     assert one.finding is UNKNOWN
     assert one.reason == "Scout ne sait pas encore vérifier ce critère"
     assert said.outcome is Outcome.TO_CHECK
+
+
+def test_bedrooms_that_answer_for_the_rooms_are_the_proof(towns):
+    said = judgment(towns, "rooms", Between(5), read("bedrooms", 4, "quatre chambres"))
+    assert (said.finding, said.origin, said.quote) == (MET, Origin.TEXT, "quatre chambres")
 
 
 @pytest.mark.parametrize(

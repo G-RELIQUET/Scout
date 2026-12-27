@@ -7,11 +7,13 @@ between ``scout.search`` and ``scout.dashboard``.
 from pathlib import Path
 
 from scout.core.errors import StoreError
+from scout.store.agencies import Agencies
 from scout.store.board import Board
 from scout.store.brain_calls import BrainCalls
 from scout.store.controls import Controls
 from scout.store.database import Database, is_empty, is_outdated, upgrade
 from scout.store.decisions import Decisions
+from scout.store.homes import Homes
 from scout.store.listings import Listings
 from scout.store.loop_state import LoopState
 from scout.store.matches import Matches
@@ -20,6 +22,7 @@ from scout.store.requests import Requests
 from scout.store.runs import Runs
 from scout.store.searches import Searches
 from scout.store.sources import Sources
+from scout.store.town_pages import TownPages
 
 
 class Store:
@@ -28,8 +31,11 @@ class Store:
     def __init__(self, database: Database) -> None:
         self.searches = Searches(database)
         self.sources = Sources(database)
+        self.agencies = Agencies(database)
         self.requests = Requests(database)
+        self.town_pages = TownPages(database)
         self.listings = Listings(database)
+        self.homes = Homes(database)
         self.opinions = Opinions(database)
         self.matches = Matches(database)
         self.decisions = Decisions(database)
@@ -68,7 +74,8 @@ class Store:
         return cls(Database(path))
 
     def waits_for_claude(self) -> bool:
-        """Whether a listing is still to be read, or a home to be weighed for an active search."""
-        return bool(self.listings.unread(1)) or any(
+        """Whether a listing is still to be read, two of them to be told apart, or a home to be
+        weighed for an active search."""
+        return bool(self.listings.unread(1) or self.homes.doubts(1)) or any(
             self.matches.unweighed(search.id, 1) for search in self.searches.all(active_only=True)
         )

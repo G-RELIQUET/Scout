@@ -41,6 +41,7 @@ from scout.core.errors import TRIES_AGAIN, BrainReplyError
 from scout.core.geo import load_towns
 from scout.core.listing import READ_FACTS, Fact, SaleForm, fact_type
 from scout.core.mentions import mention
+from scout.core.pairs import Likeness
 from scout.core.privacy import scrub
 from scout.core.verdict import Finding, Opinion
 
@@ -96,6 +97,19 @@ class Weighing:
     summary: str | None = None  # None when its sentence can't be shown to the user
 
 
+@dataclass(frozen=True, slots=True)
+class Comparing:
+    """What Claude finds in two listings held side by side.
+
+    Each proof is a detail as the first one words it, then as the other does.
+    """
+
+    likeness: Likeness  # what it concludes: worth no more than its proofs
+    neighbours: bool = False  # both are in the same building, estate or new programme
+    alike: tuple[tuple[str, str], ...] = ()  # what next to no other home has
+    apart: tuple[tuple[str, str], ...] = ()
+
+
 # --- The formats ----------------------------------------------------------------------
 
 _TEXT: Format = {"type": "string"}
@@ -133,6 +147,28 @@ def weighing_format(*, wishes: bool) -> Format:
     opinion = _object(wish=_WHOLE, quote=_TEXT, finding=_one_of(Finding))
     opinions = {"wishes": _list(opinion)} if wishes else {}
     return _object(listings=_list(_object(number=_WHOLE, **opinions, summary=_TEXT)))
+
+
+def comparison_format() -> Format:
+    """``{"pairs": [{"number": 1, "neighbours": false, "alike": [{"first": "…", "second": "…",
+    "others": 0}], "apart": [{"first": "…", "second": "…"}], "likeness": "same"}]}``.
+
+    A proof is given by the words of both listings, before the conclusion: Claude writes in this
+    order, and has to look for one before it answers. It has to write how rare a detail is too:
+    told to think of it, it takes the same kitchen for a proof.
+    """
+    pair = _object(
+        number=_WHOLE,
+        neighbours=_FLAG,
+        alike=_list(_object(first=_TEXT, second=_TEXT, others=_WHOLE)),
+        apart=_list(_object(first=_TEXT, second=_TEXT)),
+        likeness=_one_of(_LIKENESSES),
+    )
+    return _object(pairs=_list(pair))
+
+
+_LIKENESSES = (Likeness.SAME, Likeness.UNSURE, Likeness.DIFFERENT)
+"""What Claude may answer, and what its instructions explain: rules may have more to say."""
 
 
 def search_format() -> Format:
@@ -288,6 +324,57 @@ def read_weighings(
         summary = None if before else presentable(_words(item, "summary"), shown[place])
         weighings[place] = Weighing(tuple(opinions), summary)
     return weighings
+
+
+def read_comparisons(answer: Any, pairs: Sequence[tuple[Sheet, Sheet]]) -> dict[int, Comparing]:
+    """By place in ``pairs``. A proof is dropped when one of the two listings doesn't hold its
+    words, or when other homes could say it. What the rest is worth is for ``compare_listings``.
+
+    Two answers about the same pair, since a listing may imitate another one: their proofs add
+    up, and nothing is sure unless they agree.
+    """
+    comparings: dict[int, Comparing] = {}
+    for item in _items(_part(answer, "pairs")):
+        place, likeness = _place(item, len(pairs)), _part(item, "likeness")
+        if likeness not in _LIKENESSES:
+            raise BrainReplyError(UNUSABLE)
+        if place is None:
+            continue
+        texts = [Written.of(sheet.text) for sheet in pairs[place]]
+        rare = [one for one in _items(_part(item, "alike")) if _part(one, "others") in _FEW]
+        alike, apart = (_in_both(proofs, *texts) for proofs in (rare, _part(item, "apart")))
+        neighbours = _part(item, "neighbours") is True
+        before = comparings.get(place, Comparing(Likeness(likeness), neighbours))
+        comparings[place] = Comparing(
+            before.likeness if likeness == before.likeness else Likeness.UNSURE,
+            before.neighbours or neighbours,
+            before.alike + alike,
+            before.apart + apart,
+        )
+    return comparings
+
+
+_FEW = range(10)
+"""Other homes of the département with the same thing, as Claude sees it, for a proof: fewer than
+the old forges of its instructions. Ten is what Haiku says of whatever sounds old: with it, 5
+answers out of 48 made a single home of two old houses of the same region, and none without it.
+Asked about the town alone, it answers 0 or 1 of nearly anything."""
+
+
+_ARTICLE = re.compile(r"^\s*(?:[ld]['’]|(?:les?|la|une?|des?|du|aux?)\s)", re.I)
+
+
+def _in_both(proofs: Any, one: Written, other: Written) -> tuple[tuple[str, str], ...]:
+    """As each text writes them. Claude says « le vieux four » where it reads « du vieux four »."""
+
+    def told(text: Written, quote: str) -> str | None:
+        return text.quoted(quote) or text.quoted(_ARTICLE.sub("", quote))
+
+    quoted = [
+        (told(one, _words(proof, "first")), told(other, _words(proof, "second")))
+        for proof in _items(proofs)
+    ]
+    return tuple((first, second) for first, second in quoted if first and second)
 
 
 _LONGEST_SENTENCE = 300

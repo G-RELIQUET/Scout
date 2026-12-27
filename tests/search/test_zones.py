@@ -34,7 +34,9 @@ def towns() -> Towns:
 
 
 def zone(towns: Towns, *criteria: Criterion) -> frozenset[str]:
-    return zone_of(a_search(*criteria), towns).towns
+    """Without the places of these towns, that always come with them."""
+    found = zone_of(a_search(*criteria), towns).towns
+    return frozenset(code for code in found if not towns.get(code).is_place)
 
 
 def cities(*communes: Commune, key: str = "cities", level: Level = REQUIRED) -> Criterion:
@@ -58,6 +60,12 @@ def test_towns_and_circle_add_up(towns):
     both = zone(towns, cities(SAINT_NAZAIRE), circle(10))
     assert {"44109", "44162", "44184"} <= both
     assert zone(towns, cities(SAINT_NAZAIRE), circle(10, Level.WISHED)) == {"44184"}
+
+
+def test_a_town_comes_with_its_places(towns):
+    """A site may write « Saint-Marc-sur-Mer » for a home of Saint-Nazaire."""
+    found = zone_of(a_search(cities(SAINT_NAZAIRE)), towns).towns
+    assert found == {"44184", "44184-saint-marc-sur-mer"}
 
 
 @pytest.mark.parametrize(

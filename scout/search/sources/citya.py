@@ -8,7 +8,7 @@ import re
 from dataclasses import replace
 from urllib.parse import urljoin
 
-from bs4 import BeautifulSoup, Tag
+from bs4 import BeautifulSoup
 
 from scout.core.errors import PageGoneError, SiteChangedError, SoldError
 from scout.core.geo import load_towns
@@ -16,17 +16,19 @@ from scout.core.listing import (
     Channel,
     Kind,
     ListingDraft,
+    Newness,
     Origin,
     OutdoorSpace,
     Seller,
     StorageRoom,
     Transaction,
+    View,
 )
 from scout.core.state import SourceInfo
 from scout.search.sources import labels
 from scout.search.sources.base import CHANGED, GONE, Page
 from scout.search.sources.sitemap import SitemapSource
-from scout.search.sources.structured import dig, dig_list, json_ld, of_type, read_html
+from scout.search.sources.structured import dig, dig_list, json_ld, of_type, one_line, read_html
 from scout.search.sources.text import facts, moment, number, plain, web_addresses
 
 HOME = "https://www.citya.com"
@@ -85,13 +87,13 @@ class Citya(SitemapSource):
 
         heading, town = soup.select_one("h1 .heading-2"), soup.select_one("h1 .ville")
         price = soup.select_one("p.prix")
-        features = [_line(one) for one in soup.select("[data-characteristics-category] li")]
+        features = [one_line(one) for one in soup.select("[data-characteristics-category] li")]
         if heading is None or town is None or price is None or not features:
             raise SiteChangedError(CHANGED)
         for monthly in price.select(".charges"):  # « à partir de … €/mois », for a loan
             monthly.decompose()
 
-        kind, headline = lead.known.kind, _line(heading)
+        kind, headline = lead.known.kind, one_line(heading)
         area = _first(_AREA, [headline])
         land = _first(rf"^Terrain {_AREA}", features)
         floor = labels.floor(next(filter(_FLOOR.match, features), None))
@@ -102,8 +104,8 @@ class Citya(SitemapSource):
             for one in dig_list(offer, "itemOffered", "amenityFeature")
             if dig(one, "value") is True
         }
-        name = _TOWN.fullmatch(_line(town))
-        place = _place(*name.groups()) if name else {"city": _line(town)}
+        name = _TOWN.fullmatch(one_line(town))
+        place = _place(*name.groups()) if name else {"city": one_line(town)}
         where = soup.select_one("#map")
 
         return replace(
@@ -120,10 +122,10 @@ class Citya(SitemapSource):
                 **place,
                 latitude=where.get("data-latitude") if where else None,
                 longitude=where.get("data-longitude") if where else None,
-                price=number(_line(price)) or dig(offer, "price"),
+                price=number(one_line(price)) or dig(offer, "price"),
                 condo_fees=_first(
                     r"^Quote part dépenses courantes de (.+?€)\s*/\s*an",
-                    [_line(one) for one in soup.find_all("li")],
+                    [one_line(one) for one in soup.find_all("li")],
                 ),
                 living_area=None if kind is Kind.LAND else area,
                 land_area=(area or land) if kind is Kind.LAND else land,
@@ -131,6 +133,12 @@ class Citya(SitemapSource):
                 or _first(r"(?<!\d)(\d{1,2}) pièces?", [headline]),
                 bedrooms=_count(features, "chambres?"),
                 bathrooms=_count(features, "salles? de bains?", "salles? d['’]eau"),
+                newness=Newness.NEW
+                if _has(features, "(?:maison|appartement|immeuble) neu(?:f|ve)")
+                else None,
+                detached=labels.detached(_first(r"^(Mitoyen.*)", features))
+                if kind is Kind.HOUSE
+                else None,
                 garden=_has(features, "jardin") or None,
                 garden_area=_first(rf"^Jardin {_AREA}", features),
                 outdoor_spaces=labels.ticked(
@@ -142,6 +150,7 @@ class Citya(SitemapSource):
                 ),
                 pool="swimmingPool" in ticked or _has(features, "piscine") or None,
                 orientations=labels.orientations(_first(r"^Exposition\s*:?\s*(.+)", features)),
+                views=labels.ticked({View.OPEN: _has(features, "vue dégagée")}),
                 parking_spaces=_count(features, "parkings?", "garages?", "box"),
                 storage_rooms=labels.ticked(
                     {
@@ -169,10 +178,6 @@ def _place(city: str, code: str) -> dict[str, str]:
     is_postcode = any(code in town.postcodes for town in towns)
     is_insee = not code.isdigit() or any(code == town.insee for town in towns)
     return {"city": city, "insee" if is_insee and not is_postcode else "postcode": code}
-
-
-def _line(element: Tag | None) -> str:
-    return " ".join(element.get_text(" ").split()) if element else ""
 
 
 def _first(pattern: str, lines: list[str]) -> str | None:

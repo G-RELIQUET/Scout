@@ -1,11 +1,11 @@
 # Sources d'annonces
 
-Où Scout trouve les annonces, comment, et ce qu'il s'interdit. Relevés effectués le 23 décembre 2026 avec un robot déclaré comme tel, en HTTP simple.
+Où Scout trouve les annonces, comment, et ce qu'il s'interdit. Relevés effectués du 23 au 26 décembre 2026 avec un robot déclaré comme tel, en HTTP simple.
 
 ## En bref
 
-- **Dix-huit réseaux d'agences et de notaires sont lisibles, sans clause contre les robots ni l'extraction.** Ils publient la liste de leurs annonces et leurs fiches s'ouvrent sans navigateur : plus de 300 000 annonces, doublons compris. Un dix-neuvième, ERA, attend la lecture de ses conditions.
-- **Une partie des agences locales aussi.** Sur 100 sites d'agences indépendantes d'un même département, 29 affichent prix et surface dans une page lisible telle quelle.
+- **Scout lit dix-sept réseaux d'agences et de notaires**, sans clause contre les robots ni l'extraction. Ils publient la liste de leurs annonces et leurs fiches s'ouvrent sans navigateur : plus de 300 000 annonces, doublons compris. Un dix-huitième, ERA, attend la lecture de ses conditions.
+- **Une partie des agences locales aussi.** En Loire-Atlantique, Scout lit 43 des 176 sites d'agences indépendantes de son annuaire : presque tous ceux qui affichent leurs prix et le permettent. Les autres refusent les robots, l'interdisent par écrit ou ne répondent pas.
 - **Les grands portails passent par l'utilisateur.** Scout lit les alertes e-mail que Leboncoin, SeLoger et d'autres envoient. Une extension de navigateur lui transmet l'annonce affichée à l'écran.
 - **Neuf sites interdisent l'extraction par écrit.** Scout ne les relève pas sans leur accord.
 
@@ -14,7 +14,7 @@ Où Scout trouve les annonces, comment, et ce qu'il s'interdit. Relevés effectu
 Le but est de voir le plus d'annonces possible. Scout y arrive en multipliant les sources, jamais en forçant un site.
 
 1. **Toutes les sources en même temps.** Une seule requête à la fois par site, mais tous les sites en parallèle. Au plafond de 300 pages, une source prend un quart d'heure ; vingt sources lancées ensemble aussi.
-2. **Les agences locales trouvées d'office.** OpenStreetMap recense les agences autour de la zone de recherche. Scout visite leurs sites et garde ceux qu'il a le droit et la capacité de lire.
+2. **Les agences locales trouvées d'office.** Scout est livré avec un annuaire de 3 719 sites d'agences, tiré d'OpenStreetMap. Il visite ceux qui sont autour de la zone de recherche, et garde ceux qu'il a le droit et la capacité de lire.
 3. **Les portails par leurs alertes**, relevées toutes les dix minutes, et par l'extension.
 4. **Des demandes d'accord** aux réseaux qui interdisent les robots. Laforêt, Human Immobilier et Guy Hoquet totalisent environ 55 000 annonces.
 
@@ -29,18 +29,19 @@ Ce résumé n'est pas un avis juridique.
 
 Scout diffère de ces services sur trois points : il tourne chez un particulier, pour sa seule recherche, et ne remet rien à la disposition du public. Rien ne dit qu'un juge en tiendrait compte. Les règles suivantes limitent le risque sans le supprimer.
 
-**À faire vérifier par un juriste avant la version 1.0** : la portée des clauses générales de propriété intellectuelle citées plus bas, l'exception de fouille de textes et de données, et le statut de l'extension de navigateur sur les grands portails.
+**À faire vérifier par un juriste avant la version 1.0** : la portée des clauses générales de propriété intellectuelle citées plus bas, celle d'une phrase qui rappelle la loi sur les bases de données sans rien interdire de plus, l'exception de fouille de textes et de données, et le statut de l'extension de navigateur sur les grands portails.
 
 ## Règles que le code impose à toutes les sources
 
-1. **N'ouvrir que les fiches utiles.** Le tri par ville et par type se fait sur l'adresse de la page, avant toute ouverture. Exemple mesuré : pour les maisons de Loire-Atlantique, 2 500 fiches sur les 208 387 annonces des cinq premiers réseaux, soit un peu plus de 1 %.
+1. **N'ouvrir que les fiches utiles.** Le tri par ville et par type se fait sur l'adresse de la page, avant toute ouverture. Exemple mesuré : pour les maisons de Loire-Atlantique, 2 500 fiches sur les 208 387 annonces des cinq premiers réseaux, soit un peu plus de 1 %. Une agence locale a peu de biens, presque tous dans son secteur : Scout ouvre aussi ceux dont l'adresse ne dit pas la ville.
 2. **Se présenter honnêtement.** Un nom de robot fixe, avec un lien vers le projet. Jamais de faux navigateur.
 3. **Respecter `robots.txt`**, relu chaque jour.
-4. **Respecter les conditions d'utilisation.** Une clause contre les robots ou l'extraction ferme la source.
-5. **Aller lentement.** Une requête à la fois par site, trois secondes d'écart au minimum, plafond quotidien de pages.
-6. **S'arrêter au premier refus.** Code 403 ou 429, captcha, demande de connexion : la source passe en pause et le tableau de bord l'affiche.
-7. **Garder peu.** Les faits utiles, la description et le lien. Aucune photo copiée. Téléphones et e-mails sont retirés avant tout enregistrement, y compris dans ce que l'extension envoie.
-8. **Ne rien mettre en commun** entre utilisateurs.
+4. **Respecter les conditions d'utilisation.** Une clause contre les robots ou l'extraction ferme la source. L'adresse des réseaux fermés et des grands portails est écrite dans le code (`scout/search/closed.py`) : aucune requête ne part vers eux, même pour lire leur `robots.txt`. Les conditions des réseaux se relisent à la main avant chaque version publiée, celles des agences locales chaque mois, par des règles.
+5. **Respecter les réserves sur l'IA.** Un site peut dire dans son `robots.txt` ce qu'il permet de faire de ses textes ([Content Signals](https://contentsignals.org)). S'il ne veut pas qu'une IA les lise (`ai-input=no`, ou un `robots.txt` fermé à `Claude-User`), Scout ne les donne pas à Claude. S'il n'en permet qu'un usage limité (`use=reference`), Scout n'en montre en plus que les premières lignes, avec une photo et le lien, et ne cite rien de la suite. Le tableau de bord le dit à côté de l'annonce. Ces réserves restent quand Scout ne suit plus le site.
+6. **Aller lentement.** Une requête à la fois par site, trois secondes d'écart au minimum, plafond quotidien de pages. Les listes affichées page par page comptent aussi, pour moitié au plus : passé cette moitié, Scout ne commence plus de liste, mais finit celle en cours.
+7. **S'arrêter au premier refus.** Code 403 ou 429, captcha, demande de connexion : la source passe en pause et le tableau de bord l'affiche.
+8. **Garder peu.** Les faits utiles, la description et le lien. Aucune photo copiée. Téléphones et e-mails sont retirés avant tout enregistrement, y compris dans ce que l'extension envoie.
+9. **Ne rien mettre en commun** entre utilisateurs.
 
 Le projet n'accepte donc ni résolution de captcha, ni imitation de navigateur, ni rotation d'adresses IP, ni API privée d'application mobile.
 
@@ -49,8 +50,8 @@ Le projet n'accepte donc ni résolution de captcha, ni imitation de navigateur, 
 | Voie | Principe | Pour | Jalon |
 |---|---|---|---|
 | Plan de site | Le site publie la liste de ses annonces pour les robots. Scout compare avec ce qu'il connaît déjà | Réseaux dont l'adresse des fiches indique la ville | 2 et 6 |
-| Page de ville | Lecture de la page publique d'une commune, quand l'adresse de la fiche ne dit pas où est le bien | Century 21, ERA, Propriétés-privées, 3G Immo, Cimm | 6 |
-| Lecture générique | Un lecteur par logiciel de site, puis Claude en dernier recours | Agences locales | 6 |
+| Page de ville | Lecture de la page publique d'une commune, quand l'adresse de la fiche ne dit pas où est le bien | Century 21, Cimm | 6 |
+| Lecture générique | Un lecteur par logiciel de site, puis un lecteur qui reconnaît seul où sont les annonces | Agences locales | 6 |
 | Alerte e-mail | L'utilisateur crée ses alertes sur le portail. Scout lit ces e-mails, et eux seuls | Leboncoin, SeLoger, PAP, Bien'ici | 5 |
 | Extension de navigateur | L'utilisateur clique, l'extension envoie à Scout l'annonce affichée. Elle n'ouvre aucune page d'elle-même | Tout site | 5 |
 | Copier-coller | L'utilisateur colle le texte d'une annonce | Tout site | 5 |
@@ -82,9 +83,9 @@ En pratique :
 
 Plusieurs réseaux semblent recalculer leur plan une fois par jour. Il faut donc compter environ une journée pour voir une nouvelle annonce par cette voie.
 
-### Première vague, jalon 2
+Beaucoup de sites laissent dans leur liste des biens déjà vendus, que seule leur fiche signale. Scout ouvre donc ces pages pour rien une fois, puis ne les rouvre qu'une fois par mois si le bien était déjà vendu le premier jour.
 
-La ville figure dans l'adresse des fiches.
+### Première vague, jalon 2
 
 | Source | Biens en vente | Date fiable | Contenu de la fiche | Conditions, lues le 23 décembre 2026 |
 |---|---|---|---|---|
@@ -98,44 +99,44 @@ Maisons, appartements, terrains et immeubles, comptés dans les plans de site du
 
 ### Deuxième vague, jalon 6
 
-Comptage automatique et une seule fiche ouverte par site : à confirmer au moment de brancher chaque source.
+| Source | Biens en vente | Date fiable | Contenu de la fiche | Conditions, lues le 23 décembre 2026 |
+|---|---|---|---|---|
+| Century 21 | 34 896 | Non | Texte affiché | [Clause générale](https://www.century21.fr/fiches/mentions/) |
+| Immonot (notaires) | 23 357 | Non | Données structurées pour l'essentiel, texte affiché pour le reste | [Copie autorisée](https://www.immonot.com/mentions-legales-immonot-notariat-services.html) « pour les besoins personnels de l'utilisateur » |
+| Espaces Atypiques | Environ 15 000 dans la liste, dont la moitié déjà vendus | Oui | Données structurées, complétées par le texte affiché | [Clause générale](https://www.espaces-atypiques.com/mentions-legales/) |
+| Propriétés-privées | 13 359 | Non | Tout est dans les données de la page | [Clause générale](https://www.proprietes-privees.com/mentions-legales) |
+| Expertimo | 12 346 | Oui, sauf deux jours où le site a tout repris | Données structurées incomplètes. Le reste est dans les données de la page | [Clause générale](https://www.expertimo.com/mentions-legales) |
+| Mégagence | 7 935 | Non | Texte affiché. `robots.txt` réserve les textes (`use=reference`) : Scout n'en montre que le début | [Clause générale](https://www.megagence.com/mentions-legales) |
+| Arthurimmo | 6 914 | Non | Texte affiché. `robots.txt` ferme le site au robot d'entraînement de Claude (`Claudebot`), pas aux lecteurs comme Scout | [Clause générale](https://www.arthurimmo.com/legal,mentions.htm) |
+| Cimm | 2 207 | Non | Texte affiché | [Clause générale](https://cimm.com/page/mentions-legales) |
+| Le Tuc | 1 514 | Non | Texte affiché | [Clause générale](https://www.letuc.com/mentions-legales), base de données citée parmi les contenus protégés |
+| Noovimo | 1 258 | Oui | Données structurées pour l'essentiel, texte affiché pour le reste | [Clause générale](https://www.noovimo.fr/mentions-legales), base de données citée parmi les contenus protégés |
+| KW France | 1 232 | Oui | Tout est dans les données de la page | [Clause générale](https://www.kwfrance.com/fr/mentions-legales,113) |
+| Giboire | 359 | Non | Données structurées | [Clause générale](https://www.giboire.com/mentions-legales/) |
 
-| Source | Annonces listées | Ville dans l'adresse | Date fiable | Contenu de la fiche | Conditions, lues le 23 décembre 2026 |
-|---|---|---|---|---|---|
-| Immonot (notaires) | 23 913 ventes | Oui | À vérifier | Données structurées | [Copie autorisée](https://www.immonot.com/mentions-legales-immonot-notariat-services.html) « pour les besoins personnels de l'utilisateur » |
-| Expertimo | 13 117 | Oui | Non | Données structurées complètes | [Clause générale](https://www.expertimo.com/mentions-legales) |
-| Mégagence | 8 301 | Oui | Oui | Texte visible | [Clause générale](https://www.megagence.com/mentions-legales) |
-| Arthurimmo | 7 340 | Oui | Oui | Texte visible | [Clause générale](https://www.arthurimmo.com/legal,mentions.htm) |
-| Espaces Atypiques | Non fiable : la liste contient sans doute des biens vendus | Oui | Oui | Texte visible | [Clause générale](https://www.espaces-atypiques.com/mentions-legales/) |
-| KW France | 1 440 | Oui | Non | Données structurées | [Clause générale](https://www.kwfrance.com/fr/mentions-legales,113) |
-| Le Tuc | 1 523 | Oui | Oui | Texte visible | [Clause générale](https://www.letuc.com/mentions-legales) |
-| Noovimo | 1 273 | Oui | Oui | Données structurées | [Clause générale](https://www.noovimo.fr/mentions-legales) |
-| Giboire | 377 | Oui | Oui | Données structurées | [Clause générale](https://www.giboire.com/mentions-legales/) |
-| Century 21 | 34 992 ventes | Non | Oui | Texte visible | [Clause générale](https://www.century21.fr/fiches/mentions/) |
-| Propriétés-privées | 17 888 | Non | Non | Texte visible | [Clause générale](https://www.proprietes-privees.com/mentions-legales) |
-| ERA | 11 690 ventes | Non | Non | Texte visible | À lire à la main : la page est fermée aux robots |
-| 3G Immo | 6 556 | Non | Oui | Données structurées complètes | [Clause générale](https://3gimmo.com/mentions-legales) |
-| Cimm | 2 242 | Non | Oui | Texte visible | [Clause générale](https://cimm.com/page/mentions-legales) |
+Maisons, appartements, terrains et immeubles, comptés dans les listes du 25 décembre 2026.
+
+Century 21 et Cimm ne disent pas la ville dans l'adresse de leurs fiches. Scout suit la liste entière du site, qui ne contient que des numéros, et fait une recherche par commune sur ses pages publiques, une fois par jour et par commune au plus. Le premier tour d'une grande zone prend donc quelques jours. Propriétés-privées non plus, mais une seule de ses pages porte la carte de tout le pays.
 
 ### Agences locales, jalon 6
 
-Mesure faite en Loire-Atlantique, sur un tirage au sort.
+Scout essaie chaque site de son annuaire autour de la zone de recherche, puis le classe. Tournée réelle du 26 décembre 2026, sur toute la Loire-Atlantique :
 
-| Étape | Résultat |
+| Résultat | Sites |
 |---|---|
-| Agences recensées dans OpenStreetMap | 627 |
-| Sites d'agences indépendantes | 198 |
-| Sites tirés au sort | 100 |
-| Répondent en HTTP simple | 55 |
-| Ont une liste d'annonces repérable | 43 |
-| Affichent prix et surface dans une fiche | 29 |
-| Refusent le robot | 2 |
+| Lus | 43 |
+| Conditions : une clause interdit les robots, l'extraction ou l'usage de la base de données | 41 |
+| Conditions : aucune mention légale trouvée | 8 |
+| Refusent le robot | 42 |
+| Ne répondent pas, ou leur adresse mène ailleurs | 32 |
+| Illisibles : aucun prix affiché, ou page dessinée par un script | 10 |
+| **Total** | **176** |
 
-Dix des 29 sites lisibles utilisent le même logiciel, La Boîte Immo : un lecteur par logiciel en couvre donc plusieurs d'un coup.
+Parmi les agences qui affichent leurs prix et le permettent, Scout en lit donc 43 et en manque quatre au plus. Sur 39 de ces 43 sites, prix et surface sont bien lus. Les quatre autres restent à surveiller : deux n'avaient que des biens vendus ou loués parmi les pages ouvertes, un donne mal ses chiffres, un n'a plus répondu ensuite.
 
-Personne ne lira les mentions légales de 200 agences. Scout y cherche les clauses courantes : robot, extraction, base de données, simple consultation. Il laisse la source inactive s'il en trouve une, ou s'il ne trouve pas de mentions légales. Ce contrôle peut en manquer.
+Un lecteur commun reconnaît les annonces sans connaître le site : il en lit 31 à lui seul. Deux autres suivent un logiciel précis, Netty (11 sites) et Ecomouest (1 site). Un quatrième est écrit pour La Boîte Immo, mais les mentions légales que ce logiciel fournit interdisent d'exploiter la base de données : ces sites restent fermés.
 
-Sur une trentaine de réseaux et de sites dont les conditions ont été lues, neuf interdisent l'extraction. À proportion égale, il resterait environ une agence indépendante sur cinq, soit une quarantaine dans ce département.
+Personne ne lira les mentions légales de 3 719 agences. Scout y cherche les clauses courantes : robot, extraction, base de données, simple consultation. Il laisse la source inactive s'il en trouve une, ou s'il ne trouve pas de mentions légales. Ce contrôle peut en manquer.
 
 ### Grands portails, jalon 5
 
@@ -177,6 +178,7 @@ Ces sites se lisent techniquement, mais leurs conditions l'interdisent. Les nomb
 |---|---|
 | RE/MAX | 5 680 annonces dans 7 fichiers sur 353, page légale introuvable |
 | Swixim | 2 315 annonces dans 7 fichiers sur 351, aucune clause trouvée |
+| ERA | 11 690 ventes. La page de ses conditions est fermée aux robots : à lire à la main |
 | Barnes | Liste en plusieurs langues, doublons à écarter |
 | Repimmo, Dr House Immo | Agrégateur pour l'un, listes de pages de recherche pour l'autre |
 | Notaires de France | Page construite par script, aucune annonce dans le HTML |
@@ -185,41 +187,11 @@ Ces sites se lisent techniquement, mais leurs conditions l'interdisent. Les nomb
 
 ### Fermées
 
+3G Immo publie la liste de ses 6 556 annonces et des données complètes, sous une [clause générale](https://3gimmo.com/mentions-legales). Mais ni l'adresse d'une fiche ni aucune page ouverte aux robots ne dit où est un bien : il faudrait ouvrir toutes les fiches du pays pour trouver celles d'une ville.
+
 Efficity ferme son `robots.txt` aux robots qui ne figurent pas dans sa liste. Capifrance, Optimhome, EtreProprio, Résidences-immobilier, Maisons et Appartements et Nexity refusent les requêtes (403).
 
-### Repères techniques
-
-Où se trouve la liste des annonces, et à quoi ressemble l'adresse d'une fiche. Certains fichiers mêlent fiches, pages de ville et locations : ne garder que les adresses de cette forme.
-
-| Source | Liste des annonces | Adresse d'une fiche |
-|---|---|---|
-| Safti | Un fichier par type : `/sitemaps/sitemap.annonce.{type}.disponible.xml`, pour maison, appartement, terrain et immeuble. Ignorer les fichiers `vendu` | `/annonces/achat/{type}/{ville}-{cp}/{id}` |
-| IAD | Un fichier par type : `/sitemap/fr/ads/{type}.xml`, pour `house`, `apartment`, `land` et `building` | `/annonce/{type}-vente-{n}-pieces-{ville}-{m2}m2/r{id}`. Les pièces et la surface manquent parfois |
-| Orpi | `/sitemap-biens-a-vendre.xml` | `/annonce-vente-{type}-t{n}-{ville}-{cp}-{uuid}/`. Les pièces et le code postal manquent parfois |
-| Foncia | `fr.foncia.com/achat-annonce.xml` | `/achat/{ville}-{cp ou département}/{type}/{id}.htm` |
-| Citya | `/sitemap.vente.xml` | `/annonces/vente/{type}/{ville}-{cp ou code Insee}/{ref}` |
-| Immonot | `/sitemap.xml`, puis les fichiers de `/sitemap/annonce_detail_ancien/` | `/immobilier-notaire/detail/{ref}/{type}-a-vendre-{cp}-{ville}-{departement}.html` |
-| Expertimo | `/sitemap.xml?part=annonces-achat` | `/achat-immobilier/annonce/{id}-{type}-{n}-pieces-{ville}` |
-| Mégagence | `/sitemap.xml` | `/annonces/achat/{type}/{ville}-{cp}/{id}` |
-| Arthurimmo | `/sitemap.xml` | `/annonces/achat/{type}/{ville}-{cp}/{id}.htm` |
-| Espaces Atypiques | `/sitemap_index.xml`, puis `/vente-sitemap.xml` et suivants | `/ventes/{cp}-{ville}-{titre}-{id}/` |
-| KW France | `/sitemap.xml` | `/vente/{type}-{n}-pieces-{ville}-{cp},{ref}` |
-| Le Tuc | `/sitemap.xml` | `/vente/{departement}/{n}-{ville}/{type}/t{n}/{id}-{titre}/` |
-| Noovimo | `/sitemap.xml` | `/biens-a-vendre/{id}-{type}-{n}-pieces-{ville}` |
-| Giboire | `/estate-sitemap.xml` et suivants | `/achat/{type}/{ville}/{type}-t{n}-{ville}-{id}/` |
-| Century 21 | `/sitemap-vente_detail.xml` | `/trouver_logement/detail/{id}/` |
-| Propriétés-privées | `/sitemap.xml` | `/annonces/{ref}` |
-| ERA | `/sitemap/sitemap_silo_achat_biens.xml` | `/annonces/{id}` |
-| 3G Immo | `/sitemap-main.xml` | `/annonce/{id}` |
-| Cimm | `/sitemap.xml` | `/bien/{titre}-p{id}` |
-
-Ce qui surprend sur les cinq réseaux de la première vague :
-
-- **Safti.** Quelques locations se glissent dans les fichiers de vente. Les données structurées coupent la description après 300 caractères, ne comptent pas les salles d'eau et, pour un terrain, donnent sa surface comme « habitable ». L'exposition, la position et les mentions « vendu » et « sous compromis » ne sont que dans la fiche donnée aux scripts de la page (`"annonce":`). Une annonce retirée mène à `/bien-indisponible`, une adresse que son `robots.txt` ferme : Scout ne la demande pas, et sait ainsi que l'annonce n'est plus là. Seule la description dit si une maison est individuelle ou mitoyenne.
-- **IAD.** L'adresse donne la ville sans code postal : « saint-denis » peut désigner plusieurs communes, et toutes sont gardées jusqu'à l'ouverture de la fiche. Environ 530 adresses nomment un lieu-dit que Scout ne reconnaît pas. La date est la même pour toutes les annonces. La fiche complète est dans `__NUXT_DATA__`, une liste où chaque valeur est désignée par son rang ; sans elle, Scout lit l'essentiel dans les données structurées. Une annonce sous compromis reste en ligne. Le champ `isContractSigned` le dit, sauf quand le conseiller ne l'écrit que dans son texte (« Sous compromis »). La position est parfois celle d'une autre région : elle n'est gardée qu'à moins de 30 km de la commune. Pour un immeuble, la surface donnée est la surface brute. Une caractéristique signale parfois une maison mitoyenne (`joint-ownership-side`). Une photo ne s'affiche que si son adresse donne une taille (`?format=auto&width=1170`).
-- **Orpi.** Les données sont dans l'attribut `data-estate` d'un élément de la page. Elles contiennent les coordonnées des agents, que Scout ne garde pas. L'heure du fichier change à chaque requête. Une case à « faux » peut n'avoir jamais été remplie : seul « vrai » compte. Les stationnements et les programmes neufs sont laissés de côté, car chaque logement d'un programme a déjà sa propre annonce. `subType` dit si une maison est individuelle (`detached`) ou mitoyenne (`terraced`, `end_of_terrace`, `semi_detached`). Une maison de ville (`townhouse`) peut être l'un ou l'autre : Scout ne tranche pas. Aucune fiche vue ne donne de montant aux charges de copropriété (`condoCharge`), ni ne dit si elles sont par mois ou par an : Scout les laisse de côté. Un bien vendu reste souvent en ligne, et aucun champ ne le dit : c'est la description qui commence par « VENDU », « _ VENDU _ » ou « Sous compromis ». Un quart des fiches relevées le 23 décembre 2026 étaient dans ce cas. Une mention écrite seulement sur une photo, comme « Offre acceptée », échappe à Scout.
-- **Foncia.** Les données sont dans l'élément `serverApp-state`. Seule une caractéristique marquée « disponible » compte : le site écrit « Non » pour le jardin de maisons dont la description en vante un. Une adresse sur cinq donne le département au lieu du code postal. `disponibilite` à « faux » s'affiche « Vendu loué ». `mitoyennete` ne compte qu'à « vrai ». Une page « Bien indisponible » peut venir d'une panne : elle ne suffit pas à dire l'annonce retirée. Le site refuse que ses photos s'affichent ailleurs que sur ses pages : Scout ne garde que leur nombre.
-- **Citya.** 5 442 des 14 166 adresses du fichier mènent à une page de ville. Le nombre placé après la ville est un code postal ou, une fois sur quatre, un code Insee. Un immeuble ou un terrain vendu mais encore en ligne n'est pas reconnu : rien ne le dit dans les pages vues. Seule la description donne le nombre de chambres et dit si une maison est individuelle ou mitoyenne.
+Où se trouve la liste de chaque site, à quoi ressemble l'adresse d'une fiche, et ce qui surprend dans ses pages : [repères techniques](reperes.md).
 
 ## Données publiques
 
@@ -227,13 +199,14 @@ Toutes gratuites et sans clé.
 
 | Donnée | Service | Réponse au test |
 |---|---|---|
-| Communes, codes postaux | `geo.api.gouv.fr` | Oui |
+| Communes, codes postaux | `geo.api.gouv.fr`, dans un fichier livré avec Scout | Oui |
+| Anciennes communes et lieux-dits | Base des codes postaux de La Poste, dans le même fichier. Licence Ouverte 2.0 | Oui |
 | Adresse vers coordonnées | Géoplateforme de l'IGN | Oui |
 | Temps de trajet en voiture | Géoplateforme de l'IGN, isochrones | Oui |
 | Prix des ventes passées | DVF, un fichier par commune sur `files.data.gouv.fr` | Oui |
 | Risques | Géorisques | Oui |
 | Diagnostics énergétiques | ADEME | Oui |
-| Agences immobilières d'une zone | OpenStreetMap, service Overpass | Oui |
+| Agences immobilières | OpenStreetMap, dans un annuaire livré avec Scout. Licence ODbL, © les contributeurs d'OpenStreetMap | Oui |
 
 DVF ne couvre ni l'Alsace-Moselle ni Mayotte. Croiser le DPE d'une annonce avec la base de l'ADEME permettrait parfois de retrouver l'adresse exacte d'un vendeur. Scout ne le fait pas.
 
@@ -267,4 +240,12 @@ class Source(Protocol):
         """The whole listing, read without AI. What the page does not say is left out."""
 ```
 
-La plupart des réseaux publient un plan de site. Il suffit alors de dire où sont ses fichiers, comment lire une adresse et comment lire une page. Partir de `scout/search/sources/safti.py`, puis ajouter la source à la liste de `scout/search/sources/__init__.py`.
+Trois cas, trois modèles :
+
+- **Le site publie un plan de site, et l'adresse d'une fiche dit la ville.** C'est le cas de la plupart. Il suffit de dire où sont ses fichiers, comment lire une adresse et comment lire une page. Modèle : `scout/search/sources/safti.py`.
+- **L'adresse ne dit pas la ville.** La source dit quelles recherches faire sur le site et comment lire leurs résultats (`TownSource`, dans `city_page.py`). Modèles : `century21.py` et `cimm.py`.
+- **Le site d'une agence locale.** Rien à écrire s'il se lit déjà. Sinon, un lecteur pour tous les sites faits avec le même logiciel (`Reader`, dans `scout/search/local/base.py`). Modèle : `netty.py`.
+
+Une page qui n'est pas celle d'un bien à vendre lève `SoldError` (vendu) ou `NoHomeError` (location, garage, local, programme neuf) : l'annonce n'est alors pas montrée. Une page que Scout ne comprend plus lève `SiteChangedError`.
+
+Ajouter ensuite la source à `SOURCES`, dans `scout/search/sources/__init__.py`, ou le lecteur à `READERS`, dans `scout/search/local/__init__.py`, avant le dernier.

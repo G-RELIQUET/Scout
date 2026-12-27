@@ -1,7 +1,15 @@
 import pytest
 
 from scout.core.listing import Heating, Orientation, StorageRoom
-from scout.search.sources.labels import detached, floor, heating, orientations, ticked
+from scout.search.sources.labels import (
+    detached,
+    floor,
+    heating,
+    orientations,
+    parking,
+    ticked,
+    total,
+)
 
 NORTH, EAST, SOUTH, WEST = Orientation
 
@@ -94,3 +102,30 @@ def test_a_box_left_empty_is_not_a_no():
     assert ticked(boxes) == {StorageRoom.CELLAR}
     assert ticked({StorageRoom.CELLAR: False}) is None
     assert ticked({StorageRoom.CELLAR: "Non"}) is None
+
+
+@pytest.mark.parametrize(
+    ("counts", "expected"),
+    [
+        ((1, "2", "3 places"), 6),
+        ((None, 2), 2),
+        ((0, None, "0"), None),  # nobody may have filled them in
+        ((), None),
+    ],
+)
+def test_what_is_counted_in_several_places(counts, expected):
+    assert total(*counts) == expected
+
+
+@pytest.mark.parametrize(
+    ("counts", "expected"),
+    [
+        ((1, "2 places"), {"parking_spaces": 3}),
+        ((0, None), {"parking_spaces": None}),
+        ((True, None), {"parking": True}),
+        ((True, 2), {"parking": True}),  # the garage may be a double one: 3, or 4
+        ((False, ""), {"parking_spaces": None}),
+    ],
+)
+def test_a_garage_that_nobody_counted_is_not_said_to_be_one_place(counts, expected):
+    assert parking(*counts) == expected

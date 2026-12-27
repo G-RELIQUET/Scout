@@ -10,9 +10,11 @@ from enum import StrEnum
 from typing import Any
 
 from scout.core.french import euros, measure, number
+from scout.core.geo import Towns
 from scout.core.listing import (
     LABELS,
     Condition,
+    Facts,
     Heating,
     Kind,
     Newness,
@@ -24,6 +26,7 @@ from scout.core.listing import (
     Transaction,
     View,
 )
+from scout.core.mentions import SAID
 
 NOT_YET = "Scout ne sait pas encore vérifier ce critère"
 WHATEVER = "non précisé, mais tous les choix vous conviennent"
@@ -72,7 +75,7 @@ SILENCE: Mapping[str, str] = {
 
 def to_read(key: str) -> str:
     """Before the sentence that speaks of it: « stationnement à vérifier, le texte dit : »."""
-    return f"{SILENCE[key].partition(' non précisé')[0]} à vérifier, le texte dit :"
+    return f"{SILENCE[key].partition(' non précisé')[0]} à vérifier, {SAID}"
 
 
 def listed(names: Collection[str], link: str) -> str:
@@ -195,6 +198,35 @@ DISTANCE = Scale(
     too_much="{} au maximum",
 )
 AGE = Scale(lambda count: f"en ligne depuis {days(count)}", number, too_much="{} au maximum")
+
+
+def in_a_line(known: Facts, towns: Towns) -> str:
+    """« Maison, Rezé, 112 m², terrain de 640 m², 5 pièces, DPE C, 389 000 € », for Claude.
+
+    In Scout's words alone, whatever a site wrote: the name of a town is that of the map.
+    """
+    names = {town.name for town in towns.of(known)}
+    said = [
+        LABELS.get(known.kind, "bien"),
+        *(names if len(names) == 1 else ()),
+        *(
+            say(value)
+            for value, say in (
+                (known.living_area, LIVING_AREA.say),
+                (known.land_area, LAND_AREA.say),
+                (known.rooms, ROOMS.say),
+                (known.bedrooms, BEDROOMS.say),
+                (known.floor, FLOOR.say),
+                (known.year_built, YEAR_BUILT.say),
+                (known.energy_class, "DPE {}".format),
+                (known.ghg_class, "GES {}".format),
+                (known.price, PRICE.say),
+            )
+            if value is not None
+        ),
+    ]
+    line = ", ".join(said)
+    return line[:1].upper() + line[1:]
 
 
 # --- Lists ------------------------------------------------------------------------

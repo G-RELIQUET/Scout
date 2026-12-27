@@ -74,7 +74,7 @@ def weigh(store: Store, search: int, home: int, *, sentence: str | None = SENTEN
     """Claude finds it quiet, and gives this sentence on what ``TO_CHECK`` holds."""
     listing = the_listing(store, home)
     store.opinions.save(listing, [Opinion("calme", Finding.MET, "au calme")], LATER)
-    return store.matches.weighed(search, listing, TO_CHECK.judgments, sentence, LATER)
+    return store.matches.weighed(search, [listing], TO_CHECK.judgments, sentence, LATER)
 
 
 def test_what_was_read_is_weighed_the_news_first(store, search, add):
@@ -167,7 +167,7 @@ def test_a_price_that_moves_changes_nothing_to_the_sentence(store, search, add):
     home = add(dear)
     listing = the_listing(store, home)
     store.opinions.save(listing, [Opinion("calme", Finding.UNKNOWN)], LATER)
-    store.matches.weighed(search, listing, dear.judgments, SENTENCE, LATER)
+    store.matches.weighed(search, [listing], dear.judgments, SENTENCE, LATER)
     after = changed(dear, replace(PRICE_PER_M2, reason="3 100 €/m²"))
     assert store.matches.save(search, {home: after}, LATER) == 1
     assert store.matches.unweighed(search, 100) == []
@@ -197,7 +197,7 @@ def test_an_opinion_given_for_another_search_is_not_asked_for_again(store, searc
     assert store.matches.unweighed(other, 100) == [home]
     listing = the_listing(store, home)
     store.opinions.save(listing, [Opinion("lumineux", Finding.UNKNOWN)], LATER)
-    assert store.matches.weighed(other, listing, both.judgments, SENTENCE, LATER)
+    assert store.matches.weighed(other, [listing], both.judgments, SENTENCE, LATER)
     assert store.matches.unweighed(other, 100) == []
 
 
@@ -218,7 +218,7 @@ def test_a_sentence_on_another_text_is_not_kept(store, search, add):
     shown = the_listing(store, home)
     store.opinions.save(shown, [Opinion("calme", Finding.MET, "au calme")], LATER)
     write_again(store, shown, "Maison sur une route passante.")
-    assert not store.matches.weighed(search, shown, TO_CHECK.judgments, SENTENCE, LATER)
+    assert not store.matches.weighed(search, [shown], TO_CHECK.judgments, SENTENCE, LATER)
     assert summary(store, home, search) is None
 
 

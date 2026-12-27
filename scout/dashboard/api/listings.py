@@ -1,6 +1,6 @@
 """Properties to sort, one property, and those the user follows."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from typing import Annotated
 
@@ -8,14 +8,17 @@ from fastapi import APIRouter, Depends, Query
 
 from scout.core.criteria import CRITERIA, Search
 from scout.core.decision import Choice
+from scout.core.french import bare
 from scout.core.geo import Towns
-from scout.core.listing import LABELS, Facts, Kind, Listing
+from scout.core.listing import LABELS, Facts, Kind, Listing, strongest
 from scout.core.mentions import mention
-from scout.core.verdict import Outcome, wish_of
+from scout.core.state import Texts
+from scout.core.verdict import Judgment, Outcome, wish_of
 from scout.dashboard.api import wording
 from scout.dashboard.api.decisions import describe
 from scout.dashboard.api.tools import Chosen, Id, Offset, Tools, Unable, Using
 from scout.dashboard.schemas import (
+    Apart,
     EstateCard,
     EstatePage,
     Inbox,
@@ -30,6 +33,8 @@ from scout.dashboard.schemas import (
     Tracked,
 )
 from scout.store.board import Estate, Tab
+from scout.store.homes import Joined
+from scout.store.listings import OUT_OF_SIGHT
 
 
 async def _after_the_decisions(tools: Using) -> None:
@@ -81,7 +86,7 @@ def inbox(
                 tools,
                 _tidy(estate, tools.towns),
                 sites,
-                _verdict(search, estate),
+                _verdict(search, estate, sites),
                 here,
             )
             for estate in drawer.estates
@@ -105,6 +110,8 @@ def estate(tools: Using, estate_id: Id, search_id: Chosen = None) -> EstatePage:
     expects for this kind of property and that no field states: price, areas, rooms,
     bedrooms, energy class, year, floor and lift for a flat, land for a house. When a
     description speaks of it, its sentence is there: Claude has not read it yet.
+
+    What a site asks not to show of its text is nowhere on the page, not even in a quote.
     """
     found = tools.store.board.estate(estate_id)
     if found is None:
@@ -112,14 +119,29 @@ def estate(tools: Using, estate_id: Id, search_id: Chosen = None) -> EstatePage:
     found = _tidy(found, tools.towns)
     sites, searches = _sites(tools), tools.store.searches.all(active_only=True)
     verdicts = {
-        search.id: _verdict(search, found) for search in searches if search.id in found.verdicts
+        search.id: _verdict(search, found, sites)
+        for search in searches
+        if search.id in found.verdicts
     }
     first = verdicts.get(search_id) or next(iter(verdicts.values()), None)
+    names = sites.names(found.listings)
     return EstatePage(
         card=_card(tools, found, sites, first, _drawer(found, searches)),
-        listings=[_listing(tools, listing, sites) for listing in found.listings],
-        missing=_missing(found),
+        listings=[
+            _listing(tools, listing, sites, names[listing.id], found.joined.get(listing.id))
+            for listing in found.listings
+        ],
+        facts=wording.facts(found.listings, names, sites.quotable(found.listings)),
+        missing=_missing(found, sites),
         verdicts=list(verdicts.values()),
+        apart=[
+            Apart(
+                id=other.home,
+                listing_id=min(other.sources),
+                sources=list(map(sites.label, other.sources.values())),
+            )
+            for other in tools.store.homes.taken_apart(found.id)
+        ],
     )
 
 
@@ -144,16 +166,45 @@ def tracked(
     )
 
 
-class _Sites(dict[str, str]):
-    """« Safti » for « safti ». A site that Scout no longer reads only keeps its key."""
+class _Sites:
+    """What the pages need of the sites. One that Scout no longer reads only keeps its key."""
 
-    def __missing__(self, key: str) -> str:
-        return key.capitalize()
+    def __init__(self, known: Mapping[str, tuple[str, Texts]]) -> None:
+        self._known = known
+
+    def label(self, key: str) -> str:
+        """« Safti » for « safti », the name of an agency for the address of its site."""
+        return self._known[key][0] if key in self._known else key.capitalize()
+
+    def names(self, listings: Sequence[Listing]) -> dict[int, str]:
+        """Of the site of each listing. Two agents of a network may sell the same home:
+        « IAD n° 1 », « IAD n° 2 ».
+        """
+        labels, names = [self.label(one.source) for one in listings], {}
+        for rank, (one, label) in enumerate(zip(listings, labels, strict=True), start=1):
+            alone = labels.count(label) == 1
+            names[one.id] = label if alone else f"{label} n°\u00a0{labels[:rank].count(label)}"
+        return names
+
+    def texts(self, key: str) -> Texts:
+        return self._known[key][1] if key in self._known else Texts.FREE
+
+    def shown(self, listing: Listing) -> str:
+        """What the page may show of its text."""
+        is_free = self.texts(listing.source) is not Texts.EXTRACT
+        return listing.description if is_free else wording.extract(listing.description)
+
+    def quotable(self, listings: Sequence[Listing]) -> Callable[[str], bool]:
+        """Whether these words, that one of the listings of a home says, may be shown."""
+        if all(self.texts(one.source) is not Texts.EXTRACT for one in listings):
+            return lambda quote: True
+        texts = [bare(f"{one.title}\n{self.shown(one)}") for one in listings]
+        return lambda quote: any(bare(quote) in text for text in texts)
 
 
 def _sites(tools: Tools) -> _Sites:
     """To be read once per request, whatever the number of listings."""
-    return _Sites({state.info.key: state.info.label for state in tools.store.sources.all()})
+    return _Sites(tools.store.sources.known())
 
 
 def _tidy(estate: Estate, towns: Towns) -> Estate:
@@ -181,12 +232,12 @@ def _drawer(estate: Estate, searches: Iterable[Search]) -> Place | None:
 def _card(
     tools: Tools,
     estate: Estate,
-    sites: Mapping[str, str],
+    sites: _Sites,
     verdict: SearchVerdict | None,
     drawer: Place | None,
 ) -> EstateCard:
-    first = estate.listings[0]
-    known = first.known
+    first, whole = estate.listings[0], estate.whole
+    known = whole.known
     online = [listing for listing in estate.listings if listing.withdrawn_at is None]
     # Without a price today, there is nothing to compare the former ones with.
     changed = known.price is not None and len(first.prices) > 1
@@ -206,21 +257,28 @@ def _card(
         rooms=known.rooms,
         bedrooms=known.bedrooms,
         energy_class=known.energy_class,
-        photo=next(map(tools.photo, first.photos), None),
-        photo_count=len(first.photos) or None if known.photo_count is None else known.photo_count,
+        photo=next(map(tools.photo, whole.photos), None),
+        photo_count=len(whole.photos) or None if known.photo_count is None else known.photo_count,
         links=[
-            Link(source=sites[each.source], url=each.url, online=each.withdrawn_at is None)
+            Link(source=sites.label(each.source), url=each.url, online=each.withdrawn_at is None)
             for each in estate.listings
         ],
         online=bool(online),
+        lost=_is_lost(first),
         opened=first.opened_at is not None,
         unreadable=_unreadable(first),
-        first_seen_at=first.first_seen_at,
-        published_at=first.published_at,
+        first_seen_at=whole.first_seen_at,
+        published_at=whole.published_at,
         drawer=drawer,
         verdict=verdict,
         decision=describe(estate.decision) if estate.decision else None,
     )
+
+
+def _is_lost(listing: Listing) -> bool:
+    """Whether it went out of sight, rather than out of the list of its site."""
+    gone_at = listing.withdrawn_at
+    return gone_at is not None and gone_at - listing.last_seen_at >= OUT_OF_SIGHT
 
 
 def _price_per_m2(known: Facts) -> int | None:
@@ -228,23 +286,29 @@ def _price_per_m2(known: Facts) -> int | None:
     return round(known.price / area) if known.price and area else None
 
 
-def _listing(tools: Tools, listing: Listing, sites: Mapping[str, str]) -> ListingSent:
+def _listing(
+    tools: Tools, listing: Listing, sites: _Sites, name: str, joined: Joined | None
+) -> ListingSent:
+    texts = sites.texts(listing.source)
+    photos = listing.photos[:1] if texts is Texts.EXTRACT else listing.photos
     return ListingSent(
         id=listing.id,
-        source=sites[listing.source],
+        source=name,
         url=listing.url,
         title=wording.title(listing),
-        description=listing.description,
+        description=sites.shown(listing),
+        reserve=wording.UNDER_THE_TEXT.get(texts),
         online=listing.withdrawn_at is None,
+        lost=_is_lost(listing),
         opened=listing.opened_at is not None,
         unreadable=_unreadable(listing),
         published_at=listing.published_at,
         first_seen_at=listing.first_seen_at,
         last_seen_at=listing.last_seen_at,
         withdrawn_at=listing.withdrawn_at,
-        photos=list(map(tools.photo, listing.photos)),
-        facts=wording.facts(listing),
+        photos=list(map(tools.photo, photos)),
         prices=[Price(price=point.price, seen_at=point.seen_at) for point in listing.prices],
+        joined=wording.together(joined),
     )
 
 
@@ -252,25 +316,27 @@ def _unreadable(listing: Listing) -> bool:
     return listing.opened_at is not None and not listing.page_read
 
 
-def _missing(estate: Estate) -> list[Missing]:
-    stated = {fact.name for listing in estate.listings for fact in listing.facts}
-    expected = _EXPECTED.get(estate.listings[0].known.kind, _EXPECTED_OF_ALL)
-    unread = [
-        f"{listing.title}\n{listing.description}"
-        for listing in estate.listings
-        if listing.read_at is None
-    ]
-    return [
-        Missing(
-            label=label, quote=next(filter(None, (mention(text, name) for text in unread)), None)
-        )
-        for name, (label, _) in wording.FACTS.items()
-        if name in expected - stated
-    ]
+def _missing(estate: Estate, sites: _Sites) -> list[Missing]:
+    stated = {name for listing in estate.listings for name in strongest(listing.facts)}
+    expected = _EXPECTED.get(estate.whole.known.kind, _EXPECTED_OF_ALL)
+    unread = [listing for listing in estate.listings if listing.read_at is None]
+    shown = [f"{one.title}\n{sites.shown(one)}" for one in unread]
+    whole = [one.description for one in unread]
+
+    def first(texts: Iterable[str], name: str) -> str | None:
+        return next(filter(None, (mention(text, name) for text in texts)), None)
+
+    missing = []
+    for name, (label, _) in wording.FACTS.items():
+        if name in expected - stated:
+            quote = first(shown, name)
+            further = quote is None and first(whole, name) is not None
+            missing.append(Missing(label=label, quote=quote, further=further))
+    return missing
 
 
-def _verdict(search: Search, estate: Estate) -> SearchVerdict:
-    verdict = estate.verdicts[search.id]
+def _verdict(search: Search, estate: Estate, sites: _Sites) -> SearchVerdict:
+    verdict, may_quote = estate.verdicts[search.id], sites.quotable(estate.listings)
     order = {key: rank for rank, key in enumerate(CRITERIA)}
     return SearchVerdict(
         search_id=search.id,
@@ -280,17 +346,22 @@ def _verdict(search: Search, estate: Estate) -> SearchVerdict:
         score=None if verdict.score is None else round(verdict.score),
         summary=verdict.summary,
         reasons=[
-            Reason(
-                key=judgment.key,
-                label=wish_of(judgment.key) or CRITERIA[judgment.key].label,
-                level=judgment.level,
-                finding=judgment.finding,
-                strict=judgment.strict,
-                text=judgment.reason,
-                quote=judgment.quote,
-            )
+            _reason(judgment, may_quote)
             for judgment in sorted(
                 verdict.judgments, key=lambda each: order.get(each.key, len(order))
             )
         ],
+    )
+
+
+def _reason(judgment: Judgment, may_quote: Callable[[str], bool]) -> Reason:
+    quote = judgment.quote if judgment.quote and may_quote(judgment.quote) else None
+    return Reason(
+        key=judgment.key,
+        label=wish_of(judgment.key) or CRITERIA[judgment.key].label,
+        level=judgment.level,
+        finding=judgment.finding,
+        strict=judgment.strict,
+        text=judgment.reason if quote else wording.unquoted(judgment.reason),
+        quote=quote,
     )

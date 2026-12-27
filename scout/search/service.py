@@ -11,6 +11,7 @@ from types import FrameType
 from typing import Any
 
 from scout.brain.calls import Asks, Brain
+from scout.brain.compare_listings import compare_listings
 from scout.brain.guard import Guard
 from scout.brain.read_listing import read_listings
 from scout.brain.runtime import Claude
@@ -24,18 +25,25 @@ from scout.core.scope import Scope
 from scout.core.settings import ClaudeSettings, Settings
 from scout.core.state import Control, ControlKind, PauseReason, TaskName
 from scout.search.fetch import Web
+from scout.search.group import compare
+from scout.search.local import READERS
+from scout.search.local.directory import load_agencies
 from scout.search.loop import Handler, Loop, Task
 from scout.search.rules import judge, nowhere, scope_of
 from scout.search.sources import SOURCES
 from scout.search.sources.base import Source
+from scout.search.sources.city_page import TownSource
 from scout.search.steps import (
+    AgencyTour,
     Doors,
     Kit,
     Reader,
     ReadingPass,
+    aside,
     collect,
     is_welcome,
     judge_again,
+    judge_property,
 )
 from scout.store import Store
 
@@ -81,7 +89,7 @@ def assemble(
     store = Store.open(home.database)
     store.sources.register(source.info for source in SOURCES)
     store.matches.one_more_try()
-    kit = Kit(store=store, towns=load_towns(), clock=clock, judge=judge)
+    kit = Kit(store=store, towns=load_towns(), clock=clock, judge=judge, compare=compare)
     web = Web(store, home.cache, settings.search, clock)
     claude = Claude(home.empty)
     guard = Guard(claude, settings.claude, clock)
@@ -89,7 +97,14 @@ def assemble(
     loop = Loop(
         store,
         guard,
-        tasks(settings, kit, SOURCES, web, reader(brain, settings.claude)),
+        tasks(
+            settings,
+            kit,
+            SOURCES,
+            web,
+            reader(brain, settings.claude),
+            AgencyTour(kit, web, READERS, load_agencies),
+        ),
         clock,
         handlers(kit, SOURCES),
         settings=settings,
@@ -103,16 +118,25 @@ def reader(brain: Asks, settings: ClaudeSettings) -> Reader:
     """The questions of the reading pass, each to the model that the settings give it."""
     return Reader(
         read=partial(read_listings, brain, model=settings.reading_model),
+        compare=partial(compare_listings, brain, model=settings.reading_model),
         weigh=partial(weigh_listings, brain, model=settings.scoring_model),
     )
 
 
 def tasks(
-    settings: Settings, kit: Kit, sources: Sequence[Source], web: Doors, reader: Reader
+    settings: Settings,
+    kit: Kit,
+    sources: Sequence[Source | TownSource],
+    web: Doors,
+    reader: Reader,
+    tour: AgencyTour | None = None,
 ) -> tuple[Task, ...]:
-    """What the loop does. Milestone 5 adds the mailbox and what the user sends."""
+    """What the loop does. Milestone 5 adds the mailbox and what the user sends.
+
+    Without a ``tour``, the local agencies are left alone.
+    """
     reading = ReadingPass(kit, reader)
-    return (
+    found = (
         Task(
             name=TaskName.SITES,
             label="Visite des sites",
@@ -131,14 +155,30 @@ def tasks(
             wind_down=reading.wind_down,
         ),
     )
+    if tour is None:
+        return found
+    agencies = Task(
+        name=TaskName.AGENCIES,
+        label="Tour des agences locales",
+        every=timedelta(minutes=1),
+        at_most=timedelta(hours=2),
+        run=tour.run,
+        wanted=tour.wanted,
+    )
+    return (*found, agencies)
 
 
-def handlers(kit: Kit, sources: Sequence[Source]) -> dict[ControlKind, Handler]:
+def handlers(kit: Kit, sources: Sequence[Source | TownSource]) -> dict[ControlKind, Handler]:
     """The requests of the dashboard that the loop doesn't know by itself."""
-    return {ControlKind.SEARCH_CHANGED: partial(_search_changed, kit, sources)}
+    return {
+        ControlKind.SEARCH_CHANGED: partial(_search_changed, kit, sources),
+        ControlKind.HOMES_CHANGED: partial(_homes_changed, kit),
+    }
 
 
-async def _search_changed(kit: Kit, sources: Sequence[Source], control: Control) -> str:
+async def _search_changed(
+    kit: Kit, sources: Sequence[Source | TownSource], control: Control
+) -> str:
     """Judge again what is known, then go and look where no site was ever asked."""
     await judge_again(kit)
     searches = kit.store.searches.all(active_only=True)
@@ -151,7 +191,7 @@ async def _search_changed(kit: Kit, sources: Sequence[Source], control: Control)
     return " ".join([_go_and_look(kit, sources, wanted), *lost])
 
 
-def _go_and_look(kit: Kit, sources: Sequence[Source], wanted: Scope) -> str:
+def _go_and_look(kit: Kit, sources: Sequence[Source | TownSource], wanted: Scope) -> str:
     """Ask for a pass when a site was never asked about all of this. Returns what to say.
 
     A site that refuses is not waited for: no pass would go there before its pause ends.
@@ -159,20 +199,28 @@ def _go_and_look(kit: Kit, sources: Sequence[Source], wanted: Scope) -> str:
     now = kit.clock.now()
     welcome = {state.info.key for state in kit.store.sources.all() if is_welcome(state, now)}
     asked = [source.info.key for source in sources if source.info.key in welcome]
-    if not asked:
+    if not asked and not kit.store.agencies.are_wanted():
         return (
             "C'est noté. Scout a revu les annonces qu'il connaît, mais aucun site ne peut être"
             " visité pour le moment : voyez la page « Sources »."
         )
-    if all(kit.store.sources.coverage(key).covers(wanted) for key in asked):
+    if asked and all(kit.store.sources.coverage(key).covers(wanted) for key in asked):
         return "C'est noté. Scout a revu les annonces qu'il connaît avec vos critères."
     snapshot = kit.store.loop.read()
     if snapshot is not None and snapshot.pause_reason is PauseReason.USER:
         return "C'est noté. Scout est en pause : il cherchera quand vous lui direz de reprendre."
-    kit.store.controls.ask(ControlKind.RUN_NOW, now)
+    if asked:  # the tour of the agencies sees by itself that a search has moved
+        kit.store.controls.ask(ControlKind.RUN_NOW, now)
     if snapshot is not None and snapshot.pause_reason is not None:
         return "C'est noté. Scout est en pause : il cherchera dès qu'elle finira."
     return "C'est noté. Scout part chercher les annonces qui répondent à vos critères."
+
+
+async def _homes_changed(kit: Kit, control: Control) -> str:
+    """Judge again the homes that the user has just changed, each on the listings it has left."""
+    for home in control.payload["homes"]:
+        await aside(judge_property, kit, home)
+    return "C'est noté. Scout a revu ces biens avec vos critères."
 
 
 async def _work(loop: Loop, web: Web) -> None:

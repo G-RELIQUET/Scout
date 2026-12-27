@@ -40,7 +40,13 @@ version = { attr = "scout.__version__" }
 include = ["scout*"]
 
 [tool.setuptools.package-data]
-scout = ["core/*.csv", "store/migrations/*.sql", "dashboard/static/*", "prompts/*.md"]
+scout = [
+    "core/*.csv",
+    "search/local/*.csv",
+    "store/migrations/*.sql",
+    "dashboard/static/*",
+    "prompts/*.md",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
