@@ -9,6 +9,7 @@ from scout.core.home import OF_THE_LISTING
 from scout.core.listing import LABELS, Fact, Facts, Kind, Listing, Origin, strongest
 from scout.core.mentions import SAID
 from scout.core.pairs import Judge
+from scout.core.portals import BY_KEY
 from scout.core.state import Texts
 from scout.dashboard.schemas import FactLine
 from scout.store.homes import Joined
@@ -65,6 +66,18 @@ def together(why: Joined | None) -> str | None:
     if why.judge is Judge.CLAUDE:
         return f"D'après Claude : {words}." if words else "D'après Claude, c'est le même bien."
     return f"{words[0].upper()}{words[1:]}." if words else None
+
+
+def outside(right_kind: Sequence[bool]) -> str:
+    """Why no active search looks at a home: one line for each, true when its kind would do."""
+    if not right_kind:
+        return "Aucune de vos recherches n'est active."
+    if not any(right_kind):
+        return "Vous ne cherchez pas ce type de bien."
+    if not all(right_kind):
+        return "Aucune de vos recherches ne vise ce type de bien à cet endroit."
+    zone = "votre zone" if len(right_kind) == 1 else "les zones de vos recherches"
+    return f"Cette commune n'est pas dans {zone}."
 
 
 def _yes_or_no(value: bool) -> str:
@@ -157,7 +170,7 @@ def facts(
                 name=name,
                 label=label,
                 text=text,
-                origin=_origin(fact, None if first is listings[0] else first, names),
+                origin=_origin(fact, first, None if first is listings[0] else names[first.id]),
                 quote=fact.quote if fact.quote and may_quote(fact.quote) else None,
                 others=[f"{site} : {words}" for site, words in instead if words != text],
             )
@@ -165,13 +178,16 @@ def facts(
     return lines
 
 
-def _origin(fact: Fact, other: Listing | None, names: Mapping[int, str]) -> str:
-    """``other``: the listing that states it, when it isn't the one that speaks for the home."""
+def _origin(fact: Fact, one: Listing, name: str | None) -> str:
+    """``name``: that of the listing which states it, unless it is the one that speaks for the
+    home."""
     usual = _ORIGINS[fact.origin]
-    if other is None:
+    if fact.origin is Origin.ADDRESS and one.source in BY_KEY:  # the only list that Scout sees
+        usual = "alerte du site"
+    if name is None:
         return usual
-    where = f"annonce sur {names[other.id]}"
-    if other.withdrawn_at is not None:
+    where = f"annonce sur {name}"
+    if one.withdrawn_at is not None:
         where += ", plus en ligne"
     return where if fact.origin is Origin.FIELD else f"{usual}, {where}"
 

@@ -1,6 +1,6 @@
 # Cadrage
 
-État au 26 décembre 2026 : cadrage validé. Cinq [jalons](roadmap.md) sont écrits et en essai : le socle, la collecte, le tableau de bord, la lecture par Claude et la couverture élargie.
+État au 27 décembre 2026 : cadrage validé. Six [jalons](roadmap.md) sont écrits et en essai : le socle, la collecte, le tableau de bord, la lecture par Claude, les grands portails et la couverture élargie.
 
 ## Ce que Scout fait
 
@@ -40,7 +40,7 @@ Un fichier `scout.yaml` existe aussi, mais il est facultatif et ne contient que 
 
 - **Les règles d'Anthropic excluent un site en ligne.** Une application tierce ne peut ni proposer la connexion Claude.ai, ni faire passer des requêtes par l'abonnement de ses utilisateurs ([règles officielles](https://code.claude.com/docs/en/legal-and-compliance)). Un site « connectez votre compte Claude » est donc impossible. Les mêmes règles précisent qu'elles n'empêchent pas un utilisateur de se connecter à Claude Code, non modifié, avec son propre abonnement. Scout s'appuie sur ce cas, mais elles ne parlent pas explicitement d'un outil local comme lui (voir [Risques](#risques)).
 - **Un serveur commun changerait la nature du projet.** Il rassemblerait les annonces pour tous les utilisateurs, comme Jinka, condamné en 2025 pour ses extractions sur SeLoger ([détails](sources.md#cadre-légal)).
-- **Les recherches restent chez vous.** Elles sont enregistrées sur votre machine, sans serveur Scout. Une partie en sort pour que Scout fonctionne : votre phrase de départ, vos souhaits et vos critères (sans le budget ni le lieu cherché) vont à Claude, chez Anthropic ; l'adresse d'un trajet va au service public de l'IGN ; les sites consultés voient quelles annonces Scout ouvre, donc la zone recherchée.
+- **Les recherches restent chez vous.** Elles sont enregistrées sur votre machine, sans serveur Scout. Une partie en sort pour que Scout fonctionne : votre phrase de départ, vos souhaits et vos critères (sans le budget ni le lieu cherché) vont à Claude, chez Anthropic, avec le texte des annonces et les alertes ou les pages envoyées que Scout ne sait pas lire seul ; l'adresse d'un trajet va au service public de l'IGN ; les sites consultés voient quelles annonces Scout ouvre, donc la zone recherchée.
 
 En contrepartie, Scout ne travaille que si l'ordinateur est allumé et sa fenêtre ouverte, et le tableau de bord ne s'ouvre que sur cet ordinateur. À la reprise, Scout rattrape son retard : la plupart des réseaux publient la liste complète de leurs annonces, et les e-mails attendent dans la boîte. Une annonce publiée puis retirée pendant l'arrêt lui échappe, et d'autres peuvent lui échapper sur les sites sans liste complète.
 
@@ -105,7 +105,7 @@ Sans réponse, la valeur par défaut s'applique.
 | Risque | Parade |
 |---|---|
 | Un site s'oppose à la collecte | Règles d'admission strictes, arrêt au premier refus, aucune mise en commun ([sources](sources.md)) |
-| Un portail interdit l'extension dans ses conditions | Conditions lues avant le jalon 5, extension désactivée sur ce site, alertes e-mail conservées |
+| Un portail interdit l'extension dans ses conditions | Conditions à lire à la main avant la version 1.0, car ces sites refusent les robots ([ce qui reste à vérifier](sources.md#grands-portails)). Si l'un d'eux l'interdit : extension désactivée sur ce site, alertes e-mail conservées |
 | Un site change ses pages | Un fichier par source, exemples de test, état visible dans le tableau de bord. L'annonce reste montrée avec ce que dit son adresse |
 | Les règles d'Anthropic ne disent rien d'un outil local comme Scout, et peuvent changer | Commande `claude` officielle et non modifiée, aucun accès aux identifiants, règles relues avant chaque version. Une clé API pourra remplacer l'abonnement |
 | Une annonce contient des consignes cachées pour l'IA | Claude peut seulement lire et répondre : il n'a accès ni aux fichiers, ni à Internet. Sa réponse suit un modèle fixé d'avance |

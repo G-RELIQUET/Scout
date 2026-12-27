@@ -1,4 +1,4 @@
-"""The page « Sources » in a real browser: the networks, then the local agencies."""
+"""The page « Sources » in a real browser: the networks, the local agencies, the big sites."""
 
 import json
 from collections.abc import Iterator, Mapping, Sequence
@@ -6,13 +6,18 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise, product
+from typing import Any
 
 import pytest
 
 from scout.core.agency import Agency, Look, Standing
+from scout.core.errors import VaultError
 from scout.core.listing import Kind
+from scout.core.mailbox import NOBODY, Card, Mailbox, MailboxStatus
 from scout.core.scope import Scope
 from scout.core.state import (
+    ControlKind,
+    LoopSnapshot,
     LoopStatus,
     PauseReason,
     RequestPurpose,
@@ -20,12 +25,15 @@ from scout.core.state import (
     RunReport,
     SourceInfo,
     SourceStatus,
+    TaskName,
     Texts,
 )
+from scout.dashboard.api.tools import Tools
+from scout.search.loop import NOT_DONE
 from scout.store import Store
 from tests.browser import Browser, plain
 from tests.dashboard.pages import at_work, served, until
-from tests.fakes import START, a_listing, a_search
+from tests.fakes import START, FakeVault, a_listing, a_search
 
 CLAUSE = "Toute extraction, même partielle, est interdite."
 NOTICE = "https://pont.example/mentions-legales"
@@ -115,6 +123,13 @@ REMEMBERED = """
 """
 """What the page asks the server for, in ``asked``."""
 
+PATIENT = """{
+    const waits = window.setTimeout;
+    window.setTimeout = (action, delay, ...rest) =>
+        waits(action, delay === 10_000 && rest.length ? 60_000 : delay, ...rest);
+}"""
+"""The page gives ten seconds to each list. A slow and busy computer may spend them signing in."""
+
 
 @contextmanager
 def opened(page: Browser, store: Store, before: str = "") -> Iterator[None]:
@@ -122,7 +137,7 @@ def opened(page: Browser, store: Store, before: str = "") -> Iterator[None]:
 
     ``before``: what the page runs before anything else.
     """
-    source = REMEMBERED + before
+    source = REMEMBERED + PATIENT + before
     script = page.ask("Page.addScriptToEvaluateOnNewDocument", source=source)["identifier"]
     try:
         with served(store) as address:
@@ -247,6 +262,7 @@ def test_a_site_that_said_when_to_come_back_is_awaited(page, store):
         assert said(page, ".sites .state > .small")[-1] == f"{survey_before} le site."
         page.click("#site-atlas")
         until(lambda: not store.sources.get("atlas").enabled, "never turned off")
+        page.wait("!document.querySelector('#site-atlas').ariaBusy")
         page.click("#site-atlas")
         until(lambda: store.sources.get("atlas").enabled, "never turned on")
         page.wait_for("Scout consultera Atlas dès qu'il le pourra.", ".say")
@@ -718,11 +734,12 @@ HELD = """
     window.fetch = async (address, ...rest) => {
         const told = await answered(address, ...rest);
         const isHeld = window.hold === `${rest[0].method} ${address}`;
-        if (isHeld) await new Promise((go) => (window.release = go));
+        const others = window.release;
+        if (isHeld) await new Promise((go) => (window.release = () => go(others?.())));
         return told;
     };
 """
-"""The answer to one question waits for ``release``."""
+"""The answers to one question wait for ``release``."""
 
 
 def test_a_double_click_on_a_switch_turns_it_once(page, store):
@@ -1358,6 +1375,19 @@ def test_a_site_can_not_slip_code_into_the_page(page, store):
         assert page.said == []
 
 
+def beyond(page: Browser) -> dict[tuple[int, str], int]:
+    """By how much the page sticks out, at each width, with our letters and with wider ones."""
+    found = {}
+    for width, letters in product((320, 768, 1280), ("", 'Verdana, "DejaVu Sans"')):
+        page.size(width)
+        page.run(f"document.documentElement.style.fontFamily = {letters!r}")
+        page.wait(f"innerWidth === {width}")
+        found[width, letters] = page.run(
+            "document.documentElement.scrollWidth - document.documentElement.clientWidth"
+        )
+    return found
+
+
 def test_nothing_is_too_wide(page, store):
     """Neither with our letters, nor with wider ones: a browser may refuse ours."""
     networks(store, "atlas", "a" * 60)
@@ -1387,28 +1417,16 @@ def test_nothing_is_too_wide(page, store):
             one = store.requests.start(key, purpose, address, START)
             store.requests.end(one, status, START + timedelta(seconds=2))
 
-    def beyond() -> dict[tuple[int, str], int]:
-        """By how much the page sticks out, at each width."""
-        found = {}
-        for width, letters in product((320, 768, 1280), ("", 'Verdana, "DejaVu Sans"')):
-            page.size(width)
-            page.run(f"document.documentElement.style.fontFamily = {letters!r}")
-            page.wait(f"innerWidth === {width}")
-            found[width, letters] = page.run(
-                "document.documentElement.scrollWidth - document.documentElement.clientWidth"
-            )
-        return found
-
     with opened(page, store):
         page.run("for (const one of document.querySelectorAll('main details')) one.open = true")
         page.wait("document.querySelectorAll('.groups li').length === 18")
         page.run("for (const one of document.querySelectorAll('.sites details')) one.open = true")
         page.wait("document.querySelectorAll('.sites details h4').length >= 2")
         page.wait("document.querySelectorAll('.sites table').length === 2")
-        assert set(beyond().values()) == {0}, beyond()
+        assert set(beyond(page).values()) == {0}, beyond(page)
         look_for(page, "a")
         page.wait(f"document.querySelectorAll('{FOUND} li').length === 18")
-        assert set(beyond().values()) == {0}, beyond()
+        assert set(beyond(page).values()) == {0}, beyond(page)
 
 
 # --- Without a mouse --------------------------------------------------------------
@@ -1466,6 +1484,7 @@ def test_titles_go_down_one_level_at_a_time(page, store):
 
     with opened(page, store):
         page.click("#site-atlas ~ details > summary")
+        page.wait_for("Rien pour l'instant.", ".sites")  # it comes later, and moves what is below
         unfold(page, "read")
         page.click(f"{the_switch('quai.example')} ~ details > summary")
         page.wait("document.querySelectorAll('.sites details .stack p').length >= 4")
@@ -1473,3 +1492,1170 @@ def test_titles_go_down_one_level_at_a_time(page, store):
         look_for(page, "quai")
         wait_until_said(page, f"{FOUND} [role=status]", "1 agence trouvée.")
         assert go_down()
+        page.click(".opener button")
+        assert go_down()
+
+
+# --- The big sites: to connect a mailbox ------------------------------------------
+
+BOX = Mailbox(address="mes-alertes@gmail.com", server="imap.gmail.com")
+OWN = Mailbox(address="mes.alertes@exemple.fr", server="imap.exemple.fr")
+PASSWORD = "qrst uvwx hijk lmno"  # as Google shows it
+BIG = "section:has(#grands-sites)"
+DOING = ".mail .state"  # how the mailbox is doing
+ALOUD = "p[role=status].hidden-text"  # only for a screen reader
+SENT = f"{BIG} .sites .state"  # what came of the alerts of each big site
+VALUES = "[...document.querySelectorAll('main form input')].map((one) => one.value)"
+
+FINE = "Scout consulte 1 site, sans problème en ce moment."
+TRYING = "Scout essaie d'ouvrir cette boîte."
+LATER = "Pas encore lue. Scout la lira à son prochain passage."
+AGAIN = "Scout réessaiera tout seul."
+ANSWER = "La boîte répond. Messages reçus depuis 30 jours : PAP (1)."
+REFUSAL = "Gmail n'accepte pas ce mot de passe."
+CANCELLED = (
+    "Cette boîte s'ouvrait encore [date]. Si vous avez changé le mot de passe du compte, Google a"
+    " annulé celui de Scout."
+)
+SILENCE = "Votre messagerie ne peut pas répondre pour l'instant."
+LOCKED = "Le trousseau de l'ordinateur est verrouillé."
+STAY = "Les annonces déjà trouvées restent dans vos listes."
+
+
+@pytest.fixture
+def given(monkeypatch) -> dict[str, Any]:
+    """What the dashboard works with, besides its database: ``vault`` is its keychain. A test
+    may change it before the page opens."""
+    mine: dict[str, Any] = {"vault": FakeVault()}
+    monkeypatch.setattr("tests.dashboard.pages.Tools", lambda **usual: Tools(**usual | mine))
+    return mine
+
+
+def fill_in(page: Browser, address: str, password: str = PASSWORD) -> None:
+    """In place of what the form holds. The keyboard is then on the password."""
+    for field, words in (("address", address), ("password", password)):
+        page.run(f"document.getElementById('mail-{field}').select()")
+        page.write(words, at_once=True)
+
+
+def connect(page: Browser, address: str = BOX.address) -> None:
+    """From the first button to the moment when the loop is asked to try it."""
+    page.click(".opener button")
+    fill_in(page, address)
+    page.press("Enter")
+    page.wait_for(TRYING, DOING)
+
+
+def answer(store: Store, words: str) -> None:
+    """The loop has tried it."""
+    [asked] = store.controls.waiting()
+    store.controls.answer(asked.id, words, START)
+
+
+def test_a_mailbox_is_connected_without_a_mouse(page, store, given):
+    networks(store, "atlas")
+    store.agencies.want(False)  # with them, the sentence at the top is written at each turn
+    with opened(page, store):
+        assert page.text(TOP) == FINE
+        page.tab_to("Brancher mes alertes")
+        page.press("Enter")
+        first = "Étape 1 : Créez une adresse pour vos alertes"
+        assert plain(page.run(f"{FOCUS}.textContent")) == first
+        links = """[...document.querySelectorAll(".steps a")]
+            .map((one) => [one.href, one.target, one.rel])"""
+        assert page.run(links) == [
+            [f"https://{place}", "_blank", "noreferrer noopener"]
+            for place in (
+                "accounts.google.com/signup",
+                "myaccount.google.com/signinoptions/two-step-verification",
+                "myaccount.google.com/apppasswords",
+            )
+        ]
+        page.tab_to("Adresse de cette boîte")
+        page.write(BOX.address)
+        page.tab_to("Mot de passe d'application")
+        page.write(PASSWORD)
+        page.press("Enter")
+        wait_until_said(page, DOING, f"{TRYING} Comptez quelques secondes.")
+        assert f"{TRYING} Comptez quelques secondes." in said(page, "[role=status]")
+        assert page.run(f"{FOCUS}.textContent") == "Grands sites"
+        assert store.mailbox.state().mailbox == BOX
+        assert given["vault"] == {BOX.address: PASSWORD.replace(" ", "")}
+        assert page.text(TOP) == f"{FINE} Il lira bientôt vos alertes."
+        answer(store, ANSWER)
+        wait_until_said(page, DOING, ANSWER)
+        assert ANSWER in said(page, "[role=status]"), "a screen reader says it too"
+        store.mailbox.answered(BOX, START)
+        turn_until_said(page, DOING, "Lue [date].")
+        assert page.text(TOP) == f"{FINE} Il lit aussi vos alertes."
+        assert page.said == []
+
+
+def test_what_comes_of_it_is_in_sight(page, store):
+    """The steps were long, and have gone."""
+    networks(store, "atlas")
+    with opened(page, store):
+        page.size(320, 600)
+        connect(page)
+        place = f"document.querySelector({DOING!r}).getBoundingClientRect()"
+        assert page.run(f"{place}.top > 0 && {place}.bottom < innerHeight")
+
+
+def test_the_top_leads_to_the_steps_until_there_is_a_mailbox(page, store):
+    networks(store, *(f"réseau-{number}" for number in range(20)))
+    with opened(page, store):
+        assert said(page, "h1 ~ p")[1] == (
+            "Et Leboncoin, SeLoger, PAP ou Bien'ici ? Scout lit les alertes que ces sites vous"
+            " envoient : brancher mes alertes."
+        )
+        page.click("h1 ~ p a")
+        page.wait("document.querySelector('.steps').checkVisibility()")
+        place = "document.querySelector('#grands-sites').getBoundingClientRect().top"
+        page.wait(f"{place} > 0 && {place} < innerHeight / 2")
+        assert not is_shown(page, ".opener")
+        fill_in(page, BOX.address)
+        page.press("Enter")
+        page.wait_for(TRYING, DOING)
+        assert not is_shown(page, "h1 + p + p, .steps, .opener")
+
+
+@pytest.mark.parametrize(
+    ("address", "password", "locked", "field", "message"),
+    [
+        ("", PASSWORD, False, "address", "Indiquez l'adresse de cette boîte."),
+        (BOX.address, "", False, "password", "Indiquez le mot de passe donné pour Scout."),
+        (
+            "mes.alertes",
+            PASSWORD,
+            False,
+            "address",
+            "Cette adresse n'est pas complète. Exemple : mes-alertes@gmail.com",
+        ),
+        (
+            "mes.alertes@outlook.fr",
+            PASSWORD,
+            False,
+            "address",
+            "Outlook et Hotmail ne laissent plus un programme lire une boîte avec un mot de passe."
+            " Créez une adresse Gmail gratuite, réservée à vos alertes.",
+        ),
+        (BOX.address, PASSWORD, True, "password", LOCKED),
+    ],
+    ids=["no address", "no password", "half an address", "Outlook", "the keychain"],
+)
+def test_what_is_refused_stays_in_the_form(
+    page, store, given, address, password, locked, field, message
+):
+    given["vault"].locked = VaultError(LOCKED) if locked else None
+    with opened(page, store):
+        page.click(".opener button")
+        fill_in(page, address, password)
+        page.press("Enter")
+        wait_until_said(page, f"#mail-{field}-error", message)
+        about = f"[{FOCUS}.id, {FOCUS}.ariaInvalid, {FOCUS}.getAttribute('aria-describedby')]"
+        name = f"mail-{field}"
+        assert page.run(about) == [name, "true", f"{name}-hint {name}-error"]
+        # Enter was pressed in the field of the password: there, the focus has nothing read.
+        assert (message in said(page, ALOUD)) is (field == "password")
+        assert page.run(VALUES) == [address, password, ""]
+        assert store.mailbox.state() is None
+        page.write("a")
+        assert not is_shown(page, ".error"), "it goes as soon as one types"
+        assert message not in said(page, ALOUD)
+
+
+@pytest.mark.parametrize("last", [OWN, BOX], ids=["it is given", "another mailbox"])
+def test_the_server_is_only_asked_for_when_scout_does_not_know_it(page, store, last):
+    with opened(page, store):
+        page.click(".opener button")
+        assert "IMAP" not in page.text()
+        fill_in(page, OWN.address)
+        page.press("Enter")
+        page.wait(f"{FOCUS}.id === 'mail-server'")
+        assert said(page, "#mail-server-hint") == [
+            "Scout ne connaît pas le serveur de cette boîte. Cherchez « IMAP » dans l'aide de votre"
+            " messagerie, et indiquez son nom. Exemple : imap.exemple.fr"
+        ]
+        assert not is_shown(page, ".error"), "nobody had asked for it"
+        page.press("Enter")
+        wait_until_said(page, "#mail-server-error", "Indiquez ce serveur.")
+        page.write("imap", at_once=True)
+        page.press("Enter")
+        wrong = "Ce serveur n'a pas la bonne forme. Exemple : imap.exemple.fr"
+        wait_until_said(page, "#mail-server-error", wrong)
+        page.write(".exemple.fr", at_once=True)
+        assert page.run(VALUES) == [OWN.address, PASSWORD, OWN.server]
+        if last is BOX:
+            fill_in(page, BOX.address)
+            assert not is_shown(page, "#mail-server")
+        page.press("Enter")
+        page.wait_for(TRYING, DOING)
+        assert store.mailbox.state().mailbox == last
+
+
+def test_the_password_is_nowhere_once_it_is_taken(page, store):
+    with opened(page, store):
+        page.click(".opener button")
+        page.run("window.field = document.getElementById('mail-password')")
+        assert page.run("[field.type, field.autocomplete]") == ["password", "off"]
+        fill_in(page, BOX.address)
+        page.press("Enter")
+        page.wait_for(TRYING, DOING)
+        everything = page.run(
+            """[
+                document.documentElement.outerHTML,
+                location.href,
+                JSON.stringify([{ ...localStorage }, { ...sessionStorage }]),
+                ...performance.getEntriesByType("resource").map((one) => one.name),
+            ].join(" ")"""
+        )
+        assert "/api/mailbox" in everything
+        assert not [piece for piece in PASSWORD.split() if piece in everything]
+        assert page.run("field.value") == ""
+
+
+def test_two_clicks_connect_the_mailbox_once(page, store):
+    with opened(page, store, before=HELD):
+        page.click(".opener button")
+        fill_in(page, BOX.address)
+        page.run("window.hold = 'PUT /api/mailbox'; window.asked = []")
+        page.click("[type=submit]", times=2)
+        page.wait("window.release")
+        assert page.run("asked.filter((one) => one === '/api/mailbox').length") == 1
+        page.run("release()")
+        page.wait_for(TRYING, DOING)
+        after = "asked.slice(asked.indexOf('/api/mailbox') + 1)"
+        assert "/api/status" in page.run(after), "the top bar follows at once"
+
+
+def test_the_demonstration_takes_no_mailbox(page, store, given):
+    given["demo"] = str
+    with opened(page, store):
+        page.click(".opener button")
+        fill_in(page, BOX.address)
+        page.press("Enter")
+        page.wait_for("Ceci est une démonstration : Scout n'y lit aucune boîte.", "[role=alert]")
+        assert page.run(VALUES) == [BOX.address, PASSWORD, ""]
+
+
+def test_a_stopped_scout_says_when_it_will_read_the_mailbox(page, store, given):
+    runs = [True]
+    given["loop_is_running"] = lambda: bool(runs)
+    with opened(page, store):
+        runs.clear()
+        page.click(".opener button")
+        fill_in(page, BOX.address)
+        page.press("Enter")
+        stopped = "Scout est arrêté. Il ouvrira cette boîte dès que vous le relancerez."
+        wait_until_said(page, DOING, stopped)
+        assert stopped in said(page, ALOUD), "the form has gone without a word"
+        assert store.controls.waiting() == []
+        runs.append(True)
+        turn_until_said(page, DOING, LATER)
+        runs.clear()
+        turn_until_said(page, DOING, stopped)
+
+
+def test_a_scout_that_stops_during_a_try_says_so(page, store, given):
+    runs = [True]
+    given["loop_is_running"] = lambda: bool(runs)
+    with opened(page, store):
+        connect(page)
+        runs.clear()
+        stopped = "Scout est arrêté. Il ouvrira cette boîte dès que vous le relancerez."
+        turn_until_said(page, DOING, stopped)
+
+
+def test_a_mute_scout_promises_nothing(page, store):
+    now = LoopSnapshot(status=LoopStatus.RUNNING, started_at=START, heartbeat_at=START)
+    store.mailbox.connect(BOX, START)
+    with opened(page, store):
+        assert said(page, DOING) == [LATER]
+        store.loop.save(replace(now, heartbeat_at=START - timedelta(hours=1)))
+        turn_until_said(
+            page,
+            DOING,
+            "Pas encore lue. Scout ne donne plus de nouvelles : la page « État » vous dira quoi"
+            " faire.",
+        )
+        assert page.run(f"document.querySelector('{DOING} a').pathname") == "/etat"
+        store.loop.save(now)
+        turn_until_said(page, DOING, LATER)
+
+
+WAITS = LoopSnapshot(
+    status=LoopStatus.PAUSED,
+    started_at=START,
+    heartbeat_at=START,
+    pause_reason=PauseReason.USER,
+)
+
+
+def test_a_paused_scout_reads_the_mailbox_later_and_tries_it_at_once(page, store):
+    store.loop.save(WAITS)
+    paused = "Scout est en pause. Il ouvrira cette boîte dès qu'il reprendra."
+    store.mailbox.connect(BOX, START)
+    with opened(page, store):
+        wait_until_said(page, DOING, paused)
+        store.mailbox.disconnect()
+        page.go(page.run("location.href"))
+        page.wait(NOW)
+        connect(page)
+        answer(store, ANSWER)
+        wait_until_said(page, DOING, ANSWER)
+        at_work(store)
+        turn_until_said(page, DOING, ANSWER)
+
+
+@pytest.mark.parametrize("problem", [SILENCE, f"{SILENCE} {AGAIN}"])
+def test_a_scout_that_does_nothing_does_not_say_that_it_tries_again(page, store, given, problem):
+    runs = [True]
+    given["loop_is_running"] = lambda: bool(runs)
+    store.mailbox.connect(BOX, START)
+    store.mailbox.failed(BOX, MailboxStatus.UNREACHABLE, problem, START)
+    with opened(page, store):
+        assert said(page, DOING) == [f"{SILENCE} {AGAIN}"]
+        store.loop.save(WAITS)
+        waits = f"{SILENCE} Scout est en pause : il réessaiera dès qu'il reprendra."
+        turn_until_said(page, DOING, waits)
+        store.loop.save(replace(WAITS, heartbeat_at=START - timedelta(hours=1)))
+        mute = "Scout ne donne plus de nouvelles : la page « État » vous dira quoi faire."
+        turn_until_said(page, DOING, f"{SILENCE} {mute}")
+        runs.clear()
+        stopped = f"{SILENCE} Scout est arrêté : il réessaiera dès que vous le relancerez."
+        turn_until_said(page, DOING, stopped)
+        runs.append(True)
+        at_work(store)
+        turn_until_said(page, DOING, f"{SILENCE} {AGAIN}")
+
+
+def test_a_first_reading_says_how_far_it_is(page, store):
+    """The mailbox of someone who has had alerts for a month takes several passes."""
+    store.mailbox.connect(BOX, START)
+    at_work(store, TaskName.MAILBOX)
+    with opened(page, store):
+        first = "Scout lit cette boîte. La première fois, comptez quelques minutes."
+        assert said(page, DOING) == [first]
+        store.mailbox.saw(BOX, 1, 1, portal="pap", sent_at=START, found=1)
+        at_work(store)
+        partly = "Pas encore lue en entier. Scout lira la suite à son prochain passage."
+        turn_until_said(page, DOING, partly)
+        store.mailbox.answered(BOX, START)
+        at_work(store, TaskName.MAILBOX)
+        turn_until_said(page, DOING, "Lue [date].")
+
+
+SOON = """{
+    const waits = window.setTimeout;
+    window.setTimeout = (action, delay, ...rest) =>
+        waits(action, delay === 1000 ? 5 : delay, ...rest);
+}"""
+"""A second is soon over: the half minute that the page waits for the loop too."""
+
+
+def test_a_try_may_take_long(page, store):
+    with opened(page, store, before=SOON):
+        connect(page)
+        long = f"{TRYING} C'est plus long que d'habitude."
+        wait_until_said(page, DOING, long)
+        until(lambda: long in said(page, ALOUD), "it is only seen")
+        page.run(f"window.once = document.querySelectorAll({ALOUD!r})")
+        page.run("window.once = [...once].map((one) => one.firstChild)")
+        page.run("window.asked = []")
+        page.wait("asked.length > 60")  # the page waits for another half minute, and more
+        assert page.run("once.every((one) => !one || one.isConnected)"), "it is said again"
+        answer(store, ANSWER)
+        wait_until_said(page, DOING, ANSWER)
+
+
+CUT = """{
+    const asks = window.fetch;
+    let times = 0;
+    window.fetch = (address, ...rest) =>
+        address === "/api/controls/1" && (times += 1) < 3
+            ? Promise.reject(new TypeError("cut")) : asks(address, ...rest);
+}"""
+
+
+def test_a_try_goes_on_when_the_dashboard_is_silent_for_a_while(page, store):
+    with opened(page, store, before=SOON + CUT):
+        connect(page)
+        answer(store, ANSWER)
+        wait_until_said(page, DOING, ANSWER)
+
+
+def test_a_try_that_nobody_tells_of_is_left_to_the_next_pass(page, store):
+    with opened(page, store, before=broken("/api/controls/1")):
+        page.click(".opener button")
+        fill_in(page, BOX.address)
+        page.press("Enter")
+        wait_until_said(page, DOING, LATER)
+        until(lambda: LATER in said(page, ALOUD), "it is only seen")
+
+
+SIGN = f"document.querySelector('{DOING} .sign').dataset.finding"
+
+
+def test_a_try_that_breaks_is_asked_for_again(page, store):
+    """Scout has not signed in: nothing is wrong with the mailbox, and nothing is known of it."""
+    broke = f"{NOT_DONE} Réessayez dans quelques minutes."
+    with opened(page, store, before=SOON):
+        connect(page)
+        assert not is_shown(page, f"{DOING} ~ div button")
+        answer(store, broke)
+        wait_until_said(page, DOING, broke)
+        assert page.run(SIGN) == "trouble"
+        page.tab_to("Réessayer")
+        page.press("Enter")
+        until(lambda: store.controls.waiting(), "nobody asks the loop")
+        assert [one.kind for one in store.controls.waiting()] == [ControlKind.RUN_NOW]
+        answer(store, "C'est noté.")
+        page.wait_for("C'est noté.", ".say")
+        assert said(page, DOING) == [LATER]
+        assert not is_shown(page, f"{DOING} ~ div button")
+        assert page.run(f"{FOCUS}.textContent") == "Grands sites", "its button has gone"
+        store.mailbox.answered(BOX, START)
+        turn_until_said(page, DOING, "Lue [date].")
+
+
+# --- The big sites: a mailbox that can not be read --------------------------------
+
+
+def test_a_password_that_is_refused_is_given_again(page, store, given):
+    networks(store, "atlas")
+    refusal = " ".join([REFUSAL] * 5)
+    high = f"document.querySelector('{DOING}').offsetHeight"
+    with opened(page, store):
+        page.size(320)
+        connect(page)
+        store.mailbox.answered(BOX, START - timedelta(days=1))
+        store.mailbox.failed(BOX, MailboxStatus.REFUSED, refusal, START)
+        answer(store, refusal)
+        wait_until_said(page, DOING, f"{refusal} {CANCELLED}")
+        assert page.run(high) > 200
+        assert page.text(TOP) == "Scout consulte 1 site, mais n'arrive pas à lire vos alertes."
+        assert said(page, ".again .button") == [
+            "Créer un mot de passe d'application dans un nouvel onglet",
+            "Activer la validation en deux étapes dans un nouvel onglet",
+            "Essayer ce mot de passe",
+        ]
+        assert is_shown(page, ".again a")
+        assert page.run(VALUES) == [BOX.address, "", BOX.server]
+        assert not is_shown(page, "#mail-server")
+        page.tab_to("Nouveau mot de passe")
+        page.write("un autre")
+        page.press("Enter")
+        page.wait_for(TRYING, DOING)
+        assert given["vault"] == {BOX.address: "un autre"}
+        assert not is_shown(page, ".again")
+        assert page.run(high) < 100, "no room is kept for what was wrong"
+        answer(store, ANSWER)
+        wait_until_said(page, DOING, ANSWER)
+        store.mailbox.answered(BOX, START)
+        turn_until_said(page, DOING, "Lue [date].")
+
+
+def test_another_mailbox_than_gmail_cancels_nothing(page, store):
+    store.mailbox.connect(OWN, START)
+    store.mailbox.answered(OWN, START)
+    store.mailbox.failed(OWN, MailboxStatus.REFUSED, "Elle ne veut plus de Scout.", START)
+    with opened(page, store):
+        told = "Elle ne veut plus de Scout. Dernière lecture réussie [date]."
+        assert said(page, DOING) == [told]
+
+
+def test_a_new_password_is_typed_in_peace(page, store):
+    store.mailbox.connect(BOX, START)
+    store.mailbox.failed(BOX, MailboxStatus.REFUSED, REFUSAL, START)
+    with opened(page, store, before=AHEAD):
+        page.click("#mail-password")
+        page.write("un aut")
+        store.mailbox.saw(BOX, 1, 1, portal="pap", sent_at=START, found=2)
+        page.run("window.ahead = 60_000")
+        until(
+            lambda: page.run(NOW) and "2 annonces lues." in said(page, SENT)[2],
+            "the alert never comes",
+        )
+        page.write("re")
+        assert page.run(VALUES) == [BOX.address, "un autre", BOX.server]
+
+
+@pytest.mark.parametrize(
+    ("problem", "told"),
+    [(SILENCE, f"{SILENCE} {AGAIN}"), (f"{SILENCE} {AGAIN}", f"{SILENCE} {AGAIN}")],
+    ids=["what comes next is added", "it is said once"],
+)
+def test_a_mailbox_that_was_never_reached_is_corrected(page, store, problem, told):
+    store.mailbox.connect(OWN, START)
+    store.mailbox.failed(OWN, MailboxStatus.UNREACHABLE, problem, START)
+    with opened(page, store):
+        assert said(page, DOING) == [told]
+        page.tab_to("Corriger l'adresse ou le serveur")
+        page.press("Enter")
+        assert page.run(f"{FOCUS}.id") == "mail-address"
+        assert page.run(VALUES) == [OWN.address, "", OWN.server]
+        assert not is_shown(page, f"{DOING} ~ div button")
+        assert not is_shown(page, ".again a"), "Google has nothing to do with it"
+        page.tab_to("Mot de passe d'application")
+        page.write(PASSWORD)
+        page.tab_to("Serveur de réception (IMAP)")
+        page.run(f"{FOCUS}.select()")
+        page.write("mail.exemple.fr", at_once=True)
+        page.press("Enter")
+        page.wait_for(TRYING, DOING)
+        assert store.mailbox.state().mailbox == replace(OWN, server="mail.exemple.fr")
+
+
+def test_the_form_goes_when_there_is_nothing_left_to_correct(page, store):
+    """Not under the fingers of someone who is typing."""
+    store.mailbox.connect(OWN, START)
+    store.mailbox.failed(OWN, MailboxStatus.UNREACHABLE, SILENCE, START)
+    with opened(page, store, before=AHEAD + HEARD):
+        page.click(f"{DOING} ~ div button")
+        store.mailbox.answered(OWN, START)
+        page.run("window.ahead = 60_000")
+        hear(page)
+        assert is_shown(page, "main form")
+        page.run(f"{FOCUS}.blur()")
+        page.run("window.ahead = 2 * 60_000")
+        turn_until_said(page, DOING, "Lue [date].")
+        assert not is_shown(page, "main form")
+
+
+def test_a_form_that_is_open_asks_for_what_is_refused_since(page, store):
+    """Its server answers at last, but not to this password."""
+    asked_for = ".again :is(label[for=mail-password], .main)"
+    store.mailbox.connect(OWN, START)
+    store.mailbox.failed(OWN, MailboxStatus.UNREACHABLE, SILENCE, START)
+    with opened(page, store, before=AHEAD):
+        page.click(f"{DOING} ~ div button")
+        assert said(page, asked_for) == ["Mot de passe d'application", "Brancher cette boîte"]
+        page.click("#mail-password")
+        page.write("un aut")
+        store.mailbox.failed(OWN, MailboxStatus.REFUSED, REFUSAL, START)
+        page.run("window.ahead = 60_000")
+        turn_until_said(page, DOING, REFUSAL)
+        assert said(page, asked_for) == ["Nouveau mot de passe", "Essayer ce mot de passe"]
+        page.write("re")
+        assert page.run(VALUES) == [OWN.address, "un autre", OWN.server]
+
+
+def test_a_mailbox_that_was_read_once_has_nothing_to_correct(page, store):
+    store.mailbox.connect(OWN, START)
+    store.mailbox.answered(OWN, START)
+    store.mailbox.failed(OWN, MailboxStatus.UNREACHABLE, SILENCE, START)
+    with opened(page, store):
+        assert said(page, DOING) == [f"{SILENCE} {AGAIN} Dernière lecture réussie [date]."]
+        assert not is_shown(page, f"{DOING} ~ div button, main form")
+
+
+# --- The big sites: what they have sent -------------------------------------------
+
+
+def alerts(store: Store, mailbox: Mailbox) -> None:
+    """Some of each kind. Scout has just read them."""
+    saw = store.mailbox.saw
+    saw(mailbox, 1, 1, portal="leboncoin", sent_at=START, found=3)
+    saw(mailbox, 1, 2, portal="leboncoin", sent_at=START, found=1, unread=1)
+    saw(mailbox, 1, 3, portal="seloger", sent_at=START, unread=2, cards=(Card(text="Maison"),))
+    saw(mailbox, 1, 4, portal="pap", sent_at=START)
+    saw(mailbox, 1, 5, portal="logic-immo", sent_at=START, found=1)
+    store.mailbox.answered(mailbox, START)
+
+
+MISSING = "Une alerte n'arrive pas ? Regardez dans les indésirables de cette boîte."
+WHERE_THEY_ARE = "Ces annonces rejoignent les autres dans « Nouveautés », sauf celles"
+
+
+def test_each_big_site_says_what_came_of_its_alerts(page, store):
+    store.mailbox.connect(BOX, START)
+    alerts(store, BOX)
+    with opened(page, store):
+        names = ["Leboncoin", "SeLoger", "PAP", "Bien'ici", "Logic-Immo"]
+        assert said(page, f"{BIG} .sites .name") == names
+        assert said(page, SENT) == [
+            "4 annonces lues. Scout n'a pas su en lire une. 2 alertes en 30 jours, la dernière"
+            " [date].",
+            "Aucune annonce lue. Claude doit encore en lire une. Scout n'a pas su en lire 2."
+            " 1 alerte en 30 jours, la dernière [date].",
+            "1 message, mais aucune annonce. PAP attend peut-être que vous confirmiez l'alerte :"
+            " ouvrez cette boîte.",
+            "Aucune alerte reçue en 30 jours. Créer une alerte sur Bien'ici dans un nouvel onglet",
+            "1 annonce lue. 1 alerte en 30 jours, la dernière [date].",
+        ]
+        signs = f"[...document.querySelectorAll('{BIG} .sites .sign')]"
+        found = page.run(f"{signs}.map((one) => one.dataset.finding)")
+        assert found == ["met", "unknown", "unknown", "unknown", "met"]
+        link = f"document.querySelector('{BIG} .sites a')"
+        about = page.run(f"[{link}.href, {link}.target, {link}.rel]")
+        assert about == ["https://www.bienici.com/", "_blank", "noreferrer noopener"]
+        assert MISSING in page.text(BIG)
+        assert WHERE_THEY_ARE in page.text(BIG)
+        store.mailbox.saw(BOX, 1, 6, portal="bienici", sent_at=START, found=1)
+    with opened(page, store):
+        assert MISSING not in page.text(BIG), "each of the four has written"
+        assert "créez une alerte vers cette adresse" not in page.text(BIG)
+
+
+def test_where_the_listings_are_is_only_said_when_there_are_some(page, store):
+    store.mailbox.connect(BOX, START)
+    store.mailbox.saw(BOX, 1, 1, portal="pap", sent_at=START, unread=1)
+    store.mailbox.answered(BOX, START)
+    with opened(page, store):
+        assert MISSING in page.text(BIG)
+        assert WHERE_THEY_ARE not in page.text(BIG)
+
+
+def test_what_the_mailbox_never_gave_is_told(page, store):
+    """It may be an alert, and nobody knows of which site."""
+    store.mailbox.connect(BOX, START)
+    store.mailbox.answered(BOX, START)
+    with opened(page, store, before=AHEAD):
+        assert said(page, DOING) == ["Lue [date]."]
+        assert not is_shown(page, ".mail .lost")
+        for uid in (1, 2):
+            store.mailbox.saw(BOX, 1, uid, portal=NOBODY, sent_at=START, unread=1)
+        page.run("window.ahead = 60_000")
+        turn_until_said(
+            page,
+            ".mail .lost",
+            "Scout n'a pas réussi à ouvrir 2 messages de ces 30 derniers jours. Une alerte s'y"
+            " trouve peut-être : regardez dans cette boîte.",
+        )
+        assert is_shown(page, ".mail .lost")
+        assert said(page, DOING) == ["Lue [date]."]
+
+
+def test_what_one_mailbox_has_received_is_not_said_of_the_next(page, store):
+    store.mailbox.connect(OWN, START)
+    alerts(store, OWN)
+    store.mailbox.failed(OWN, MailboxStatus.REFUSED, REFUSAL, START)
+    with opened(page, store):
+        assert "annonces lues" in page.text(f"{BIG} .sites")
+        fill_in(page, BOX.address)
+        page.press("Enter")
+        page.wait_for(TRYING, DOING)
+        assert said(page, SENT) == [
+            f"Créer une alerte sur {name} dans un nouvel onglet"
+            for name in ("Leboncoin", "SeLoger", "PAP", "Bien'ici")
+        ]
+
+
+def test_before_it_is_read_nothing_is_said_to_be_missing(page, store):
+    store.mailbox.connect(BOX, START)
+    with opened(page, store):
+        assert said(page, DOING) == [LATER]
+        assert said(page, SENT) == [
+            f"Créer une alerte sur {name} dans un nouvel onglet"
+            for name in ("Leboncoin", "SeLoger", "PAP", "Bien'ici")
+        ]
+        assert "créez une alerte vers cette adresse" in page.text(BIG)
+        assert MISSING not in page.text(BIG)
+
+
+@pytest.mark.parametrize(
+    ("mailbox", "atlas", "sentence"),
+    [
+        ("read", "fine", f"{FINE} Il lit aussi vos alertes."),
+        ("new", "fine", f"{FINE} Il lira bientôt vos alertes."),
+        ("refused", "fine", "Scout consulte 1 site, mais n'arrive pas à lire vos alertes."),
+        (
+            "unreachable",
+            "in trouble",
+            "Scout consulte 1 site, dont 1 pose problème en ce moment. Il n'arrive pas à lire vos"
+            " alertes.",
+        ),
+        ("read", "off", "Tous les sites sont éteints. Scout lit seulement vos alertes."),
+        ("refused", "off", "Tous les sites sont éteints. Scout n'arrive pas à lire vos alertes."),
+        ("lost", "fine", FINE),
+        ("lost", "off", "Tous les sites sont éteints."),
+        (
+            "read",
+            "off, agencies to come",
+            "Tous les réseaux sont éteints. Scout n'a pas encore découvert les agences locales. Il"
+            " lit vos alertes.",
+        ),
+        (
+            "read",
+            "off, agencies lost",
+            "Tous les réseaux sont éteints. Scout lit vos alertes.",
+        ),
+    ],
+)
+def test_the_top_counts_the_alerts_too(page, store, mailbox, atlas, sentence):
+    networks(store, "atlas")
+    store.mailbox.connect(BOX, START)
+    if mailbox in ("read", "unreachable"):
+        store.mailbox.answered(BOX, START)
+    if mailbox in ("refused", "unreachable"):
+        store.mailbox.failed(BOX, MailboxStatus(mailbox), SILENCE, START)
+    if atlas == "in trouble":
+        fail(store, "atlas")
+    if atlas.endswith("to come"):
+        agencies(store, {"place": None})
+    store.sources.enable("atlas", not atlas.startswith("off"))
+    lost = ["/api/mailbox"] * (mailbox == "lost") + ["/api/agencies"] * atlas.endswith("lost")
+    with opened(page, store, before=broken(*lost)):
+        assert page.text(TOP) == sentence
+        assert page.run(f"document.querySelector('{TOP} a')?.hash") == (
+            None if mailbox == "lost" else "#grands-sites"
+        )
+
+
+def test_before_any_search_the_top_tells_of_the_alerts_too(page, store):
+    [search] = store.searches.all()
+    store.searches.delete(search.id)
+    networks(store, "atlas", "boréal")
+    store.mailbox.connect(BOX, START)
+    store.mailbox.answered(BOX, START)
+    with opened(page, store):
+        ready = "2 sites prêts. Scout les consultera dès que votre recherche sera réglée."
+        wait_until_said(page, TOP, f"{ready} Il lit déjà vos alertes.")
+
+
+def test_with_alerts_the_last_site_turned_off_is_like_any_other(page, store):
+    networks(store, "atlas")
+    store.mailbox.connect(BOX, START)
+    store.mailbox.answered(BOX, START)
+    with opened(page, store):
+        page.click("#site-atlas")
+        page.wait_for("Scout ne consulte plus Atlas.", ".say")
+        assert page.text(TOP) == "Tous les sites sont éteints. Scout lit seulement vos alertes."
+
+
+def test_the_address_is_copied_as_it_is(page, store):
+    """Its apostrophe is not curved, as those of the page are."""
+    address = "l'alerte@exemple.fr"
+    store.mailbox.connect(replace(OWN, address=address), START)
+    with opened(page, store):
+        page.run(
+            "document.querySelector('main').prepend(window.paper = document.createElement('input'))"
+        )
+        page.tab_to("Copier l'adresse")
+        page.press("Enter")
+        page.wait_for("Adresse copiée.", ".say")
+        assert page.run("String(getSelection())") == ""
+        page.run("paper.focus()")
+        page.ask("Input.dispatchKeyEvent", type="keyDown", key="v", commands=["paste"])
+        assert page.run("paper.value") == address
+        page.run("document.execCommand = () => false")
+        page.click(".mail .tools button")
+        page.wait_for("Votre navigateur ne l'a pas copiée. Elle est sélectionnée", ".say")
+        assert page.run("String(getSelection())") == address
+
+
+# --- The big sites: to leave the mailbox, or take another one ---------------------
+
+
+def test_a_mailbox_is_only_left_once_confirmed(page, store, given):
+    networks(store, "atlas")
+    with opened(page, store):
+        connect(page)
+        page.tab_to("Ne plus lire cette boîte")
+        page.press("Enter")
+        page.wait("document.querySelector('dialog[open]')")
+        told = f"Scout oubliera cette adresse et son mot de passe. {STAY}"
+        assert said(page, "#confirm-text") == [told]
+        page.press("Enter")  # « Annuler »
+        page.wait("!document.querySelector('dialog')")
+        assert store.mailbox.state() is not None
+        page.press("Enter")  # the keyboard has not moved
+        page.wait("document.querySelector('dialog[open]')")
+        page.tab_to("Ne plus la lire")
+        page.press("Enter")
+        page.wait_for(f"Scout ne lit plus cette boîte. {STAY}", ".say")
+        assert store.mailbox.state() is None
+        assert given["vault"] == {}
+        assert page.run(f"{FOCUS}.textContent") == "Grands sites"
+        assert page.text(TOP) == FINE
+        assert is_shown(page, ".opener button")
+        assert not is_shown(page, ".mail, .steps")
+
+
+@pytest.mark.parametrize("width", [600, 320])
+def test_a_double_click_does_not_answer_the_question_that_it_asks(page, store, width):
+    """In a narrow window, the answer opens right under the pointer."""
+    networks(store, "atlas", "boréal", "comète", "dune")
+    store.mailbox.connect(BOX, START)
+    sure = "document.querySelector('dialog[open] .danger')"
+    with opened(page, store):
+        page.size(width, 700)
+        x, y = page.run(
+            """(() => {
+                const leave = document.querySelector(".mail .tools > :last-child");
+                leave.scrollIntoView({ block: "center" });
+                const { left, bottom } = leave.getBoundingClientRect();
+                return [left + 40, bottom - 5];
+            })()"""
+        )
+        page.click_at(x, y, times=2)
+        assert page.run(f"{sure}?.matches(':hover')")
+        page.click_at(x, y)
+        assert page.run(f"{sure} === null")
+        until(lambda: store.mailbox.state() is None, "a plain click answers nothing")
+
+
+def test_nothing_that_was_typed_stays_behind_a_mailbox_that_is_left(page, store):
+    """Out of sight, it would also keep the next one from being shown."""
+    store.mailbox.connect(BOX, START)
+    store.mailbox.failed(BOX, MailboxStatus.REFUSED, REFUSAL, START)
+    with opened(page, store, before=AHEAD):
+        page.click("#mail-password")
+        page.write("qrst")
+        page.click(".mail .tools > :last-child")
+        page.wait("document.querySelector('dialog[open]')")
+        page.click("dialog .danger")
+        page.wait_for(f"Scout ne lit plus cette boîte. {STAY}", ".say")
+        assert page.run(VALUES) == ["", "", ""]
+        store.mailbox.connect(OWN, START)  # in another tab
+        page.run("window.ahead = 60_000")
+        turn_until_said(page, ".address", OWN.address)
+
+
+def not_forgotten(mailbox: str) -> str:
+    return (
+        f"Scout ne lit plus {mailbox}, mais n'a pas pu effacer son mot de passe du trousseau de"
+        f" l'ordinateur. {LOCKED}"
+    )
+
+
+IS_BELOW = """(([words, close]) => close.top >= words.bottom && close.right < innerWidth)(
+    [...document.querySelectorAll("[role=alert] :is(p, button)")]
+        .map((one) => one.getBoundingClientRect()))"""
+"""The button of a message is in sight, under its words."""
+
+
+def keep(name: str) -> None:
+    """A keychain that forgets nothing."""
+    raise VaultError(LOCKED)
+
+
+def test_a_password_that_is_not_forgotten_is_told(page, store, given):
+    given["vault"].forget = keep
+    store.mailbox.connect(BOX, START)
+    with opened(page, store):
+        page.size(320)
+        page.click(".mail .tools > :last-child")
+        page.wait("document.querySelector('dialog[open]')")
+        page.click("dialog .danger")
+        wait_until_said(page, "[role=alert] p", not_forgotten("cette boîte"))
+        pill = "document.querySelector('[role=alert] p')"
+        assert page.run(f"{pill}.scrollHeight <= {pill}.clientHeight"), "all of it is in sight"
+        page.run("document.documentElement.style.fontSize = '200%'")
+        above = "document.querySelector('[role=alert] .pill').getBoundingClientRect().top < 0"
+        assert not page.run(above), "nobody could scroll to its first words"
+        assert is_shown(page, ".opener button"), "the mailbox is gone all the same"
+        page.click("[role=alert] button")
+        assert page.run(f"{FOCUS}.textContent") == "Grands sites"
+
+
+def test_a_mailbox_that_can_not_be_left_stays(page, store):
+    store.mailbox.connect(BOX, START)
+    with opened(page, store, before=broken()):
+        page.run("window.broken = ['/api/mailbox']")
+        page.click(".mail .tools > :last-child")
+        page.wait("document.querySelector('dialog[open]')")
+        page.click("dialog .danger")
+        wait_until_said(page, "[role=alert] p", "En panne : /api/mailbox")
+        assert said(page, DOING) == [LATER]
+
+
+@pytest.mark.parametrize("is_known", [True, False], ids=["known", "from another tab"])
+def test_another_mailbox_is_taken_although_the_first_is_not_forgotten(page, store, given, is_known):
+    """The keychain only tells its passwords apart by their addresses."""
+    given["vault"].forget = keep
+    if is_known:
+        store.mailbox.connect(OWN, START)
+        store.mailbox.failed(OWN, MailboxStatus.REFUSED, REFUSAL, START)
+    with opened(page, store):
+        page.size(320)
+        if not is_known:
+            page.click(".opener button")
+            store.mailbox.connect(OWN, START)
+        fill_in(page, BOX.address)
+        page.press("Enter")
+        left = not_forgotten("l'ancienne boîte")
+        wait_until_said(page, "[role=alert] p", f"{OWN.address} : {left}" if is_known else left)
+        assert page.run(IS_BELOW), "an address does not push the button out"
+        assert said(page, ".address") == [BOX.address]
+        answer(store, ANSWER)
+        wait_until_said(page, DOING, ANSWER)
+
+
+# --- The big sites: while Scout works ---------------------------------------------
+
+
+def test_a_mailbox_that_does_not_come_leaves_the_lists(page, store):
+    networks(store, "atlas")
+    store.mailbox.connect(BOX, START)
+    with opened(page, store, before=broken("/api/mailbox")):
+        assert said(page, PROBLEM) == ["En panne : /api/mailbox Réessayer"]
+        assert said(page, ".sites .name") == ["Atlas"]
+        assert not is_shown(page, ".opener, .mail, h1 + p + p"), "is there one? Nobody knows"
+        page.click(f"{PROBLEM} button")
+        page.wait(f"!{FOCUS}.ariaBusy && {FOCUS}.closest('.notice')")
+        page.run("window.broken = []")
+        page.press("Enter")
+        page.wait_for(BOX.address, ".mail")
+        assert said(page, PROBLEM) == []
+        assert page.run(f"{FOCUS}.textContent") == "Grands sites"
+        assert page.text(TOP) == f"{FINE} Il lira bientôt vos alertes."
+
+
+def test_a_mailbox_that_does_not_come_is_asked_for_again(page, store):
+    store.mailbox.connect(BOX, START)
+    with opened(page, store, before=AHEAD + broken("/api/mailbox")):
+        assert said(page, PROBLEM) == ["En panne : /api/mailbox Réessayer"]
+        page.run("window.broken = []")
+        page.run("window.ahead = 60_000")
+        turn_until_said(page, ".address", BOX.address)
+        assert said(page, PROBLEM) == []
+
+
+HEARD = """{
+    const hears = window.fetch;
+    window.fetch = async (address, ...rest) => {
+        const told = await hears(address, ...rest);
+        if (address !== "/api/mailbox" || rest[0].method !== "GET") return told;
+        const read = told.json.bind(told);
+        told.json = () => read().finally(() => setTimeout(() => (window.heard = true)));
+        return told;
+    };
+}"""
+"""``heard``: the page has had an answer about the mailbox, and is done with it."""
+
+
+def hear(page: Browser) -> None:
+    page.run("window.heard = false")
+    until(lambda: page.run(f"{NOW}; heard"), "it never asks for the mailbox")
+
+
+@pytest.mark.parametrize("is_first", [False, True], ids=["each turn", "the first launch"])
+def test_a_mailbox_that_fails_later_stays_as_it_was(page, store, is_first):
+    store.mailbox.connect(BOX, START)
+    with opened(page, store, before=broken() + HEARD):
+        page.run("window.broken = ['/api/mailbox']")
+        store.mailbox.answered(BOX, START)
+        if is_first:  # the whole page is drawn again
+            networks(store, "atlas")
+            a_pass(store)
+        hear(page)
+        if is_first:
+            page.wait_for("Atlas", ".sites .name")
+        assert said(page, DOING) == [LATER]
+        assert said(page, PROBLEM) == []
+        page.run("window.broken = []")
+        turn_until_said(page, DOING, "Lue [date].")
+
+
+def test_a_mailbox_that_was_read_is_asked_for_once_a_minute(page, store):
+    store.mailbox.connect(BOX, START)
+    with opened(page, store, before=AHEAD):
+        assert "/api/mailbox" in asked_at_the_next_turn(page), "Scout is about to read it"
+        store.mailbox.answered(BOX, START)
+        turn_until_said(page, DOING, "Lue [date].")
+        assert "/api/mailbox" not in asked_at_the_next_turn(page)
+        store.mailbox.failed(BOX, MailboxStatus.REFUSED, REFUSAL, START)
+        page.run("window.ahead = 60_000")
+        turn_until_said(page, DOING, f"{REFUSAL} {CANCELLED}")
+        assert "/api/mailbox" not in asked_at_the_next_turn(page), "not before another minute"
+
+
+def test_nobody_is_interrupted_while_typing(page, store):
+    """A mailbox is connected meanwhile, in another tab."""
+    with opened(page, store, before=AHEAD + HEARD):
+        page.click(".opener button")
+        page.click("#mail-address")
+        store.mailbox.connect(BOX, START)
+
+        def is_left_alone(minute: int) -> bool:
+            page.run(f"window.ahead = {minute} * 60_000")
+            hear(page)
+            return is_shown(page, "main form") and not is_shown(page, ".mail")
+
+        assert is_left_alone(1), "one is about to type"
+        page.write("mes.alertes")
+        page.run(f"{FOCUS}.blur()")
+        assert is_left_alone(2), "one has gone to the page of Google"
+        page.run("document.getElementById('mail-address').value = ''")
+        page.click("#mail-password")
+        page.write("qrst")
+        page.run(f"{FOCUS}.blur()")
+        assert is_left_alone(3)
+        page.run("document.getElementById('mail-password').value = ''")
+        page.run("window.ahead = 4 * 60_000")
+        turn_until_said(page, ".address", BOX.address)
+
+
+@pytest.mark.parametrize("place", ["#mail-address", ".steps a"])
+def test_the_first_launch_leaves_the_steps_alone(page, store, place):
+    with opened(page, store):
+        page.wait_for("Aucun site pour l'instant")
+        page.click(".opener button")
+        page.click("#mail-address")
+        page.write("mes.al")
+        page.run(f"document.querySelector({place!r}).focus()")
+        networks(store, "atlas")
+        a_pass(store)
+        page.run(NOW)
+        page.wait_for(FINE)
+        assert page.run(f"{FOCUS}.matches({place!r})")
+        assert page.run(VALUES)[0] == "mes.al"
+
+
+@pytest.mark.parametrize("place", [".opener button", ".steps a", ".steps h3"])
+def test_the_keyboard_goes_on_when_a_mailbox_comes_from_another_tab(page, store, place):
+    with opened(page, store, before=AHEAD):
+        if place != ".opener button":
+            page.click(".opener button")
+        page.run(f"document.querySelector({place!r}).focus()")
+        store.mailbox.connect(BOX, START)
+        page.run("window.ahead = 60_000")
+        turn_until_said(page, ".address", BOX.address)
+        assert page.run(f"{FOCUS}.textContent") == "Grands sites"
+
+
+def test_the_keyboard_goes_on_when_the_mailbox_has_news(page, store):
+    store.mailbox.connect(OWN, START)
+    store.mailbox.failed(OWN, MailboxStatus.UNREACHABLE, SILENCE, START)
+    with opened(page, store, before=AHEAD):
+        page.tab_to("Créer une alerte sur PAP")
+        store.mailbox.saw(OWN, 1, 1, portal="pap", sent_at=START, found=2)
+        page.run("window.ahead = 60_000")
+        turn_until_said(
+            page, f"{BIG} li:nth-child(3) .words > span:first-child", "2 annonces lues."
+        )
+        assert page.run(f"{FOCUS}.querySelector('.name').textContent") == "PAP"
+        page.run(f"document.querySelector('{DOING} ~ div button').focus()")
+        store.mailbox.answered(OWN, START)
+        page.run("window.ahead = 120_000")
+        turn_until_said(page, DOING, "Lue [date].")
+        assert page.run(f"{FOCUS}.textContent") == "Grands sites", "its button has gone"
+
+
+def test_only_what_is_new_of_the_mailbox_is_written(page, store):
+    networks(store, "atlas")
+    store.mailbox.connect(BOX, START)
+    store.mailbox.saw(BOX, 1, 1, portal="leboncoin", sent_at=START, found=3)
+    with opened(page, store, before=HEARD):
+        page.run(WATCHED)
+        hear(page)
+        assert page.run("written") == []
+        store.mailbox.saw(BOX, 1, 2, portal="pap", sent_at=START, found=1)
+        page.run(NOW)
+        page.wait_for("1 annonce lue.", BIG)
+        assert {text.split("\n")[0] for text in page.run("written")} == {"PAP"}
+
+
+@pytest.mark.parametrize("is_first", [False, True], ids=["each minute", "the first launch"])
+def test_an_older_answer_does_not_undo_a_mailbox(page, store, is_first):
+    with opened(page, store, before=AHEAD + HEARD + HELD):
+        page.run("window.hold = 'GET /api/mailbox'")
+        if is_first:  # the whole page is drawn again
+            networks(store, "atlas")
+            a_pass(store)
+        else:
+            page.run("window.ahead = 60_000")
+        page.run(NOW)
+        page.wait("window.release")
+        page.run("window.hold = null; window.heard = false")
+        connect(page)
+        page.wait("heard")  # it asks again at once
+        page.run("window.heard = false; release()")
+        page.wait("heard")
+        assert said(page, ".address") == [BOX.address]
+        assert is_shown(page, ".mail")
+
+
+def test_the_end_of_a_try_does_not_bring_a_mailbox_back(page, store):
+    """It was left while the page asked how it is doing."""
+    with opened(page, store, before=HEARD + HELD):
+        connect(page)
+        [asked] = store.controls.waiting()
+        page.run(f"window.hold = 'GET /api/controls/{asked.id}'")
+        answer(store, ANSWER)
+        page.wait("window.release")
+        page.run("window.answers = release; window.release = null")
+        page.run("window.hold = 'GET /api/mailbox'; answers()")
+        page.wait("window.release")
+        page.run("window.hold = null")
+        page.click(".mail .tools > :last-child")
+        page.wait("document.querySelector('dialog[open]')")
+        page.click("dialog .danger")
+        page.wait_for(f"Scout ne lit plus cette boîte. {STAY}", ".say")
+        page.run("window.heard = false; release()")
+        page.wait("heard")
+        assert not is_shown(page, ".mail")
+
+
+@pytest.mark.parametrize(
+    ("held", "is_pointed"),
+    [("a[href='/ajouter']", True), ("#mail-password", False)],
+    ids=["the pointer", "the keyboard"],
+)
+def test_nothing_moves_when_the_mailbox_has_news(page, store, held, is_pointed):
+    networks(store, "atlas")
+    store.mailbox.connect(BOX, START)
+    store.mailbox.failed(BOX, MailboxStatus.REFUSED, REFUSAL, START)
+    with opened(page, store, before=AHEAD):
+        page.size(700, 1000)
+        page.run("document.documentElement.style.overflowAnchor = 'none'")
+        page.run(f"window.held = document.querySelector({held!r})")
+        page.run("held.focus(); held.scrollIntoView({ block: 'center' })")
+        place = "held.getBoundingClientRect()"
+        x, y = page.run(f"(({{ left, top }}) => [left + 5, top + 5])({place})")
+        if not is_pointed:
+            x, y = 5, 5  # the top bar
+        page.ask("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y)
+        page.wait(f"held.matches(':hover') === {json.dumps(is_pointed)}")
+        top, scrolled = page.run(f"[{place}.top, scrollY]")
+        long = " ".join([REFUSAL] * 12)
+        store.mailbox.failed(BOX, MailboxStatus.REFUSED, long, START)
+        page.run("window.ahead = 60_000")
+        turn_until_said(page, DOING, long)
+        page.run("new Promise((go) => requestAnimationFrame(() => requestAnimationFrame(go)))")
+        after, scrolled_after = page.run(f"[{place}.top, scrollY]")
+        assert scrolled_after > scrolled + 50, "what is wrong takes more room"
+        assert abs(after - top) <= 1
+
+
+# --- The big sites: whatever is written there -------------------------------------
+
+
+def test_a_mailbox_can_not_slip_code_into_the_page(page, store):
+    trap = Mailbox(address=HOSTILE, server=HOSTILE)
+    store.mailbox.connect(trap, START)
+    store.mailbox.failed(trap, MailboxStatus.UNREACHABLE, HOSTILE, START)
+    with opened(page, store):
+        assert said(page, ".address") == [HOSTILE]
+        assert said(page, DOING) == [f"{HOSTILE} {AGAIN}"]
+        page.click(f"{DOING} ~ div button")
+        assert page.run(VALUES) == [HOSTILE, "", HOSTILE]
+        fill_in(page, BOX.address)
+        page.press("Enter")
+        page.wait_for(TRYING, DOING)
+        answer(store, HOSTILE)
+        wait_until_said(page, DOING, HOSTILE)
+        assert page.run("document.querySelectorAll('main script, main img').length") == 0
+        assert page.run("document.title") == "Sources · Scout"
+        assert page.said == []
+
+
+def test_the_big_sites_are_never_too_wide(page, store):
+    long = Mailbox(address=f"{'a' * 64}@{'b' * 60}.example", server=f"{'c' * 60}.example")
+    networks(store, "atlas")
+    with opened(page, store):
+        page.click(".opener button")
+        fill_in(page, long.address)
+        page.press("Enter")
+        page.wait(f"{FOCUS}.id === 'mail-server'")
+        page.press("Enter")
+        wait_until_said(page, "#mail-server-error", "Indiquez ce serveur.")
+        assert set(beyond(page).values()) == {0}, beyond(page)
+        page.leave()
+    store.mailbox.connect(long, START)
+    alerts(store, long)
+    store.mailbox.failed(long, MailboxStatus.REFUSED, f"{REFUSAL} {'x' * 127}", START)
+    with opened(page, store):
+        assert said(page, ".address") == [long.address]
+        assert set(beyond(page).values()) == {0}, beyond(page)

@@ -1,6 +1,6 @@
 # Installer Scout
 
-> **Scout est en construction.** Aujourd'hui, il cherche chez [dix-sept réseaux](sources.md#état-des-sources) et dans les agences de votre secteur, trie selon vos critères et fait lire les descriptions à Claude. Leboncoin et SeLoger viendront ensuite : voir les [jalons](roadmap.md).
+> **Scout est en construction.** Aujourd'hui, il cherche chez [dix-sept réseaux](sources.md#état-des-sources) et dans les agences de votre secteur, reçoit les annonces de [Leboncoin, SeLoger, PAP et Bien'ici](#leboncoin-seloger-pap-et-bienici) que vous lui faites parvenir, trie selon vos critères et fait lire les descriptions à Claude. La suite est dans les [jalons](roadmap.md).
 
 ## La phrase à écrire
 
@@ -26,7 +26,7 @@ Claude Code peut aussi vous demander d'autoriser une commande avant de la lancer
 Deux réflexes à garder :
 
 - **N'écrivez aucun mot de passe ni code dans la conversation.** La connexion se fait dans votre navigateur.
-- **Ne donnez pas le mot de passe d'administrateur de l'ordinateur.** Scout n'en a pas besoin. Si une fenêtre le réclame, refusez et demandez pourquoi à Claude.
+- **Ne donnez pas le mot de passe d'administrateur de l'ordinateur.** Scout n'en a pas besoin. Si une fenêtre le réclame, refusez et demandez pourquoi à Claude. Une seule exception, plus tard : celle du trousseau de l'ordinateur, au moment où vous [branchez votre boîte aux alertes](guides/alertes.md#3-les-donner-à-scout).
 
 ## Ce qui est installé, et où
 
@@ -35,7 +35,7 @@ Deux réflexes à garder :
 | `uv` | Installer Scout et le mettre à jour | [Astral](https://docs.astral.sh/uv/), son éditeur |
 | Python 3.13 | Le langage dans lequel Scout est écrit. C'est une copie à part, qui ne change rien à celle de votre ordinateur | Version préparée par Astral, téléchargée par `uv` |
 | Scout | Le programme lui-même | [Sa page GitHub](https://github.com/G-RELIQUET/Scout) |
-| Une vingtaine de petites bibliothèques | Lire les sites, afficher le tableau de bord | [PyPI](https://pypi.org/), le catalogue public de Python |
+| Entre 25 et 30 petites bibliothèques | Lire les sites, afficher le tableau de bord, ranger le mot de passe de votre boîte aux alertes dans le trousseau de l'ordinateur | [PyPI](https://pypi.org/), le catalogue public de Python |
 | La commande `claude`, si elle manque ou date d'avant la version 2.1.273 | Parler à Claude. L'application Claude seule ne suffit pas à Scout | [Anthropic](https://code.claude.com/docs/fr/setup) |
 
 Sans la commande `claude`, l'ensemble occupe environ 160 Mo. Tout reste dans votre dossier personnel, désigné ici par `~`. `uv` ajoute aussi une ligne aux réglages de votre terminal, pour qu'il trouve la commande `scout`.
@@ -47,7 +47,7 @@ Sans la commande `claude`, l'ensemble occupe environ 160 Mo. Tout reste dans vot
 
 ## Votre première recherche
 
-1. Dans un terminal ([comment l'ouvrir](#installer-à-la-main)), tapez `scout run` et laissez cette fenêtre ouverte : c'est elle qui cherche.
+1. Dans [un terminal](#ouvrir-un-terminal), tapez `scout run` et laissez cette fenêtre ouverte : c'est elle qui cherche.
 2. Dans une autre fenêtre, tapez `scout dashboard`. Le tableau de bord s'ouvre dans votre navigateur. Lui aussi s'arrête quand on ferme sa fenêtre.
 3. Dans « Ma recherche », écrivez ce que vous cherchez en une phrase, par exemple « maison avec jardin à 15 km de Nantes, 350 000 € maximum ». Claude remplit le formulaire, vous corrigez, vous enregistrez. Vous pouvez aussi le remplir vous-même : seuls le type de bien, le lieu et le budget sont indispensables.
 4. Scout part chercher. Les annonces arrivent une à une dans « Nouveautés », sous « Déjà en ligne » pour commencer. Claude lit celles qui peuvent convenir : la phrase qui les résume arrive un peu après elles.
@@ -56,9 +56,21 @@ Scout va lentement, pour ne gêner aucun site : trois secondes entre deux pages,
 
 Pour regarder sans rien chercher, tapez `scout demo` : le même tableau de bord, sur des annonces inventées, sans laisser de trace.
 
+## Leboncoin, SeLoger, PAP et Bien'ici
+
+Scout n'ouvre jamais les pages de ces grands sites : ils refusent les robots. Leurs annonces lui arrivent par vous. Choisissez une façon, ou plusieurs :
+
+| Façon | Ce que vous faites | Ce que vous y gagnez |
+|---|---|---|
+| **Leurs alertes e-mail** | Une fois : créer une adresse Gmail réservée à cela, la brancher dans la page « Sources », puis créer vos alertes sur chaque site avec cette adresse. [Le guide pas à pas](guides/alertes.md) | Leurs nouvelles annonces arrivent seules, tant que Scout tourne. Une alerte en dit moins qu'une annonce : des critères restent « à vérifier » |
+| **L'extension du navigateur** | Une fois : l'ajouter à Chrome, Edge, Brave ou Opera. Ensuite, un clic sur l'icône de Scout devant une annonce. [Le guide pas à pas](guides/extension.md) | L'annonce entière, en une minute environ |
+| **Le copier-coller** | Dans la page « Ajouter une annonce », coller le texte d'une annonce | La même chose, avec n'importe quel navigateur |
+
+**Ne branchez pas votre boîte mail personnelle.** Un mot de passe de messagerie ouvre toute la boîte. Avec une adresse qui ne reçoit que des alertes, il n'y a rien d'autre à lire.
+
 ## Ce que Scout consomme
 
-Chercher ne consomme rien : c'est votre ordinateur qui ouvre les sites. Seul ce que Scout demande à Claude compte dans votre abonnement : lire une annonce, la résumer, la comparer à une autre qui lui ressemble, ou comprendre la recherche que vous écrivez en une phrase. Claude ne lit que les annonces qui peuvent vous convenir. Il n'y revient que si leur page change ou si vous changez vos souhaits.
+Chercher ne consomme rien : c'est votre ordinateur qui ouvre les sites. Seul ce que Scout demande à Claude compte dans votre abonnement : lire une annonce, la résumer, la comparer à une autre qui lui ressemble, comprendre la recherche que vous écrivez en une phrase, ou lire une alerte ou une annonce envoyée que Scout ne sait pas lire seul. Des annonces que Scout trouve sur les sites, Claude ne lit que celles qui peuvent vous convenir. Il n'y revient que si leur page change ou si vous changez vos souhaits.
 
 Mesuré le 24 décembre 2026 sur de vraies annonces, avec un abonnement Max : 96 annonces lues et 85 biens résumés en onze minutes, pour moins d'un point de la limite de 5 heures. Un abonnement Pro a une limite plus basse : la même lecture y prend une plus grande part. Les souhaits libres comptent aussi : avec vingt, le maximum, Claude écrit presque deux fois plus pour les mêmes annonces.
 
@@ -66,7 +78,7 @@ Les premiers jours sont les plus chargés, car Claude lit ce qui est déjà en l
 
 ## Les commandes de Scout
 
-Elles se tapent dans un terminal, la fenêtre où l'on écrit des commandes ([comment l'ouvrir](#installer-à-la-main)).
+Elles se tapent dans [un terminal](#ouvrir-un-terminal), la fenêtre où l'on écrit des commandes.
 
 | Commande | Effet |
 |---|---|
@@ -77,6 +89,14 @@ Elles se tapent dans un terminal, la fenêtre où l'on écrit des commandes ([co
 | `scout demo` | Montre Scout sur des annonces inventées |
 
 Le seuil d'arrêt et le rythme des passages se règlent, si besoin, dans un fichier `scout.yaml` à placer dans le dossier de vos données ([réglages possibles](architecture.md#réglages-techniques)). Scout le lit à son lancement.
+
+## Ouvrir un terminal
+
+- macOS : `Cmd` + `Espace`, tapez « Terminal », puis `Entrée`.
+- Windows : `Windows` + `X`, puis « Terminal » ou « Windows PowerShell ».
+- Linux : `Ctrl` + `Alt` + `T` sur la plupart des systèmes.
+
+Écrivez la commande, puis appuyez sur `Entrée`.
 
 ## Mettre à jour
 
@@ -93,6 +113,8 @@ Arrêtez d'abord Scout et son tableau de bord, avec `Ctrl` + `C` dans chaque fen
 > Désinstalle Scout en suivant https://github.com/G-RELIQUET/Scout.
 
 Il vous demandera séparément s'il faut effacer vos données, puis retirer `uv`. Vous pouvez aussi [tout enlever à la main](#tout-enlever-à-la-main).
+
+Si vous avez branché une boîte aux alertes, commencez par le tableau de bord : page « Sources », « Ne plus lire cette boîte ». Son mot de passe est alors effacé du trousseau de l'ordinateur.
 
 ## Quand ça bloque
 
@@ -111,6 +133,9 @@ Il vous demandera séparément s'il faut effacer vos données, puis retirer `uv`
 | Des annonces n'ont pas leur phrase de résumé | Claude ne les a peut-être pas encore lues : la page « État » dit s'il est en train de lire, et ce qui l'en empêche. Sinon, l'annonce n'a pas de description, Claude n'y est pas arrivé après trois essais, ou Scout a refusé sa phrase, par exemple pour un contact ou un chiffre qui n'est pas dans l'annonce |
 | Aucune annonce n'arrive | Regardez la page « État ». Scout est arrêté : tapez `scout run`. Sinon, votre recherche est peut-être trop stricte : l'onglet « Écartées par Scout » dit quel critère écarte le plus |
 | Un site a refusé Scout | Scout n'insiste pas. Il réessaie le lendemain, puis une fois par semaine. Les autres sites continuent |
+| Rien n'arrive de Leboncoin ou de SeLoger | La page « Sources » dit combien d'alertes sont arrivées de chaque site. Aucune : regardez les indésirables de la boîte, puis vérifiez que l'alerte est créée avec la bonne adresse ([guide](guides/alertes.md)) |
+| Votre boîte aux alertes refuse Scout | Lisez ce que dit la page « Sources ». Le plus souvent, il lui faut un mot de passe fait pour lui, pas celui de votre compte ([guide](guides/alertes.md)). Parfois, c'est un réglage à activer dans votre messagerie. Scout n'essaie plus tant que vous n'avez pas saisi de nouveau le mot de passe : une messagerie se bloque après trop d'essais |
+| L'extension dit que Scout ne répond pas | Votre tableau de bord est fermé. Tapez `scout dashboard`, puis cliquez de nouveau ([guide](guides/extension.md)) |
 | Scout ne donne plus de nouvelles | S'il vient de démarrer, attendez une minute. Sinon, lisez ce que dit sa fenêtre, fermez-la, puis tapez `scout run` |
 | Scout dit que son dossier a été déplacé | Remettez ce dossier à sa place, puis tapez `scout run`. Sans lui, Scout repart de zéro |
 | Un changement dans `scout.yaml` reste sans effet | Arrêtez Scout avec `Ctrl` + `C`, puis tapez `scout run` |
@@ -122,10 +147,7 @@ Vous pouvez aussi ouvrir un [ticket](https://github.com/G-RELIQUET/Scout/issues)
 
 ## Installer à la main
 
-1. **Ouvrez un terminal.**
-   - macOS : `Cmd` + `Espace`, tapez « Terminal », puis `Entrée`.
-   - Windows : `Windows` + `X`, puis « Terminal » ou « Windows PowerShell ».
-   - Linux : `Ctrl` + `Alt` + `T` sur la plupart des systèmes.
+1. **[Ouvrez un terminal](#ouvrir-un-terminal).**
 2. **Installez `uv`.** Collez la ligne de votre système, puis `Entrée`.
 
    macOS et Linux :
@@ -166,14 +188,19 @@ Pour mettre à jour, arrêtez Scout et son tableau de bord, puis retapez la lign
 
 ## Tout enlever à la main
 
-1. **Arrêtez Scout et son tableau de bord** avec `Ctrl` + `C` dans leurs fenêtres, puis tapez dans un terminal :
+1. **Vos branchements**, si vous en avez fait. Dans le tableau de bord :
+   - page « Sources », « Ne plus lire cette boîte » : le mot de passe de la boîte aux alertes est effacé du trousseau. Retirez-le aussi [chez Google](https://myaccount.google.com/apppasswords), ou dans votre messagerie ;
+   - page « Ajouter une annonce », « Délier » à côté de chaque navigateur, puis retirez l'extension de ce navigateur ([comment faire](guides/extension.md#la-retirer)).
+
+   Scout est déjà parti ? Cherchez « Scout » dans le trousseau de l'ordinateur : « Trousseaux d'accès » sur macOS, « Gestionnaire d'identification » sur Windows, « Mots de passe et clés » sur Linux.
+2. **Arrêtez Scout et son tableau de bord** avec `Ctrl` + `C` dans leurs fenêtres, puis tapez dans un terminal :
 
    ```sh
    uv tool uninstall scout-immo
    ```
 
-2. **Vos données.** Mettez à la corbeille le dossier indiqué [plus haut](#ce-qui-est-installé-et-où). Pour le trouver, collez son adresse, sans le dernier mot, dans le Finder (menu Aller, « Aller au dossier… »), ou dans la barre d'adresse de l'Explorateur sur Windows et du gestionnaire de fichiers sur Linux.
-3. **`uv` et sa copie de Python**, si vous ne vous en servez pas pour autre chose. `uv tool list` doit répondre `No tools installed`.
+3. **Vos données.** Mettez à la corbeille le dossier indiqué [plus haut](#ce-qui-est-installé-et-où). Pour le trouver, collez son adresse, sans le dernier mot, dans le Finder (menu Aller, « Aller au dossier… »), ou dans la barre d'adresse de l'Explorateur sur Windows et du gestionnaire de fichiers sur Linux.
+4. **`uv` et sa copie de Python**, si vous ne vous en servez pas pour autre chose. `uv tool list` doit répondre `No tools installed`.
 
    macOS et Linux :
 
@@ -191,7 +218,7 @@ Pour mettre à jour, arrêtez Scout et son tableau de bord, puis retapez la lign
    Remove-Item "$HOME\.local\bin\uv.exe", "$HOME\.local\bin\uvx.exe", "$HOME\.local\bin\uvw.exe"
    ```
 
-4. **Les dernières traces.** Sur macOS et Linux, supprimez les dossiers `~/.config/uv`, `~/.cache/uv` et `~/.local/share/uv`. Sur Windows, `%LOCALAPPDATA%\uv` et `%APPDATA%\uv`.
+5. **Les dernières traces.** Sur macOS et Linux, supprimez les dossiers `~/.config/uv`, `~/.cache/uv` et `~/.local/share/uv`. Sur Windows, `%LOCALAPPDATA%\uv` et `%APPDATA%\uv`.
 
    Il reste la ligne que `uv` a ajoutée aux réglages du terminal : `. "$HOME/.local/bin/env"`, dans `~/.zshrc`, `~/.profile` ou un fichier voisin. Gardez-la si `~/.local/bin` contient encore un programme, `claude` par exemple, car elle sert aussi à le trouver. Sinon, retirez-la, puis supprimez les fichiers `env` et `env.fish` de ce dossier, et `~/.config/fish/conf.d/uv.env.fish`. Sur Windows, la même précaution vaut pour l'entrée `.local\bin` de la variable `Path`.
 

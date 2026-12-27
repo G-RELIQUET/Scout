@@ -8,6 +8,7 @@ Les consignes envoyées à Claude, en Markdown, modifiables sans toucher au code
 | `read_page.md` | Tirer une annonce d'une page entière ou d'un texte collé, quand aucun lecteur ne la comprend | 4 |
 | `score_listing.md` | Donner un avis sur les souhaits exprimés en langage libre, et résumer le bien en une phrase | 4 |
 | `understand_search.md` | Transformer une phrase (« maison avec jardin près de Nantes, 350 000 € ») en critères à valider | 4 |
+| `read_alert.md` | Tirer une annonce de chaque carte d'une alerte e-mail, quand aucune règle ne la comprend | 5 |
 | `compare_listings.md` | Dire si deux annonces décrivent le même bien, en cas de doute | 6 |
 
 La forme de chaque réponse est imposée par `scout/brain/schemas.py`, qui la contrôle ensuite. Inutile de la décrire dans une consigne.
@@ -35,6 +36,8 @@ Dans ce que Claude reçoit, « @ » est écrit « (at) » : sans cela, Claude Co
    python -m tests.eval.reading --times 3 --model sonnet --effort medium   # Claude ne répond jamais deux fois pareil
    python -m tests.eval.injection       # annonces piégées, inventées
    python -m tests.eval.comparing       # paires d'annonces inventées : le même bien, ou deux
+   python -m tests.eval.alerts          # cartes d'alertes inventées : faits justes, et faux biens tirés d'une publicité
+   python -m tests.eval.alerts --traps --times 30   # cartes d'alertes piégées
    ```
 
    Une consigne réglée sur ses propres pièges paraît parfaite. Sur des paires jamais vues, trois versions successives de `compare_listings.md` ont encore confondu deux biens 21 fois sur 54, puis 11 fois sur 60, puis 5 fois sur 48. Écrivez donc des cas neufs pour la dernière mesure.

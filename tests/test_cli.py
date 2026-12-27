@@ -20,6 +20,7 @@ from scout.brain.runtime import Account, Claude
 from scout.core.agency import Agency, Look, Standing
 from scout.core.clock import SystemClock
 from scout.core.errors import (
+    TRIES_AGAIN,
     AlreadyRunningError,
     BrainReplyError,
     ClaudeMissingError,
@@ -28,6 +29,7 @@ from scout.core.errors import (
 )
 from scout.core.french import percent, when
 from scout.core.lock import is_held
+from scout.core.mailbox import MailboxStatus, mailbox_of
 from scout.core.paths import Home, prepare
 from scout.core.scope import Scope
 from scout.core.settings import ClaudeSettings, Settings
@@ -41,6 +43,7 @@ from scout.core.state import (
     RunReport,
     SourceInfo,
     SourceStatus,
+    TaskName,
     Window,
 )
 from scout.dashboard import app
@@ -117,7 +120,11 @@ def world(monkeypatch, home):
     monkeypatch.setattr(cli, "serve", serve)
     monkeypatch.setattr(cli, "is_held", is_held)
     monkeypatch.setattr(LoopState, "read", lambda self: answer("snapshot"))
-    monkeypatch.setattr(Runs, "latest", lambda self, limit=20: answer("runs")[:limit])
+
+    def latest(self, limit: int = 20, task: str | None = None) -> list[Run]:
+        return [run for run in answer("runs") if task in (None, run.task)][:limit]
+
+    monkeypatch.setattr(Runs, "latest", latest)
     monkeypatch.setattr(SystemClock, "now", lambda self: START)
     yield world
     scout = logging.getLogger("scout")
@@ -300,32 +307,132 @@ def test_status_says_what_the_loop_complains_about(world, ran_before, capsys):
     assert show_json(capsys)["problems"] == [missing]  # seen from here too: said once
 
 
-def test_status_lists_the_last_passes(world, ran_before, capsys):
+def test_status_lists_the_last_pass_of_each_task(world, ran_before, capsys):
+    """The mailbox is read every few minutes: its passes would hide all the others."""
     world.snapshot = RUNNING
     begun = [START - timedelta(hours=2 * n) for n in range(7)]
     failed = RunReport(errors=("Le site exemple ne répond pas.",))
     world.runs = [
         Run(7, "sites", begun[0]),
-        Run(6, "sites", begun[1], begun[1] + timedelta(minutes=5), RunOutcome.DONE,
+        Run(6, "agencies", begun[1], begun[1] + timedelta(minutes=5), RunOutcome.DONE,
             RunReport(found=1250, new=1, joined=3)),
-        Run(5, "sites", begun[2], begun[2] + timedelta(minutes=1), RunOutcome.FAILED, failed),
-        Run(4, "sites", begun[3], begun[3] + timedelta(hours=1), RunOutcome.TOO_LONG,
+        Run(5, "mailbox", begun[2], begun[2] + timedelta(minutes=1), RunOutcome.FAILED, failed),
+        Run(5, "mailbox", begun[2], begun[2], RunOutcome.DONE),  # nor this one
+        Run(4, "reading", begun[3], begun[3] + timedelta(hours=1), RunOutcome.TOO_LONG,
             RunReport(found=2)),
-        Run(3, "sites", begun[4], begun[4] + timedelta(days=3), RunOutcome.INTERRUPTED),
-        Run(2, "sites", begun[5], begun[5], RunOutcome.DONE),  # one too many
+        Run(3, "captures", begun[4], begun[4] + timedelta(days=3), RunOutcome.INTERRUPTED),
+        Run(2, "sites", begun[5], begun[5], RunOutcome.DONE),  # not the last one
     ]  # fmt: skip
     lines = show(capsys)
     start = lines.index("Derniers passages :")
     assert lines[start + 1 : -1] == [
         f"  sites, {when(begun[0], START)} : en cours",
-        f"  sites, {when(begun[1], START)} : terminé en 5\u00a0minutes, "
+        f"  agences locales, {when(begun[1], START)} : terminé en 5\u00a0minutes, "
         "1\u202f250 annonces trouvées, 1 nouvelle, 3 d'un bien déjà connu",
-        f"  sites, {when(begun[2], START)} : échec",
+        f"  boîte aux alertes, {when(begun[2], START)} : échec",
         "    Le site exemple ne répond pas.",
-        f"  sites, {when(begun[3], START)} : trop long, arrêté avant la fin, "
+        f"  lecture par Claude, {when(begun[3], START)} : trop long, arrêté avant la fin, "
         "2 annonces trouvées, 0 nouvelle",
-        f"  sites, {when(begun[4], START)} : interrompu",
+        f"  annonces envoyées, {when(begun[4], START)} : interrompu",
     ]
+
+
+@pytest.mark.parametrize("task", TaskName)
+def test_status_names_every_task_in_french(world, ran_before, capsys, task):
+    world.runs = [Run(1, task, START, START, RunOutcome.DONE)]
+    lines = show(capsys)
+    assert (
+        lines[lines.index("Derniers passages :") + 1].split(",")[0].strip()
+        == {
+            TaskName.SITES: "sites",
+            TaskName.AGENCIES: "agences locales",
+            TaskName.READING: "lecture par Claude",
+            TaskName.MAILBOX: "boîte aux alertes",
+            TaskName.CAPTURES: "annonces envoyées",
+        }[task]
+    )
+    world.snapshot = replace(RUNNING, working_on=(task,))
+    assert (
+        line(show(capsys), "État : ")
+        == {
+            TaskName.SITES: "en marche, recherche en cours",
+            TaskName.AGENCIES: "en marche, tour des agences locales en cours",
+            TaskName.READING: "en marche, lecture des annonces en cours",
+            TaskName.MAILBOX: "en marche, lecture de vos alertes en cours",
+            TaskName.CAPTURES: "en marche, lecture de vos envois en cours",
+        }[task]
+    )
+
+
+def test_status_says_how_the_mailbox_is_doing(world, home, ran_before, capsys):
+    """Never where it is: this text ends up in a ticket that everybody reads."""
+    assert "aux alertes" not in "\n".join(show(capsys))
+    assert show_json(capsys)["mailbox"] is None
+    kept, box = Store.open(home.database).mailbox, mailbox_of("mes-alertes@gmail.com")
+    kept.connect(box, START)
+    assert "Boîte aux alertes : pas encore lue" in show(capsys)
+    read_at = START - timedelta(hours=3)
+    kept.answered(box, read_at)
+    read = f"Boîte aux alertes : dernière lecture {when(read_at, START)}"
+    assert read in show(capsys)
+    asleep = "Cette boîte ne répond pas."
+    kept.failed(box, MailboxStatus.UNREACHABLE, asleep, START)  # Scout will try again
+    lines = show(capsys)
+    assert lines[lines.index(read) + 1] == f"  {asleep}"
+    assert not [text for text in lines if text.startswith("À corriger")]
+    data = show_json(capsys)
+    assert data["mailbox"] == {
+        "status": "unreachable",
+        "problem": asleep,
+        "read_at": "2026-12-23T06:00:00Z",
+    }
+    assert data["problems"] == []
+    kept.failed(box, MailboxStatus.REFUSED, "Ce mot de passe est refusé.", START)
+    lines = show(capsys)
+    problem = "Boîte aux alertes : ce mot de passe est refusé."
+    assert line(lines, "À corriger : ") == problem
+    assert sum("refusé" in text for text in lines) == 1
+    assert show_json(capsys)["problems"] == [problem]
+    said = "\n".join([*lines, json.dumps(show_json(capsys))])
+    assert "mes-alertes" not in said and "gmail" not in said
+
+
+@pytest.mark.parametrize(
+    ("change", "promises"),
+    [
+        ({}, 4),
+        ({"status": LoopStatus.PAUSED, "pause_reason": PauseReason.USER}, 0),
+        ({"status": LoopStatus.PAUSED, "pause_reason": PauseReason.FIVE_HOUR_LIMIT}, 0),
+        ({"status": LoopStatus.STOPPED}, 0),
+        ({"heartbeat_at": START - timedelta(hours=1)}, 0),
+    ],
+)
+def test_status_only_promises_what_a_running_scout_will_do(
+    world, home, ran_before, capsys, change, promises
+):
+    store, box = Store.open(home.database), mailbox_of("mes-alertes@gmail.com")
+    store.sources.register(
+        [SourceInfo(key="a", label="Agence A", home="https://a.example", kinds=frozenset())]
+    )
+    lost = f"Ce site ne répond pas. {TRIES_AGAIN}"
+    store.sources.failed("a", START, SourceStatus.UNREACHABLE, lost)
+    store.mailbox.connect(box, START)
+    asleep = f"Cette boîte ne répond pas. {TRIES_AGAIN} Si cela dure, ouvrez-la."
+    store.mailbox.failed(box, MailboxStatus.UNREACHABLE, asleep, START)
+    world.runs = [Run(1, "mailbox", START, START, RunOutcome.DONE, RunReport(errors=(asleep,)))]
+    unread = f"Jauge illisible. {TRIES_AGAIN}"
+    world.ruling = Ruling(permission=Permission.NO_CLAUDE, problem=unread)
+    world.snapshot = replace(RUNNING, **change)
+    said, for_programs = "\n".join(show(capsys)), show_json(capsys)
+    assert said.count(TRIES_AGAIN) == promises
+    told = [one for one in for_programs["problems"] if TRIES_AGAIN in one]
+    assert bool(told) is bool(promises), "Claude reads them to the user"
+    for problem in (
+        "Agence A : ce site ne répond pas.",
+        "Cette boîte ne répond pas.",
+        "illisible.",
+    ):
+        assert problem in said
 
 
 def test_status_counts_the_local_agencies(world, home, ran_before, capsys):
@@ -566,6 +673,7 @@ def test_status_for_programs(world, home, ran_before, capsys):
         "limits",
         "sites",
         "agencies",
+        "mailbox",
         "last_runs",
         "problems",
     ]

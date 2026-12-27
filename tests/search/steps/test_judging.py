@@ -7,6 +7,7 @@ import pytest
 
 from scout.core.criteria import Between, Criterion, Level
 from scout.core.errors import PageClosedError
+from scout.core.listing import Channel, Fact, ListingDraft, Origin
 from scout.core.pairs import Comparison, Judge, Likeness
 from scout.core.state import Texts
 from scout.core.verdict import Finding, Opinion, Outcome, wish_key
@@ -85,6 +86,38 @@ def test_a_wish_that_claude_never_spoke_of_says_why(world, site):
     assert said("waiting") == "« lumineux » : Claude ne s'est pas encore prononcé"
     assert said("unread") == said("unweighed")
     assert said("unread") == "« lumineux » : Claude n'a pas réussi à se prononcer"
+
+
+def test_an_alert_says_nothing_of_a_wish(world, site):
+    """« Pas encore » would be a promise: Scout never opens the pages of a big site."""
+
+    def seen(number: str) -> int:
+        """In an alert. Its home, not judged yet."""
+        said = {"price": 300_000, "city": "Nantes", "postcode": "44000"}
+        draft = ListingDraft(
+            source="leboncoin",
+            external_id=number,
+            channel=Channel.MAIL,
+            facts=tuple(Fact(name, value, Origin.ADDRESS) for name, value in said.items()),
+        )
+        return world.store.listings.save(draft, START).listing.property_id
+
+    world.search(at_most(400_000), id=1, wishes=("lumineux",))
+    alone, with_another = seen("2900000001"), seen("2900000002")
+    world.limit = 0
+    site.sell("A1")  # its page will be opened tomorrow
+    world.collect()
+    other = world.store.board.estate(with_another).listings[0]
+    found = Comparison(Likeness.SAME)
+    world.store.homes.settle(world.listing("A1"), other, found, Judge.RULES, START)
+    asyncio.run(judge_again(world.kit))
+
+    def said(home: int) -> str:
+        return world.store.matches.of(home)[1].judgments[-1].reason
+
+    assert said(alone) == "« lumineux » : une alerte n'en dit rien"
+    together = world.listing("A1").property_id
+    assert said(together) == "« lumineux » : Claude ne s'est pas encore prononcé"
 
 
 def test_a_wish_on_a_text_that_claude_may_not_read_is_left_to_the_user(world, site):

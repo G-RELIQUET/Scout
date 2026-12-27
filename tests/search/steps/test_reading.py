@@ -8,30 +8,44 @@ import pytest
 
 from scout.brain.compare_listings import Pair
 from scout.brain.prompts import AT_ONCE
-from scout.brain.schemas import Reading, Sheet, Weighing
+from scout.brain.schemas import PageRead, Reading, Sheet, Weighing
 from scout.brain.score_listing import Home
+from scout.core.capture import Capture, CaptureStatus
 from scout.core.criteria import Between, Criterion, Level
 from scout.core.errors import BrainReplyError, BudgetReachedError, StoreError
-from scout.core.listing import Fact, Origin, SaleForm
+from scout.core.listing import Channel, Fact, Kind, Origin, SaleForm, Transaction
+from scout.core.mailbox import AlertSeen, Card, Mailbox
 from scout.core.pairs import Comparison, Judge, Likeness
+from scout.core.portals import BY_KEY
 from scout.core.state import RunReport, Texts
 from scout.core.verdict import Finding, Opinion, Outcome, Verdict, wish_key
 from scout.search import rules
+from scout.search.mail.base import CardRead
 from scout.search.sources.base import Page
-from scout.search.steps import judge_again
+from scout.search.sources.text import facts
+from scout.search.steps import Reception, judge_again
 from scout.search.steps import reading as steps
 from scout.search.steps.judging import judge_property
-from scout.search.steps.reading import AT_A_STRETCH, CONTROL, Reader, ReadingPass
+from scout.search.steps.mailbox import keep_card
+from scout.search.steps.reading import AT_A_STRETCH, CONTROL, CONTROL_CARD, Reader, ReadingPass
+from scout.store.mailbox import TRIES as CARD_TRIES
 from scout.store.matches import TRIES, Matches
 from tests.search.steps.world import AT_LEAST_FOUR_ROOMS, DAY, HOUR, Site, World
 
 CALM, BRIGHT = "au calme", "lumineux"
 CONTROLLED = CONTROL.description.split()[0]
+assert CONTROL_CARD.split()[0] == CONTROLLED
 USELESS = BrainReplyError("Claude n'a pas donné de réponse utilisable.")
 
 
 def five_rooms(name: str) -> tuple[Fact, ...]:
     return (Fact("rooms", 5, Origin.TEXT, f"{name} : 5 pièces"),)
+
+
+def a_house(name: str, **facts: object) -> PageRead:
+    said = {"kind": Kind.HOUSE, "city": "Nantes", "price": 300_000, "rooms": 5} | facts
+    known = (Fact(key, value, Origin.TEXT, str(value)) for key, value in said.items())
+    return PageRead(f"Maison {name}", "", tuple(known))
 
 
 class Claude:
@@ -52,6 +66,7 @@ class Claude:
         )
         self.quotes: Callable[[str], str | None] = lambda name: f"{name} au calme"
         self.breaks: set[str] = set()  # wishes on which nothing can be asked
+        self.said: dict[str, PageRead | None] = {}  # of a page, or of a listing in an alert
         self.on: Callable[[str, list[str]], None] = lambda kind, names: None
 
     async def read(self, sheets: Sequence[Sheet]) -> dict[int, Reading]:
@@ -86,6 +101,20 @@ class Claude:
             if name not in self.leaves_out
         }
 
+    async def page(self, text: str) -> PageRead | None:
+        (name,) = await self._note("page", [Sheet("", text)])
+        if name in self.leaves_out:
+            raise USELESS
+        return self.said.get(name, a_house(name))
+
+    async def cards(self, texts: Sequence[str]) -> dict[int, PageRead]:
+        names = await self._note("cards", [Sheet("", text) for text in texts])
+        return {
+            place: self.said.get(name, a_house(name))
+            for place, name in enumerate(names)
+            if name not in self.leaves_out
+        }
+
     async def _note(self, kind: str, sheets: Sequence[Sheet]) -> list[str]:
         names = [sheet.description.split()[0] for sheet in sheets]
         self.questions.append((kind, names))
@@ -106,11 +135,16 @@ def claude() -> Claude:
     return Claude()
 
 
+def a_pass(world: World, claude: Claude) -> ReadingPass:
+    questions = Reader(claude.read, claude.compare, claude.weigh, claude.page, claude.cards)
+    return ReadingPass(world.kit, questions, Reception(world.kit))
+
+
 @pytest.fixture
 def reading(world: World, claude: Claude) -> ReadingPass:
     """One search: four rooms at least, and peace and quiet. No site gives the rooms."""
     world.search(AT_LEAST_FOUR_ROOMS, id=1, wishes=(CALM,))
-    return ReadingPass(world.kit, Reader(claude.read, claude.compare, claude.weigh))
+    return a_pass(world, claude)
 
 
 @pytest.fixture
@@ -118,7 +152,7 @@ def ruled(world: World, claude: Claude) -> ReadingPass:
     """The same pass with the real rules, that say why."""
     world.judge = rules.judge
     world.search(AT_LEAST_FOUR_ROOMS, id=1, wishes=(CALM,))
-    return ReadingPass(world.kit, Reader(claude.read, claude.compare, claude.weigh))
+    return a_pass(world, claude)
 
 
 def online(world: World, site: Site, *names: str, text: str = "maison de ville", **states) -> None:
@@ -895,10 +929,161 @@ def test_only_the_texts_that_their_sites_let_are_shown(tmp_path, claude):
         advert = site.sell(f"A{number}", year_built=1998, price=300_000 + number)
         advert.description = f"A{number} : maison de ville."
     assert world.collect().joined == 1
-    reading = ReadingPass(world.kit, Reader(claude.read, claude.compare, claude.weigh))
+    reading = a_pass(world, claude)
     assert run(reading) == RunReport(read=2, weighed=1)
     assert "A2 : maison de ville." in claude.homes["A1"].sheet.description
     world.store.sources.lets("deux", Texts.NOT_BY_AI)  # it has changed its mind
     judged_again(world, wishes=(CALM, BRIGHT))
     assert run(reading) == RunReport(weighed=1)
     assert claude.homes["A1"].sheet.description == "A1 : maison de ville."
+
+
+# --- What the user sends, and the alerts --------------------------------------------
+
+
+def send(world: World, name: str) -> Capture:
+    """A text that no rule could read."""
+    captures, words = world.store.captures, f"{name} {CALM}, de belles pièces."
+    sent = captures.add(Channel.PASTE, words, world.clock.now())
+    captures.leave_to_claude(sent, words)
+    return captures.get(sent)
+
+
+ALERTS = Mailbox(address="mes.alertes@exemple.fr", server="imap.exemple.fr")
+
+
+def alert(world: World, *names: str, portal: str = "pap") -> None:
+    """One of today, with these listings that no rule could read."""
+    mailbox, now = world.store.mailbox, world.clock.now()
+    if mailbox.state() is None:
+        mailbox.connect(ALERTS, now)
+    cards = [Card(text=f"{name}\nMaison", url=f"https://www.pap.fr/{name}") for name in names]
+    uid = 1 + len(mailbox.alerts(now - DAY))
+    mailbox.saw(ALERTS, 1, uid, portal=portal, sent_at=now, cards=cards)
+
+
+def seen(world: World) -> AlertSeen:
+    """What came of the last alert."""
+    return world.store.mailbox.alerts(world.clock.now() - DAY)[0]
+
+
+def test_what_the_user_sends_goes_ahead_of_all_the_rest(world, site, claude, reading):
+    """A page sent while Claude reads waits for a single answer."""
+    online(world, site, "A1")
+    first, later = send(world, "first"), []
+    claude.on = lambda kind, names: kind == "read" and later.append(send(world, "later"))
+    assert run(reading) == RunReport(read=3, weighed=3)
+    kinds = [(kind, names) for kind, names in claude.questions if kind != "weigh"]
+    assert kinds == [("page", ["first"]), ("read", ["A1"]), ("page", ["later"])]
+    for sent in (first, *later):
+        read = world.store.captures.get(sent.id)
+        assert read.status is CaptureStatus.READ
+        assert world.store.listings.get(read.listing_id).known.rooms == 5
+
+
+def test_a_text_without_any_home_is_refused_not_asked_about_again(world, claude, reading):
+    sent = send(world, "recipe")
+    claude.said["recipe"] = None
+    assert run(reading) == RunReport()
+    assert claude.questions == [("page", ["recipe"])]
+    refused = world.store.captures.get(sent.id)
+    assert refused.status is CaptureStatus.FAILED
+    assert "pas trouvé d'annonce" in refused.problem
+
+
+def test_a_page_that_claude_never_reads_is_given_up_and_the_others_are_read(
+    world, site, claude, reading
+):
+    online(world, site, "A1")
+    odd, sound = send(world, "odd"), send(world, "sound")
+    claude.leaves_out.add("odd")
+    assert run(reading) == RunReport(read=2, weighed=2)
+    assert claude.names("page") == sorted([*["odd"] * TRIES, *[CONTROLLED] * TRIES, "sound"])
+    assert "n'a pas réussi" in world.store.captures.get(odd.id).problem
+    assert world.store.captures.get(sound.id).status is CaptureStatus.READ
+
+
+@pytest.mark.parametrize("found", [True, False])
+def test_a_page_is_not_to_blame_when_claude_reads_none(world, site, claude, reading, found):
+    """The rest is done all the same, then the pass fails: the page keeps its tries."""
+    online(world, site, "A1")
+    sent = send(world, "first")
+    claude.leaves_out.add("first")
+    if found:
+        claude.leaves_out.add(CONTROLLED)
+    else:  # an answer, but nothing in an ordinary listing
+        claude.said[CONTROLLED] = None
+    with pytest.raises(BrainReplyError):
+        run(reading)
+    assert claude.about("read") == [["A1"]]
+    assert claude.about("page") == [["first"], [CONTROLLED]]
+    waiting = world.store.captures.get(sent.id)
+    assert (waiting.status, waiting.tries) == (CaptureStatus.WAITING, 0)
+
+
+def test_the_listings_of_an_alert_are_read_together(world, claude, reading):
+    alert(world, "one", "two")
+    assert reading.wanted()
+    assert run(reading) == RunReport(read=2)
+    assert claude.questions == [("cards", ["one", "two"])]
+    assert (seen(world).found, seen(world).unread, seen(world).waiting) == (2, 0, 0)
+    (listing,) = world.store.listings.at("https://www.pap.fr/one")
+    assert (listing.title, listing.channel) == ("Maison one", Channel.MAIL)
+    assert (listing.known.price, listing.known.rooms) == (300_000, 5)
+    assert {fact.origin for fact in listing.facts} == {Origin.ADDRESS}
+    assert world.asked == []
+
+
+def test_what_an_alert_says_in_a_sentence_is_read_too(world, claude, ruled):
+    """Claude finds the rooms there, and says what it thinks of the wish. Without the page, a home
+    has no score, and what is missing may still be found."""
+    known = {"kind": Kind.HOUSE, "city": "Nantes", "price": 300_000}
+    said = CardRead(title="Maison", facts=facts(Origin.ADDRESS, **known))
+    words = "one, une maison lumineuse au fond d'une impasse, avec un jardin et de belles pièces."
+    card = Card(text=f"Maison\nNantes\n300 000 €\n{words}", url="https://www.pap.fr/one")
+    claude.finding = Finding.UNKNOWN
+    keep_card(world.kit, BY_KEY["pap"], card, said, world.clock.now())
+    assert ruled.wanted()
+    assert run(ruled) == RunReport(read=1, weighed=1)
+    (listing,) = world.store.listings.at("https://www.pap.fr/one")
+    assert (listing.description, listing.known.rooms) == (words, 5)
+    verdict = world.store.matches.of(listing.property_id)[1]
+    reasons = {one.key: one.reason for one in verdict.judgments}
+    assert reasons[wish_key(CALM)] == f"« {CALM} » : rien trouvé dans son texte"
+    assert (verdict.outcome, verdict.score) == (Outcome.KEPT, None)
+    assert (world.asked, ruled.wanted()) == ([], False)
+
+
+@pytest.mark.parametrize(
+    ("facts", "unread"),
+    [
+        ({"transaction": Transaction.RENT}, 0),  # nothing is missing
+        ({"kind": Kind.OTHER}, 0),
+        ({"city": "", "price": 1}, None),
+    ],
+)
+def test_a_listing_of_an_alert_that_scout_does_not_keep(world, claude, reading, facts, unread):
+    alert(world, "one", "two")
+    if unread is None:  # too little to know which home it is
+        said = tuple(one for one in a_house("one").facts if one.name in ("kind", "rooms"))
+        claude.said["one"] = PageRead("Maison", "", said)
+    else:
+        claude.said["one"] = a_house("one", **facts)
+    assert run(reading) == RunReport(read=1)
+    assert (seen(world).found, seen(world).unread, seen(world).waiting) == (1, unread is None, 0)
+
+
+def test_the_alert_of_a_site_that_this_scout_does_not_know(world, claude, reading):
+    alert(world, "one", portal="inconnu")
+    assert run(reading) == RunReport()
+    assert (seen(world).found, seen(world).unread, seen(world).waiting) == (0, 1, 0)
+
+
+def test_a_listing_of_an_alert_that_claude_never_reads_is_given_up(world, claude, reading):
+    alert(world, "odd", "sound")
+    claude.leaves_out.add("odd")
+    assert run(reading) == RunReport(read=1)
+    alone = [names for names in claude.about("cards") if names != ["odd", "sound"]]
+    assert alone == [["odd"], [CONTROLLED]] * CARD_TRIES
+    assert (seen(world).found, seen(world).unread, seen(world).waiting) == (1, 1, 0)
+    assert not reading.wanted()

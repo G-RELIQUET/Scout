@@ -46,6 +46,8 @@ class TaskName(StrEnum):
     SITES = "sites"  # looks for listings
     READING = "reading"  # has Claude read them, and weigh them
     AGENCIES = "agencies"  # goes round the sites of the local agencies
+    MAILBOX = "mailbox"  # reads the alerts that the big sites have sent
+    CAPTURES = "captures"  # reads what the user sends
 
 
 HEARTBEAT_LOST_AFTER = timedelta(seconds=90)
@@ -80,7 +82,7 @@ class ControlKind(StrEnum):
     RUN_NOW = "run_now"
     SEARCH_CHANGED = "search_changed"
     HOMES_CHANGED = "homes_changed"  # the user has separated listings, or put them back together
-    TEST_MAILBOX = "test_mailbox"  # answered from milestone 5
+    TEST_MAILBOX = "test_mailbox"  # the user has just connected it, and waits for an answer
     UNKNOWN = "unknown"  # asked by a newer Scout. Never asked by this one
 
     @classmethod

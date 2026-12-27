@@ -22,6 +22,7 @@ from scout.core.errors import (
 from scout.core.listing import Channel, Origin, PricePoint
 from scout.core.state import RunReport, SourceStatus
 from scout.core.verdict import Outcome
+from scout.search.steps import judge_property
 from tests.fakes import START
 from tests.search.steps.world import AT_LEAST_FOUR_ROOMS, DAY, HOUR, NANTES_AND_REZE, REZE, Site
 
@@ -123,14 +124,34 @@ def test_a_listing_kept_by_the_user_is_followed_whatever_its_verdict(world, site
 
 
 @pytest.mark.parametrize("whole_page", [False, True])
-def test_a_listing_sent_by_the_user_is_never_opened(world, site, whole_page):
-    advert = site.sell("A1")
-    sent = replace(site.read_address(advert.url), channel=Channel.EXTENSION)
-    world.store.listings.save(sent, START, whole_page=whole_page)
-    for _ in range(2):
+@pytest.mark.parametrize("channel", [Channel.EXTENSION, Channel.PASTE, Channel.MAIL])
+def test_a_listing_sent_by_the_user_is_neither_opened_nor_withdrawn(
+    world, site, channel, whole_page
+):
+    """Its site is one that Scout reads, and doesn't list it."""
+    site.sell("B1")
+    lead = site.read_address(site.sell("A1").url)
+    del site.adverts["A1"]
+    world.store.listings.save(replace(lead, channel=channel), START, whole_page=whole_page)
+    for _ in range(3):
         world.collect(after=DAY + HOUR)
         assert world.outcomes("A1") == {1: Outcome.TO_CHECK}
-        assert world.asked == []
+    assert set(world.asked) == {"B1"}
+
+
+@pytest.mark.parametrize("whole_page", [False, True])
+def test_a_listing_sent_by_the_user_is_followed_once_its_site_lists_it(world, site, whole_page):
+    lead = site.read_address(site.sell("A1").url)
+    sent = replace(lead, channel=Channel.EXTENSION)
+    saved = world.store.listings.save(sent, START, whole_page=whole_page).listing
+    judge_property(world.kit, saved.property_id)
+    world.collect(after=DAY + HOUR)
+    assert (world.listing("A1").channel, world.asked) == (Channel.SITE, ["A1"])
+    site.adverts.clear()
+    site.sell("B1")
+    for _ in range(3):
+        world.collect(after=DAY + HOUR)
+    assert "A1" not in world.online()
 
 
 def test_a_search_changed_during_a_pass_counts_at_once(world, site):

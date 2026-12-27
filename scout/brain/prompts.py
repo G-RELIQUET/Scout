@@ -23,7 +23,7 @@ LONGEST = 8_000
 """Characters of one description. Beyond, it no longer speaks of the home."""
 
 _LONGEST_TITLE = 300
-_LIKE_OURS = re.compile(r"(?:[=\uff1d\ufe66\ua78a\u2550\u2261\u2a75][^\S\n]?){2,}")
+_LIKE_OURS = re.compile(r"(?:[=\uff1d\ufe66\ua78a\u2550\u2261\u2a75][\ufe0e\ufe0f]?[^\S\n]?){2,}")
 """A row of « = », or of signs that look like it, as in the lines of ``numbered``."""
 
 

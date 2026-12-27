@@ -63,13 +63,15 @@ COUNTED: Mapping[str, re.Pattern[str]] = {
     "rooms": any_of(
         r"[tf] ?\d{1,2}",
         r"(?:appartement|bien|logement|maison)s? (?:de )?type \d{1,2}",  # a socket has one too
-        "pieces?",
+        "p(?:ieces?|ces?)?",  # « 5 p », « 3P », « 8 pces »
         "studio",
         "chambres?",
         "salon",
         "sejour",
     ),
-    "bedrooms": any_of("ch", "chambres?", "couchages?", "espaces? (?:nuit|parental)", "suites?"),
+    "bedrooms": any_of(
+        "ch(?:bres?)?", "chambres?", "couchages?", "espaces? (?:nuit|parental)", "suites?"
+    ),
     "bathrooms": any_of(_BATHROOMS),
     "parking_spaces": any_of(_PARKING, "emplacements?", "vehicules?", "voitures?"),
 }
@@ -141,16 +143,24 @@ CHOICES: Mapping[str, Mapping[Any, re.Pattern[str]]] = {
     },
     "transaction": {
         Transaction.RENT: any_of(
-            "a louer", "charges comprises", "locations?", "loyers?", "par mois"
+            "a louer",
+            "charges comprises",
+            "(?:co)?locations?",
+            "loyers?",
+            "par mois",
+            "/ ?mois",
+            "cc",
         ),
         Transaction.SALE: any_of("a vendre", "achat", "prix", "vend", "vente", "vendue?s?"),
     },
     "kind": {
         Kind.HOUSE: any_of(
-            "bastide|chalet|chateau|demeure|ferme|fermette|hotel particulier|longere",
+            "bastide|batisse|chalet|chateau|chaumiere|demeure",
+            "(?<!box )(?<!garage )(?<!parking )ferme|fermette",
+            "hotel particulier|longere",
             r"maison\w*|manoir|mas|pavillon|propriete|villa",
         ),
-        Kind.APARTMENT: any_of(r"appart(?:ement)?s?|duplex|loft|studio|triplex|[tf] ?\d"),
+        Kind.APARTMENT: any_of(r"appart(?:ement)?s?|app?ts?|duplex|loft|studio|triplex|[tf] ?\d"),
         Kind.LAND: any_of("parcelles?|terrains?"),
         # « Dans un petit immeuble », « au pied de l'immeuble »: a flat is in one.
         Kind.BUILDING: any_of("(?<!un )(?<!petit )(?<!l')(?<!cet )immeubles?"),

@@ -19,7 +19,7 @@ from scout.core.verdict import Finding, Judgment, Outcome, Verdict
 from scout.dashboard.api import install
 from scout.dashboard.api.tools import Tools
 from scout.store import Store
-from tests.fakes import START, FakeBrain, FakeClock, a_listing, a_search
+from tests.fakes import START, FakeBrain, FakeClock, FakeVault, a_listing, a_search
 
 SETTINGS = Settings(
     claude=ClaudeSettings(five_hour_max_percent=70, weekly_max_percent=60),
@@ -43,6 +43,7 @@ class Outside:
     loop_runs: bool = False
     web: Callable[[httpx2.Request], httpx2.Response] = _nowhere
     brain: FakeBrain = field(default_factory=FakeBrain)
+    vault: FakeVault = field(default_factory=FakeVault)
 
 
 @pytest.fixture
@@ -74,6 +75,7 @@ def client(store, clock, outside) -> Iterator[TestClient]:
             loop_is_running=lambda: outside.loop_runs,
             web=web,
             brain=outside.brain,
+            vault=outside.vault,
         )
         install(app, tools)
         with TestClient(app) as client:

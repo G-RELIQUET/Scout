@@ -18,7 +18,13 @@ STYLES = sorted(STATIC.glob("*.css"))
 EVERYTHING = [*HTML, *SCRIPTS, *STYLES, *sorted(STATIC.glob("*.svg"))]
 
 SVG = "http://www.w3.org/2000/svg"  # a name, not an address that is opened
-LICENCE = "https://www.openstreetmap.org/copyright"  # a link, that of the list of agencies
+LINKS = (
+    "https://www.openstreetmap.org/copyright",  # the licence of the list of agencies
+    "https://accounts.google.com/signup",  # where one makes the address for the alerts
+    "https://myaccount.google.com/apppasswords",  # where Gmail makes a password for a program
+    "https://myaccount.google.com/signinoptions/two-step-verification",  # what it asks for first
+)
+"""Opened by a click of the user alone, in another tab. Any other address comes from the API."""
 
 RAW_HTML = re.compile(
     r"\b(?:inner|outer)HTML\s*\+?=|insertAdjacentHTML\(|\bdocument\.write|setHTMLUnsafe\("
@@ -39,7 +45,9 @@ def test_every_page_and_what_they_share_are_there():
 
 @named(EVERYTHING)
 def test_nothing_comes_from_elsewhere(file):
-    text = file.read_text(encoding="utf-8").replace(SVG, "").replace(f'"{LICENCE}"', "")
+    text = file.read_text(encoding="utf-8").replace(SVG, "")
+    for link in LINKS:
+        text = text.replace(f'"{link}"', "")
     assert re.findall(r"(?:https?:)?//[\w.-]+\.[a-z]{2,}[^\s\"']*", text) == []
 
 

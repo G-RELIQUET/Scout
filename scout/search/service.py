@@ -13,7 +13,9 @@ from typing import Any
 from scout.brain.calls import Asks, Brain
 from scout.brain.compare_listings import compare_listings
 from scout.brain.guard import Guard
+from scout.brain.read_alert import read_cards
 from scout.brain.read_listing import read_listings
+from scout.brain.read_page import read_page
 from scout.brain.runtime import Claude
 from scout.brain.score_listing import weigh_listings
 from scout.core.clock import Clock, SystemClock
@@ -22,23 +24,28 @@ from scout.core.geo import load_towns
 from scout.core.lock import FolderLock
 from scout.core.paths import Home
 from scout.core.scope import Scope
+from scout.core.secrets import Keychain
 from scout.core.settings import ClaudeSettings, Settings
 from scout.core.state import Control, ControlKind, PauseReason, TaskName
 from scout.search.fetch import Web
 from scout.search.group import compare
 from scout.search.local import READERS
 from scout.search.local.directory import load_agencies
-from scout.search.loop import Handler, Loop, Task
+from scout.search.loop import TICK, Handler, Loop, Task
+from scout.search.mail.imap import open_folder
 from scout.search.rules import judge, nowhere, scope_of
 from scout.search.sources import SOURCES
 from scout.search.sources.base import Source
 from scout.search.sources.city_page import TownSource
 from scout.search.steps import (
     AgencyTour,
+    CapturePass,
     Doors,
     Kit,
+    MailboxPass,
     Reader,
     ReadingPass,
+    Reception,
     aside,
     collect,
     is_welcome,
@@ -94,6 +101,8 @@ def assemble(
     claude = Claude(home.empty)
     guard = Guard(claude, settings.claude, clock)
     brain = Brain(claude, guard, store.brain_calls, clock)
+    every = timedelta(minutes=settings.search.mailbox_minutes)
+    mailbox = MailboxPass(kit, Keychain(), open_folder, every=every)
     loop = Loop(
         store,
         guard,
@@ -103,10 +112,12 @@ def assemble(
             SOURCES,
             web,
             reader(brain, settings.claude),
-            AgencyTour(kit, web, READERS, load_agencies),
+            Reception(kit, SOURCES, READERS),
+            tour=AgencyTour(kit, web, READERS, load_agencies),
+            mailbox=mailbox,
         ),
         clock,
-        handlers(kit, SOURCES),
+        handlers(kit, SOURCES, mailbox),
         settings=settings,
         say=say,
         still_ours=still_ours,
@@ -120,6 +131,8 @@ def reader(brain: Asks, settings: ClaudeSettings) -> Reader:
         read=partial(read_listings, brain, model=settings.reading_model),
         compare=partial(compare_listings, brain, model=settings.reading_model),
         weigh=partial(weigh_listings, brain, model=settings.scoring_model),
+        page=partial(read_page, brain, model=settings.reading_model),
+        cards=partial(read_cards, brain, model=settings.reading_model),
     )
 
 
@@ -129,14 +142,16 @@ def tasks(
     sources: Sequence[Source | TownSource],
     web: Doors,
     reader: Reader,
+    reception: Reception,
+    *,
     tour: AgencyTour | None = None,
+    mailbox: MailboxPass | None = None,
 ) -> tuple[Task, ...]:
-    """What the loop does. Milestone 5 adds the mailbox and what the user sends.
-
-    Without a ``tour``, the local agencies are left alone.
+    """What the loop does. Without a ``tour``, the local agencies are left alone. Without a
+    ``mailbox``, so are the alerts.
     """
-    reading = ReadingPass(kit, reader)
-    found = (
+    reading, captures = ReadingPass(kit, reader, reception), CapturePass(kit, reception)
+    found = [
         Task(
             name=TaskName.SITES,
             label="Visite des sites",
@@ -144,36 +159,59 @@ def tasks(
             at_most=timedelta(hours=2),
             run=partial(collect, kit, sources, web),
         ),
+        Task(  # the user is waiting for these two in front of their screen
+            name=TaskName.CAPTURES,
+            label="Lecture de vos envois",
+            every=TICK,
+            at_most=timedelta(minutes=10),
+            run=captures.run,
+            wanted=captures.wanted,
+        ),
         Task(
             name=TaskName.READING,
             label="Lecture des annonces",
-            every=timedelta(minutes=1),
+            every=2 * TICK,
             at_most=timedelta(hours=1),
             run=reading.run,
             needs_claude=True,
             wanted=reading.wanted,
             wind_down=reading.wind_down,
         ),
-    )
-    if tour is None:
-        return found
-    agencies = Task(
-        name=TaskName.AGENCIES,
-        label="Tour des agences locales",
-        every=timedelta(minutes=1),
-        at_most=timedelta(hours=2),
-        run=tour.run,
-        wanted=tour.wanted,
-    )
-    return (*found, agencies)
+    ]
+    if tour is not None:
+        found.append(
+            Task(
+                name=TaskName.AGENCIES,
+                label="Tour des agences locales",
+                every=timedelta(minutes=1),
+                at_most=timedelta(hours=2),
+                run=tour.run,
+                wanted=tour.wanted,
+            )
+        )
+    if mailbox is not None:
+        found.append(
+            Task(
+                name=TaskName.MAILBOX,
+                label="Lecture des alertes",
+                every=timedelta(minutes=1),
+                at_most=timedelta(minutes=30),
+                run=mailbox.run,
+                wanted=mailbox.wanted,
+            )
+        )
+    return tuple(found)
 
 
-def handlers(kit: Kit, sources: Sequence[Source | TownSource]) -> dict[ControlKind, Handler]:
+def handlers(
+    kit: Kit, sources: Sequence[Source | TownSource], mailbox: MailboxPass | None = None
+) -> dict[ControlKind, Handler]:
     """The requests of the dashboard that the loop doesn't know by itself."""
-    return {
+    found = {
         ControlKind.SEARCH_CHANGED: partial(_search_changed, kit, sources),
         ControlKind.HOMES_CHANGED: partial(_homes_changed, kit),
     }
+    return found if mailbox is None else {**found, ControlKind.TEST_MAILBOX: mailbox.test}
 
 
 async def _search_changed(

@@ -10,7 +10,7 @@ from scout.store.controls import Controls
 from tests.fakes import START
 
 PAUSE, RESUME, CHANGED = ControlKind.PAUSE, ControlKind.RESUME, ControlKind.SEARCH_CHANGED
-MAILBOX = ControlKind.TEST_MAILBOX
+MAILBOX, NOW = ControlKind.TEST_MAILBOX, ControlKind.RUN_NOW
 LATER = START + timedelta(minutes=1)
 
 
@@ -50,12 +50,12 @@ def test_a_request_of_a_newer_scout_does_not_block_those_behind_it(tmp_path):
 
 
 def test_the_same_request_is_not_left_twice_in_a_row_while_it_waits(controls):
-    first = controls.ask(MAILBOX, START, {"folder": "Alertes", "why": "essai"})
-    assert controls.ask(MAILBOX, LATER, {"why": "essai", "folder": "Alertes"}) == first
+    first = controls.ask(NOW, START, {"task": "sites", "why": "essai"})
+    assert controls.ask(NOW, LATER, {"why": "essai", "task": "sites"}) == first
     assert controls.get(first).asked_at == START
     others = {
-        controls.ask(MAILBOX, LATER, {"folder": "Autres", "why": "essai"}),
-        controls.ask(MAILBOX, LATER),
+        controls.ask(NOW, LATER, {"task": "agences", "why": "essai"}),
+        controls.ask(NOW, LATER),
         controls.ask(RESUME, LATER),
     }
     assert len(others | {first}) == 4
@@ -69,6 +69,13 @@ def test_a_search_changed_again_is_looked_at_again(controls):
     """The loop may have read it before this change, and not have answered yet."""
     first = controls.ask(CHANGED, START, {"search_id": 3})
     assert controls.ask(CHANGED, LATER, {"search_id": 3}) != first
+    assert len(controls.waiting()) == 2
+
+
+def test_a_mailbox_connected_again_is_tried_again(controls):
+    """With another password maybe, while the loop was trying the one before."""
+    first = controls.ask(MAILBOX, START)
+    assert controls.ask(MAILBOX, LATER) != first
     assert len(controls.waiting()) == 2
 
 

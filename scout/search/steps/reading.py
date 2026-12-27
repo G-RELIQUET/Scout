@@ -1,5 +1,6 @@
 """Steps 5, 6 and 8: descriptions read by Claude, listings that only their texts can tell
-apart, then homes held against the free wishes.
+apart, then homes held against the free wishes. And what no rule could read: a page that the
+user has sent, a listing of an alert.
 
 One question at a time, each about several listings. What Claude answers is saved and judged
 at once, so that a pass may end after any of them: the next one starts again from the database.
@@ -15,19 +16,23 @@ from typing import Generic, TypeVar
 from scout.brain.compare_listings import Pair, how_many_pairs, worth_asking
 from scout.brain.prompts import AT_ONCE, how_many
 from scout.brain.proofs import quoted
-from scout.brain.schemas import UNUSABLE, Reading, Sheet, Weighing
+from scout.brain.schemas import UNUSABLE, PageRead, Reading, Sheet, Weighing
 from scout.brain.score_listing import Home
+from scout.core.capture import Capture
 from scout.core.criteria import Search
 from scout.core.errors import BrainReplyError, ScoutError
 from scout.core.home import as_one
 from scout.core.listing import Listing, Origin, strongest
+from scout.core.mailbox import CardToRead
 from scout.core.pairs import Comparison, Likeness
 from scout.core.state import RunReport
 from scout.core.verdict import Finding, Opinion
 from scout.search.reasons import in_a_line
+from scout.search.steps.captures import Reception
 from scout.search.steps.grouping import find_home, settle
 from scout.search.steps.judging import for_sale, judge_property
 from scout.search.steps.kit import Kit, aside
+from scout.search.steps.mailbox import keep_answer
 
 log = logging.getLogger(__name__)
 
@@ -37,6 +42,8 @@ AT_A_STRETCH = timedelta(minutes=30)
 CONTROL = Sheet("Maison", "Maison de 5 pièces avec jardin.")
 """An invented listing, that Claude can always read when it is at work."""
 CONTROL_PAIR = Pair(CONTROL, CONTROL, ("Maison, 5 pièces", "Maison, 5 pièces"))
+CONTROL_CARD = "Maison 5 pièces 112 m²\nNantes (44000)\n300 000 €"
+CONTROL_PAGE = f"{CONTROL_CARD}\n\nMaison de 5 pièces avec jardin, au calme."
 
 T = TypeVar("T")  # something that waits for Claude
 S = TypeVar("S")  # how it is shown
@@ -50,6 +57,8 @@ class Reader:
     read: Callable[[Sequence[Sheet]], Awaitable[Mapping[int, Reading]]]
     compare: Callable[[Sequence[Pair]], Awaitable[Mapping[int, Comparison]]]
     weigh: Callable[[Sequence[Home], Sequence[str]], Awaitable[Mapping[int, Weighing]]]
+    page: Callable[[str], Awaitable[PageRead | None]]
+    cards: Callable[[Sequence[str]], Awaitable[Mapping[int, PageRead | None]]]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -75,10 +84,11 @@ class _Candidate:
 class ReadingPass:
     """A task of the loop, which never runs twice at once."""
 
-    def __init__(self, kit: Kit, reader: Reader) -> None:
+    def __init__(self, kit: Kit, reader: Reader, reception: Reception) -> None:
         self._kit = kit
         self._store = kit.store
         self._reader = reader
+        self._reception = reception
         self._ending = False
         self._read = self._joined = self._weighed = 0  # by the pass in progress
 
@@ -92,6 +102,8 @@ class ReadingPass:
     async def run(self) -> RunReport:
         """Read, compare and weigh in turn, the news first, until nothing waits any more.
 
+        - A page that the user has just sent goes ahead of any other question: they are waiting
+          for it in front of their screen.
         - A listing that was read is judged at once, with what its text says. Its home is then
           weighed for each search that still wants it: one that is discarded costs nothing.
         - Two listings that rules can't tell apart are compared, when somebody may look at them
@@ -103,34 +115,63 @@ class ReadingPass:
         - A home whose sentence was refused is asked about alone as well, once: Claude lends it
           at times what the others have.
         - A search that Claude can't answer about, for one of its wishes, doesn't keep the
-          others waiting, nor do two listings that it can't compare: the pass fails once it has
-          done all the rest.
+          others waiting, nor does a page, an alert or a pair of listings: the pass fails once it
+          has done all the rest.
         - Raises what ``Brain.ask`` raises when nothing can be asked: the limit is reached,
           nobody is signed in. What was answered before is already saved.
         """
         self._ending, self._read, self._joined, self._weighed = False, 0, 0, 0
         until, busy = self._kit.clock.now() + AT_A_STRETCH, True
-        failures: dict[int | None, Exception] = {}  # by search. None: the pairs of listings
+        failures: dict[str, Exception] = {}  # by what was asked about
         while busy and self._kit.clock.now() < until:
-            busy = await self._read_some()
+            busy = await self._read_the_sent(failures)
+            busy = await self._read_some() or busy
             searches = await aside(self._store.searches.all, active_only=True)
-            rest = {None: self._compare_some}
-            rest |= {one.id: partial(self._weigh_some, one) for one in searches}
-            for key, ask in rest.items():
-                if key in failures:
-                    continue
-                try:
-                    busy = await ask() or busy
-                except Exception as error:
-                    if _claude_is_out(error):
-                        raise
-                    log.warning("%s", error if key is None else f"search {key}: {error}")
-                    failures[key] = error
+            rest = {"alerts": self._read_cards, "pairs": self._compare_some}
+            rest |= {f"search {one.id}": partial(self._weigh_some, one) for one in searches}
+            for name, ask in rest.items():
+                busy = await self._read_the_sent(failures) or busy
+                busy = await _tried(name, ask, failures) or busy
         if failures:
             raise next(iter(failures.values()))
         return RunReport(read=self._read, joined=self._joined, weighed=self._weighed)
 
+    async def _read_the_sent(self, failures: dict[str, Exception]) -> bool:
+        """All those that wait, one after the other."""
+        busy = False
+        while await _tried("sent pages", self._read_page, failures):
+            busy = True
+        return busy
+
     # Each of these asks one question, at most. False: nothing waited, or the pass is ending.
+
+    async def _read_page(self) -> bool:
+        question = _Question(
+            show=lambda sent: sent.content,
+            ask=self._ask_page,
+            control=CONTROL_PAGE,
+            keep=self._keep_page,
+            give_up=self._reception.give_up,
+        )
+        return await self._about(
+            await aside(self._store.captures.waiting, 1, for_claude=True), question
+        )
+
+    async def _ask_page(self, texts: Sequence[str]) -> Mapping[int, PageRead | None]:
+        """One text for each question: a whole page says a lot."""
+        return {0: await self._reader.page(texts[0])}
+
+    async def _read_cards(self) -> bool:
+        question = _Question(
+            show=lambda waiting: waiting.card.text,
+            ask=self._reader.cards,
+            control=CONTROL_CARD,
+            keep=self._keep_card,
+            give_up=lambda waiting: self._store.mailbox.in_vain(waiting.id),
+        )
+        waiting = await aside(self._store.mailbox.waiting, AT_ONCE)
+        size = how_many(Sheet("", one.card.text) for one in waiting)
+        return await self._about(waiting[:size], question)
 
     async def _read_some(self) -> bool:
         question = _Question(
@@ -196,7 +237,7 @@ class ReadingPass:
 
     async def _make_sure_of_claude(self, question: _Question[T, S, A]) -> None:
         """Raise when it has nothing to say of an ordinary listing either."""
-        if 0 not in await question.ask([question.control]):
+        if (await question.ask([question.control])).get(0) is None:
             raise BrainReplyError(UNUSABLE)
 
     # Blocking work, for ``aside``.
@@ -244,6 +285,14 @@ class ReadingPass:
         fields = tuple(in_a_line(listing.known, self._kit.towns) for listing in both)
         return Pair(_sheet(one), _sheet(other), fields)
 
+    def _keep_page(self, sent: Capture, found: PageRead | None) -> None:
+        self._read += self._reception.keep(sent, found) is not None
+
+    def _keep_card(self, waiting: CardToRead, found: PageRead | None) -> None:
+        if (kept := keep_answer(self._kit, waiting, found)) is not None:
+            self._read += 1
+            self._joined += kept.joined
+
     def _keep_reading(self, listing: Listing, reading: Reading) -> None:
         if reading.dropped:
             log.info("listing %s: %d facts without a proof", listing.id, reading.dropped)
@@ -280,6 +329,22 @@ class ReadingPass:
         home = one.listings[0].property_id
         self._store.matches.not_weighed(search.id, [home])
         judge_property(self._kit, home)
+
+
+async def _tried(
+    name: str, ask: Callable[[], Awaitable[bool]], failures: dict[str, Exception]
+) -> bool:
+    """Ask, unless this has already failed in this pass. A failure is kept for the end."""
+    if name in failures:
+        return False
+    try:
+        return await ask()
+    except Exception as error:
+        if _claude_is_out(error):
+            raise
+        log.warning("%s: %s", name, error)
+        failures[name] = error
+        return False
 
 
 def _sheet(listing: Listing) -> Sheet:

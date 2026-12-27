@@ -7,10 +7,12 @@ import pytest
 
 from scout import __version__
 from scout.core.agency import Agency, Look, Standing
+from scout.core.errors import TRIES_AGAIN
 from scout.core.french import when
 from scout.core.listing import Kind
+from scout.core.mailbox import Mailbox, MailboxStatus
 from scout.core.scope import Scope
-from scout.core.settings import ClaudeSettings, Settings
+from scout.core.settings import ClaudeSettings, SearchSettings, Settings
 from scout.core.state import (
     BrainCall,
     ControlKind,
@@ -30,6 +32,7 @@ from tests.fakes import START, a_listing, a_search
 
 SECOND, MINUTE, HOUR = timedelta(seconds=1), timedelta(minutes=1), timedelta(hours=1)
 RESTART = "Pour le relancer, tapez « scout run » dans un terminal."
+MAILBOX = Mailbox(address="mes-alertes@gmail.com", server="imap.gmail.com")
 LIMIT = (
     "Scout est en pause. La limite {} de votre abonnement Claude est presque atteinte, et Scout"
     " vous laisse ce qui reste. Il reprendra {}."
@@ -100,6 +103,7 @@ def test_the_page_says_all_that_is_known_of_a_running_loop(status, loop):
         "version": __version__,
         "demo": False,
         "alive": True,
+        "mute": False,
         "status": "running",
         "sentence": (
             f"Scout est en marche. Il retournera voir les sites {when(START + HOUR, START)}."
@@ -112,7 +116,9 @@ def test_the_page_says_all_that_is_known_of_a_running_loop(status, loop):
         "searching": False,
         "reading": False,
         "judged_at": None,
+        "last_pass_at": None,
         "next_pass_at": "2026-12-23T10:00:00Z",
+        "next": f"Scout retournera voir les sites {when(START + HOUR, START)}.",
         "seen_at": "2026-12-23T09:00:00Z",
         "gauge": {
             "five_hour": {"percent": 34, "resets_at": "2026-12-23T11:00:00Z"},
@@ -122,6 +128,7 @@ def test_the_page_says_all_that_is_known_of_a_running_loop(status, loop):
         "usage": {"read": 0, "questions": 0, "tokens": 0},
         "five_hour_max_percent": 70,
         "weekly_max_percent": 60,
+        "brain_problem": None,
         "problems": [],
         "sites": [],
         "unread": [],
@@ -147,7 +154,15 @@ def test_the_page_says_all_that_is_known_of_a_running_loop(status, loop):
             "Scout est en marche. Il fait le tour des agences locales en ce moment.",
         ),
         (
-            {"working_on": ("envois",), "next_pass_at": START + HOUR},
+            {"working_on": ("reading", "mailbox"), "next_pass_at": START + HOUR},
+            "Scout est en marche. Il lit vos alertes en ce moment.",
+        ),
+        (
+            {"working_on": ("reading", "captures"), "next_pass_at": START + HOUR},
+            "Scout est en marche. Il lit ce que vous venez de lui envoyer.",
+        ),
+        (
+            {"working_on": ("autre",), "next_pass_at": START + HOUR},
             f"Scout est en marche. Il retournera voir les sites {when(START + HOUR, START)}.",
         ),
         (
@@ -197,6 +212,11 @@ def test_a_loop_with_nothing_to_look_for_says_why(status, loop, store, site, sea
         assert status()["lacks"] == lacks, standing
     store.agencies.looked("quai.example", Look(standing=Standing.READ), START)
     store.agencies.want(False)
+    store.mailbox.connect(MAILBOX, START)
+    assert status()["lacks"] is None, "the alerts bring what the sites would"
+    store.mailbox.failed(MAILBOX, MailboxStatus.REFUSED, "Mot de passe refusé.", START)
+    assert status()["lacks"] == "site", "and Scout no longer opens this mailbox"
+    store.mailbox.disconnect()
     idle = "Scout est en marche, mais ne cherche rien. "
     answer = status()
     assert (answer["lacks"], answer["problems"]) == ("site", [])
@@ -211,6 +231,34 @@ def test_a_loop_with_nothing_to_look_for_says_why(status, loop, store, site, sea
     )
     loop(status=LoopStatus.PAUSED, pause_reason=PauseReason.USER)
     assert status()["sentence"].startswith("Scout est en pause, à votre demande.")
+
+
+def test_without_a_site_scout_says_when_it_reads_the_alerts(status, loop, store, site):
+    """It would promise to go back to sites that the user has turned off."""
+    site("atlas", "Ce site ne répond pas.")
+    store.mailbox.connect(MAILBOX, START)
+    loop(next_pass_at=START + HOUR)
+    assert "retournera voir les sites" in status()["next"], "one site is enough"
+    for key in ("atlas", "boréal", "comète"):
+        store.sources.enable(key, False)
+    assert status()["next"] == "Scout lira vos alertes dans un instant."
+    store.mailbox.answered(MAILBOX, START)
+    soon = when(START + 10 * MINUTE, START)
+    assert status()["next"] == f"Scout lira vos alertes {soon}."
+    assert status()["sentence"] == f"Scout est en marche. Il lira vos alertes {soon}."
+    hourly = Settings(search=SearchSettings(mailbox_minutes=60))
+    loop(next_pass_at=START + 2 * HOUR, settings=hourly)
+    assert status()["next"] == f"Scout lira vos alertes {when(START + HOUR, START)}."
+    loop(status=LoopStatus.PAUSED, pause_reason=PauseReason.FIVE_HOUR_LIMIT)
+    assert status()["next"] is None
+    loop()
+    assert status()["next"] is None, "nothing begins while the gauge can't be read"
+    loop(next_pass_at=START + HOUR)
+    store.mailbox.failed(MAILBOX, MailboxStatus.REFUSED, "Mot de passe refusé.", START)
+    assert status()["next"] is None
+    quai = Agency(site="quai.example", name="Quai", home="https://quai.example/", offices=())
+    store.agencies.follow([quai], Scope())
+    assert status()["next"] == "Scout visite les agences locales deux fois par jour."
 
 
 def test_what_the_first_sentence_says_is_not_a_problem_too(status, loop, ran, store, search_id):
@@ -276,7 +324,8 @@ def test_a_loop_that_runs_without_a_word_is_in_trouble(status, loop, clock, site
     loop(**PROMISES)
     clock.computer_sleeps(2 * MINUTE)
     answer = status()
-    assert (answer["alive"], answer["status"]) == (True, "running")
+    assert (answer["alive"], answer["mute"], answer["status"]) == (True, True, "running")
+    assert (PROMISES["brain_problem"], answer["brain_problem"]) == ("Claude est déconnecté.", None)
     assert answer["sentence"] == (
         "Scout est en marche, mais ne donne plus de nouvelles depuis"
         f" {when(START, START + 2 * MINUTE)}."
@@ -313,6 +362,7 @@ def test_the_problem_of_claude_comes_before_those_of_the_sites(status, loop, sit
     site("boréal", "Ce site ne répond pas.")
     store.sources.enable("boréal", False)
     loop(brain_problem="Claude est déconnecté.")
+    assert status()["brain_problem"] == "Claude est déconnecté."
     assert status()["problems"] == [
         "Claude est déconnecté.",
         "Atlas : ce site a changé, et Scout ne sait plus le lire.",
@@ -427,6 +477,40 @@ def test_the_last_pass_says_what_is_wrong_with_it(status, loop, site, ran, store
     assert status()["problems"] == [site_problem]
 
 
+def test_the_trouble_of_the_mailbox_is_said_once_and_until_it_is_mended(status, loop, ran, store):
+    problem = "Cette boîte a refusé le mot de passe."
+    store.mailbox.connect(MAILBOX, START)
+    store.mailbox.failed(MAILBOX, MailboxStatus.REFUSED, problem, START)
+    loop()
+    ran(problem, task=TaskName.MAILBOX)
+    assert status()["problems"] == ["Boîte aux alertes : cette boîte a refusé le mot de passe."]
+    store.mailbox.connect(MAILBOX, START + MINUTE)  # with another password
+    assert status()["problems"] == [], "whatever the last pass said"
+
+
+def test_only_a_scout_that_goes_on_promises_to_try_again(status, loop, ran, store, site, clock):
+    site("atlas", f"Ce site ne répond pas. {TRIES_AGAIN}")
+    lost = f"Votre messagerie ne répond pas. {TRIES_AGAIN} Si cela dure, ouvrez-la."
+    store.mailbox.connect(MAILBOX, START)
+    store.mailbox.failed(MAILBOX, MailboxStatus.UNREACHABLE, lost, START)
+    ran(f"Votre disque est occupé. {TRIES_AGAIN}")
+    loop()
+    assert [one.count(TRIES_AGAIN) for one in status()["problems"]] == [1, 1, 1]
+    alone = [
+        "Atlas : ce site ne répond pas.",
+        "Boîte aux alertes : votre messagerie ne répond pas. Si cela dure, ouvrez-la.",
+    ]
+    for reason in (PauseReason.USER, PauseReason.FIVE_HOUR_LIMIT):
+        loop(status=LoopStatus.PAUSED, pause_reason=reason)
+        assert status()["problems"] == ["Votre disque est occupé.", *alone]
+    loop(runs=False)
+    assert status()["problems"] == alone
+    loop()
+    clock.computer_sleeps(2 * MINUTE)
+    silence, *others = status()["problems"]
+    assert (silence[:32], others) == ("Scout ne donne plus de nouvelles", alone)
+
+
 def test_a_search_changed_since_is_no_longer_the_problem_of_the_last_pass(
     status, loop, ran, store, search_id
 ):
@@ -489,6 +573,25 @@ def test_the_last_ten_passes_over_the_sites_come_the_most_recent_first(status, l
         "joined": 2,
         "errors": ["Atlas ne répond pas."],
     }
+
+
+@pytest.mark.parametrize("task", TaskName)
+def test_the_end_of_a_pass_is_told_whatever_it_did(status, store, task):
+    """What it brought may not be in its report: a list on the screen has to look again."""
+    run = store.runs.start(task, START)
+    assert status()["last_pass_at"] is None, "it goes on"
+    store.runs.finish(run, RunOutcome.INTERRUPTED, RunReport(), START + HOUR)
+    store.runs.start(task, START + 2 * HOUR)
+    assert status()["last_pass_at"] == "2026-12-23T10:00:00Z"
+
+
+def test_a_long_pass_ends_after_those_that_began_later(status, store, ran):
+    long = store.runs.start(TaskName.SITES, START)
+    for minute in range(12):
+        ran(task=TaskName.MAILBOX, at=START + minute * MINUTE)
+    assert status()["last_pass_at"] == "2026-12-23T09:12:00Z"
+    store.runs.finish(long, RunOutcome.DONE, RunReport(), START + HOUR)
+    assert status()["last_pass_at"] == "2026-12-23T10:00:00Z"
 
 
 def test_what_claude_did_in_a_week_is_counted(status, store, clock):

@@ -104,9 +104,10 @@ def plain(text: str) -> str:
 class Browser:
     """One page. ``said`` holds what its console complains of, and ``asked`` the questions of
     the browser itself, such as « Leave this page? ». The answer is always yes.
+    ``switches`` come after ``SWITCHES``: of two of the same name, the browser follows the last.
     """
 
-    def __init__(self, program: str, profile: Path) -> None:
+    def __init__(self, program: str, profile: Path, *switches: str) -> None:
         self.said: list[str] = []
         self.asked: list[str] = []
         self._last, self._session, self._heard = 0, None, b""
@@ -116,7 +117,7 @@ class Browser:
         self._process = subprocess.Popen(
             [
                 *(sys.executable, "-c", _LAUNCH, str(orders), str(answers)),
-                *(program, *SWITCHES, f"--user-data-dir={profile}", "about:blank"),
+                *(program, *SWITCHES, *switches, f"--user-data-dir={profile}", "about:blank"),
             ],
             pass_fds=(orders, answers),
             stdin=subprocess.DEVNULL,
@@ -171,10 +172,11 @@ class Browser:
         self.ask("Emulation.setDeviceMetricsOverride", **about)
 
     def go(self, address: str) -> None:
-        """Opens a page of Scout, and waits for all that it shows."""
+        """Opens a page of Scout, and waits for all that it shows. The first page of a browser may
+        take half a minute on a slow and busy computer."""
         self._change(address)
-        self.wait("document.readyState === 'complete' && document.querySelector('main h1')")
-        self.wait("!document.querySelector('main[aria-busy]')")
+        self.wait("document.readyState === 'complete' && document.querySelector('main h1')", 60)
+        self.wait("!document.querySelector('main[aria-busy]')", 60)
 
     def leave(self) -> None:
         """For an empty page. The last one would go on asking a server that may have stopped."""

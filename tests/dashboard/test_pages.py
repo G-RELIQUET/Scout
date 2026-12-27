@@ -15,8 +15,11 @@ import pytest
 from scout.core.criteria import Level
 from scout.core.decision import Choice, Decision, Refusal
 from scout.core.errors import BudgetReachedError, ClaudeSignedOutError
-from scout.core.listing import Fact, Listing, Origin
+from scout.core.french import when
+from scout.core.listing import Channel, Fact, Listing, Origin
+from scout.core.mailbox import Mailbox
 from scout.core.pairs import Comparison, Judge, Likeness
+from scout.core.portals import PASTED
 from scout.core.state import (
     BrainCall,
     ControlKind,
@@ -33,7 +36,7 @@ from scout.core.verdict import Finding, Judgment, Outcome, Verdict
 from scout.dashboard.app import PAGES
 from scout.store import Store
 from scout.store.database import Database
-from tests.browser import Browser
+from tests.browser import Browser, plain
 from tests.dashboard.pages import (
     HAS_FOUND,
     add_home,
@@ -703,6 +706,30 @@ def test_an_empty_list_does_not_blame_the_search_for_a_site_in_trouble(
         assert page.said == []
 
 
+def test_a_scout_that_only_has_alerts_says_when_it_reads_them(page, store):
+    """Every site is turned off: Scout has none to go through, nor to go back to."""
+    box = Mailbox(address="mes.alertes@exemple.fr", server="imap.exemple.fr")
+    atlas = SourceInfo(key="atlas", label="Atlas", home="https://atlas.example", kinds=frozenset())
+    store.sources.register([atlas])
+    store.sources.enable("atlas", False)
+    store.mailbox.connect(box, START)
+    store.mailbox.answered(box, START)
+    store.runs.finish(store.runs.start("sites", START), RunOutcome.DONE, RunReport(), START)
+    soon = plain(when(START + timedelta(minutes=10), START))
+    with served(store) as address:
+        for next_pass_at in (START + timedelta(hours=2), START):  # the last one is about to begin
+            store.loop.save(replace(store.loop.read(), next_pass_at=next_pass_at))
+            page.go(address)
+            page.wait("document.querySelector('.foot .empty')")
+            assert page.text(".foot h2") == "Aucune annonce à trier pour le moment"
+            assert page.text(".foot .soft") == f"Scout lira vos alertes {soon}."
+            ways = "[...document.querySelectorAll('.foot a')].map((a) => a.text)"
+            assert page.run(ways) == ["Voir les sources", "Élargir ma recherche"]
+        page.go(address.partition("#")[0] + "etat")
+        assert page.text("h1") == "Scout est en marche."
+        assert page.text(".now .text") == f"Il lira vos alertes {soon}."
+
+
 # --- What moves meanwhile ---------------------------------------------------------
 
 ROWS = "[...document.querySelectorAll('.rows > li')].map((one) => Number(one.dataset.id))"
@@ -960,6 +987,79 @@ def test_a_list_drawn_with_other_criteria_says_so(page, store):
         page.wait("!document.querySelector('.told[data-news]')")
 
 
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "new Promise((_, fail) => cut(fail))",
+        "new Response(new ReadableStream({ start: (body) => cut((why) => body.error(why)) }))",
+    ],
+    ids=["never begins", "never ends"],
+)
+def test_a_dashboard_that_does_not_answer_is_told(page, store, answer):
+    """It still takes the questions: held up in its terminal, for instance."""
+    with served(store) as address:
+        page.go(address)
+        page.wait_for("En marche", ".top .state")
+        page.run(
+            f"""{{
+                const [asks, lasts] = [window.fetch, AbortSignal.timeout];
+                AbortSignal.timeout = () => lasts.call(AbortSignal, 50);
+                window.fetch = async (address, {{ signal }}) => {{
+                    const cut = (fail) =>
+                        signal?.addEventListener("abort", () => fail(signal.reason));
+                    return {answer};
+                }};
+                window.wake = () => [window.fetch, AbortSignal.timeout] = [asks, lasts];
+            }}"""
+        )
+        page.run(NOW)
+        page.wait_for("Ne répond plus", ".top .state")
+        page.run("wake() && null")
+        page.run(NOW)
+        page.wait_for("En marche", ".top .state")
+
+
+def test_what_is_saved_is_waited_for(page, store):
+    """Cut short, it may have been heard all the same, and would be asked for again."""
+    home = add_home(store, "à garder")
+    with served(store) as address:
+        page.go(address)
+        page.run(
+            """{
+                const asks = window.fetch;
+                window.asked = [];
+                window.fetch = (address, options) => {
+                    asked.push([options.method, Boolean(options.signal)]);
+                    return asks(address, options);
+                };
+            }"""
+        )
+        page.click(".rows .keep")
+        until(lambda: store.decisions.get(home) is not None, "never kept")
+        page.run(NOW)
+        page.wait("asked.some(([method]) => method === 'GET')")
+        assert {method: is_cut for method, is_cut in page.run("asked")} == {
+            "PUT": False,
+            "GET": True,
+        }
+
+
+@pytest.mark.parametrize("task", [TaskName.MAILBOX, TaskName.CAPTURES, TaskName.AGENCIES])
+def test_a_home_is_told_whatever_brings_it(page, store, task):
+    """An alert, the user or an agency: the sites may have nothing new for hours."""
+    add_home(store, "d'avant")
+    with served(store) as address:
+        page.go(address)
+        page.wait("document.querySelector('.state').dataset.state")
+        add_home(store, "reçue", hours=1)
+        store.runs.finish(store.runs.start(task, START), RunOutcome.DONE, RunReport(), START)
+        page.run(NOW)
+        page.wait_for("1 nouvelle annonce Afficher", ".told")
+        assert "Maison reçue" not in page.text(".rows"), "the list does not move by itself"
+        page.click(".news a")
+        page.wait_for("Maison reçue", ".rows")
+
+
 def test_a_notice_can_be_clicked_while_it_is_told_again(page, store):
     """Drawn again, or still coming in from the side, its link would slip away from the click."""
     add_home(store, "d'avant")
@@ -1025,6 +1125,23 @@ def test_a_home_set_aside_says_why_whatever_claude_thinks_of_it(page, store):
         page.go(address.partition("#")[0] + "?tab=discarded")
         page.wait_for("350 000 € pour 300 000 € au plus", ".rows")
         assert "Une maison lumineuse" not in page.text(".rows")
+
+
+def test_a_home_out_of_the_search_says_why_and_how_to_find_it_again(page, store):
+    """Sent from the browser, or come with an alert: no list will ever show it."""
+    away = a_listing(options={"external_id": "loin", "title": "Maison au loin"}, insee="49007")
+    home = store.listings.save(away, START, whole_page=True).listing.property_id
+    add_home(store, "ici")
+    with served(store) as address:
+        page.go(address)
+        page.wait_for("Maison ici", ".rows")
+        page.go(address.partition("#")[0] + f"bien?id={home}")
+        page.wait_for("Cette commune n'est pas dans votre zone.", ".verdict")
+        page.wait_for("Ce bien n'est dans aucune liste à trier. Pour le retrouver, gardez-le.")
+        page.click(".choice .keep")
+        until(lambda: store.decisions.get(home) is not None, "the choice was not saved")
+        page.go(address.partition("#")[0] + "suivi")
+        page.wait_for("Maison au loin", ".rows")
 
 
 def test_a_home_that_leaves_the_list_is_told(page, store):
@@ -1218,6 +1335,23 @@ def test_the_top_bar_holds_in_any_window(page, store, longest):
                 page.size(width, height)
                 found[width, height] = page.run(BAR)
     assert {size: trouble for size, trouble in found.items() if trouble} == {}
+
+
+def test_what_scout_is_doing_has_room_with_letters_twice_as_large(page, store):
+    """320 pixels are then worth 160. The five pages scroll, and these words can't."""
+    is_whole = """(([home, words, pages]) =>
+        words.right <= document.documentElement.clientWidth && words.bottom <= pages.top
+            && (words.left >= home.right || words.top >= home.bottom))(
+        [".home", ".state span", "nav"].map((one) =>
+            document.querySelector(`.top ${one}`).getBoundingClientRect()))"""
+    at_work(store, TaskName.SITES)
+    with served(store) as address:
+        page.go(address)
+        page.wait_for("Recherche en cours", ".state")
+        for width in (160, 200, 255, 256):
+            for height in (900, 400):
+                page.size(width, height)
+                assert page.run(is_whole), (width, height)
 
 
 @pytest.mark.parametrize(
@@ -1429,6 +1563,43 @@ def test_a_listing_taken_apart_is_a_home_to_look_at(page, store):
         assert page.said == []
 
 
+def test_a_pasted_text_is_not_said_to_come_from_a_site(page, store):
+    home = sold_by(store, "orpi", "safti", PASTED)[0].property_id
+    with served(store) as address:
+        page.go(address.replace("#", f"bien?id={home}#"))
+        page.tab_to("Séparer le texte collé")
+        page.click(".together button")
+        page.wait_for("Vous avez séparé de ce bien l'annonce vue sur Orpi.")
+        page.click("[id^='apart-'] a")
+        both = "l'annonce vue sur Safti et le texte collé"
+        page.wait_for(f"Vous avez séparé de ce bien {both}.")
+        page.tab_to(f"Réunir avec {both}")
+
+
+@pytest.mark.parametrize(
+    ("source", "channel", "words"),
+    [
+        (
+            "leboncoin",
+            Channel.MAIL,
+            "Pour voir l'annonce, ouvrez l'e-mail de l'alerte : Scout n'en a pas le lien.",
+        ),
+        (
+            PASTED,
+            Channel.PASTE,
+            "Pour voir l'annonce, retrouvez-la sur son site : vous l'avez collée sans son lien.",
+        ),
+    ],
+)
+def test_a_listing_without_a_link_says_how_to_see_it(page, store, source, channel, words):
+    draft = replace(a_listing(), source=source, channel=channel, url=None)
+    home = store.listings.save(draft, START).listing.property_id
+    with served(store) as address:
+        page.go(address.replace("#", f"bien?id={home}#"))
+        assert words in page.text(".sheet")
+        assert page.run("document.querySelectorAll('main a[target=_blank]').length") == 0
+
+
 def test_what_agencies_say_of_one_home_is_not_repeated(page, store):
     infos = [
         SourceInfo(key=key, label=key.title(), home=f"https://{key}.example", kinds=frozenset())
@@ -1580,6 +1751,19 @@ def test_a_photo_fills_a_frame_of_almost_its_shape(page, filled):
     for height, fit in ((900, "cover"), (400, "contain"), (900, "cover")):
         page.size(1280, height)
         page.wait(f"getComputedStyle({stage}).objectFit === '{fit}'")
+
+
+def test_a_photo_that_does_not_come_says_so_and_nothing_else(page, store):
+    """The browser of the tests reaches no site. The drawing would lie under the words."""
+    home = add_home(store, "seule")
+    photos = {"external_id": "seule", "photos": ("https://agence.example/1.jpg",)}
+    store.listings.save(a_listing(options=photos), START, whole_page=True)
+    with served(store) as address:
+        page.go(address)
+        page.go(f"{address.partition('#')[0]}bien?id={home}")
+        page.wait_for("Cette photo ne s'affiche pas.", ".album .photo")
+        drawing = "document.querySelector('.album .drawing')"
+        assert not page.run(f"{drawing}.checkVisibility({{ visibilityProperty: true }})")
 
 
 def test_the_keyboard_stays_where_it_is_when_the_state_changes(page, store):
@@ -2089,3 +2273,31 @@ def test_the_demonstration_understands_a_simple_sentence(page):
         page.press("Enter")
         page.wait_for("C'est noté", ".save")
         assert page.said == []
+
+
+# --- The extension -------------------------------------------------------------------------
+
+PAIR = """new Promise((resolve) => {
+    document.addEventListener("scout-paired", ({ detail }) => resolve(detail), { once: true });
+    document.dispatchEvent(new CustomEvent("scout-pair", { detail: %s }));
+})"""
+
+
+def test_a_page_gives_an_extension_the_right_to_send(page, store):
+    """What the extension does in the page that the user clicks it on: two texts, no key."""
+
+    def ask(**wanted):
+        told = page.run(PAIR % json.dumps(json.dumps(wanted)))
+        assert isinstance(told, str), "an extension can't read an object of the page"
+        return json.loads(told)
+
+    with served(store) as address:
+        page.go(address)
+        itself = "0b8f3c1e-5a47-4d0e-9c1d-2f6a7b8c9d0e"
+        first = ask(name="Chrome sur Mac", extension=itself)
+        assert store.browsers.holds(first["token"]) == first["id"]
+        second = ask(name="Chrome sur Mac", extension=itself)
+        assert [one.id for one in store.browsers.all()] == [second["id"]]
+        assert store.browsers.holds(first["token"]) is None
+        assert page.said == []
+        assert list(ask(name="", extension=itself)) == ["problem"]

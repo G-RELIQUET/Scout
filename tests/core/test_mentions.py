@@ -1,10 +1,10 @@
-"""The sentence of a listing that speaks of a criterion."""
+"""The sentence of a listing that speaks of a criterion, and the prices that it gives."""
 
 import pytest
 
 from scout.core.criteria import CRITERIA
 from scout.core.listing import SaleForm
-from scout.core.mentions import _LONGEST, _WORDS, mention
+from scout.core.mentions import _LONGEST, _WORDS, mention, prices_in
 
 BY_LAW = (
     "Les informations sur les risques auxquels ce bien est exposé sont disponibles sur le site"
@@ -159,3 +159,23 @@ def test_an_endless_sentence_is_cut_around_the_word(before, after):
     assert len(quote) <= _LONGEST + len("… ") + len(" …")
     assert (quote.startswith("… "), quote.endswith(" …")) == (bool(before), bool(after))
     assert set(quote.split()) <= {"…", "début", "garage", "suite"}, "no word is cut in two"
+
+
+@pytest.mark.parametrize(
+    ("text", "prices"),
+    [
+        ("Maison 112 m²\n300 000 €\nNantes 44000", {"300000"}),
+        ("300 000 €, soit 300.000,00 euros. Prix : 300000", {"300000"}),
+        ("310 000 €\n300 000 €", {"310000", "300000"}),  # one has gone down, or two homes
+        ("250 k€ ou 1,2 M€", {"250", "2"}),
+        ("300 000 € (2 678 €/m²)", {"300000"}),
+        ("Prix au m² : 5 200 €", set()),
+        ("5 200 euros par mètre carré", set()),
+        ("300 000 € le mandat", {"300000"}),
+        ("Nantes 44000\n300 000 €", {"300000"}),  # a postcode of the line above
+        ("Honoraires : 1 990 €. Loyer : 650 €", set()),
+        ("Prix sur demande", set()),
+    ],
+)
+def test_the_prices_that_a_home_may_have(text, prices):
+    assert prices_in(text) == prices

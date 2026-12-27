@@ -13,6 +13,7 @@ from scout.brain.schemas import Sheet
 
 FORMATS = {
     "compare_listings": schemas.comparison_format,
+    "read_alert": schemas.cards_format,
     "read_listing": schemas.reading_format,
     "read_page": schemas.page_format,
     "score_listing": partial(schemas.weighing_format, wishes=True),
@@ -86,6 +87,8 @@ def test_a_listing_can_not_end_its_own_part():
         "\u2550" * 9,
         "\u2261 =",
         "\ua78a" * 3,
+        "=\ufe0f=\ufe0f=\ufe0f",  # drawn as « === »: each sign has another behind it, unseen
+        "\u2550\ufe0e \u2550",
     ],
 )
 def test_nor_write_a_line_that_looks_like_ours(row):

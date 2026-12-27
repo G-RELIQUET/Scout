@@ -39,9 +39,10 @@ NETWORK = re.compile(
     r"(socket|socketserver|ssl|http|urllib\.(request|robotparser)|ftplib|imaplib|nntplib|poplib"
     r"|smtplib|telnetlib|wsgiref|xmlrpc|asyncio\.(open|start)_\w+)\b"
 )
+MAILBOX = re.compile(r"(imaplib|poplib|smtplib)\b")
 # Any other library is refused in scout/core: a list of those that use the network
 # would never be complete.
-CORE_LIBRARIES = {"scout", "yaml", *sys.stdlib_module_names}
+CORE_LIBRARIES = {"scout", "yaml", "keyring", *sys.stdlib_module_names}
 
 
 def broken_rule(module: str, name: str) -> str | None:
@@ -58,10 +59,12 @@ def broken_rule(module: str, name: str) -> str | None:
         return "seul scout/store ouvre la base, passez par ses fonctions."
     if PROGRAMS.match(name) and module != "brain":
         return "seul scout/brain lance un programme."
+    if MAILBOX.match(name) and (module != "search" or library != "imaplib"):
+        return "seul scout/search ouvre la boîte mail, pour la lire. Scout n'écrit à personne."
     if module == "core" and (NETWORK.match(name) or library not in CORE_LIBRARIES):
         return (
             "scout/core n'accède pas au réseau. "
-            "Seuls yaml et la bibliothèque standard, hors réseau, y sont permis."
+            "Seuls yaml, keyring et la bibliothèque standard, hors réseau, y sont permis."
         )
     return None
 
@@ -147,6 +150,7 @@ HALVES = "ne s'importent jamais"
 STORE = "seul scout/store ouvre la base"
 BRAIN = "seul scout/brain lance un programme"
 OFFLINE = "scout/core n'accède pas au réseau"
+LETTERS = "Scout n'écrit à personne"
 
 
 @pytest.mark.parametrize(
@@ -173,6 +177,8 @@ OFFLINE = "scout/core n'accède pas au réseau"
         ("store/database.py", 'import os\nos.system("ls")', BRAIN),
         ("dashboard/app.py", 'import os as o\no.startfile("x")', BRAIN),
         ("cli.py", "from os import execv", BRAIN),
+        ("dashboard/api/mailbox.py", "import imaplib", LETTERS),
+        ("search/mail/imap.py", "from smtplib import SMTP_SSL", LETTERS),
         ("core/geo.py", "import socket", OFFLINE),
         ("core/geo.py", "from urllib import request", OFFLINE),
         ("core/geo.py", "import httpx2", OFFLINE),

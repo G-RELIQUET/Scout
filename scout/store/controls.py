@@ -11,6 +11,8 @@ from scout.core.codec import to_plain
 from scout.core.state import Control, ControlKind
 from scout.store.database import Database, decode
 
+_ALWAYS_NEW = (ControlKind.SEARCH_CHANGED, ControlKind.TEST_MAILBOX)
+
 
 class Controls:
     def __init__(self, database: Database) -> None:
@@ -23,7 +25,8 @@ class Controls:
 
         The last one still waiting, asked again, is not left twice: its id comes
         back. Only the last one: a pause asked again after a resume is a new wish. A search
-        that changes again always counts: the loop may be busy with what it was before.
+        that changes again always counts: the loop may be busy with what it was before. So does
+        the trial of a mailbox, for its password may be another one.
         """
         wanted = (kind, json.dumps(to_plain(payload or {}), sort_keys=True))
         with self._database.write() as connection:
@@ -32,7 +35,7 @@ class Controls:
                 " ORDER BY id DESC LIMIT 1"
             ).fetchone()
             is_the_same = last is not None and (last["kind"], last["payload"]) == wanted
-            if is_the_same and kind is not ControlKind.SEARCH_CHANGED:
+            if is_the_same and kind not in _ALWAYS_NEW:
                 return last["id"]
             return connection.execute(
                 "INSERT INTO controls (kind, payload, asked_at) VALUES (?, ?, ?)",

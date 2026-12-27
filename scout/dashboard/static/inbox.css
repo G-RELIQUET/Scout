@@ -6,6 +6,11 @@
   justify-items: start;
   margin-bottom: var(--s5);
 }
+.title {
+  align-items: center;
+  width: 100%;
+  margin: 0;
+}
 /* The search, as large as a second title: this is what the page answers. */
 .wanted {
   display: grid;
@@ -45,7 +50,7 @@
   gap: var(--s4);
 }
 @media (width < 36rem) {
-  .told > .button {
+  :is(.title, .told) > .button {
     flex: none;
     width: 2.75rem;
     padding: 0;

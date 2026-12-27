@@ -176,6 +176,19 @@ def test_what_was_learned_of_a_site_is_kept(store):
     )
 
 
+def test_those_whose_notice_forbids_a_copy_are_known_even_out_of_reach(store):
+    """One whose notice can't be found is left alone by Scout, but forbids nothing."""
+    forbids = Look(standing=Standing.CONDITIONS, notice=QUAI.home, clause="Toute copie…")
+    store.agencies.looked(QUAI.site, forbids, START)
+    store.agencies.looked(PONT.site, Look(standing=Standing.CONDITIONS), START)
+    store.agencies.looked(PLACE.site, READ, START)
+    assert store.agencies.closed() == {QUAI.site}
+    store.agencies.follow([PLACE], NANTES)
+    assert store.agencies.closed() == {QUAI.site}
+    store.agencies.looked(QUAI.site, READ, START)  # it has changed its mind
+    assert store.agencies.closed() == set()
+
+
 def test_they_can_all_be_turned_off(store):
     assert store.agencies.are_wanted()
     store.agencies.want(False)

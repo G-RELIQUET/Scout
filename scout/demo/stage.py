@@ -29,7 +29,7 @@ from scout.search import service
 from scout.search.group import compare
 from scout.search.loop import Loop
 from scout.search.rules import judge, scope_of
-from scout.search.steps import AgencyTour, Kit, ReadingPass, collect
+from scout.search.steps import AgencyTour, Kit, ReadingPass, Reception, collect
 from scout.store import Store
 from scout.store.board import Tab
 
@@ -65,6 +65,7 @@ class _Parts(NamedTuple):
     kit: Kit
     sites: tuple[Network, ...]
     web: InventedWeb
+    reception: Reception
     tour: AgencyTour
 
 
@@ -78,12 +79,12 @@ class Stage:
         store.sources.register(info for info, _ in SITES)
 
     def loop(self, settings: Settings, clock: Clock) -> Loop:
-        kit, sites, web, tour = self._parts(clock, pause=0.3)
+        kit, sites, web, reception, tour = self._parts(clock, pause=0.3)
         reader = StandIn(self._store, clock, pause=2).reader
         return Loop(
             self._store,
             _InventedGauge(clock),
-            service.tasks(settings, kit, sites, web, reader, tour),
+            service.tasks(settings, kit, sites, web, reader, reception, tour=tour),
             clock,
             service.handlers(kit, sites),
             settings=settings,
@@ -95,10 +96,11 @@ class Stage:
         search = self._store.searches.save(EXAMPLE, moments[0])
         for moment in moments:
             clock = _Stopped(moment)
-            kit, sites, web, tour = self._parts(clock, pause=0)
+            kit, sites, web, reception, tour = self._parts(clock, pause=0)
             asyncio.run(collect(kit, sites, web))
             asyncio.run(tour.run())
-            asyncio.run(ReadingPass(kit, StandIn(self._store, clock, pause=0).reader).run())
+            reader = StandIn(self._store, clock, pause=0).reader
+            asyncio.run(ReadingPass(kit, reader, reception).run())
         stock = self._store.board.inbox(search.id, Tab.STOCK).estates
         for estate, (choice, reason, note) in zip(stock, PAST_CHOICES, strict=False):
             decision = Decision(choice=choice, decided_at=moments[1], reason=reason, note=note)
@@ -108,8 +110,9 @@ class Stage:
         kit = Kit(store=self._store, towns=self._towns, clock=clock, judge=judge, compare=compare)
         sites = tuple(Network(*site, clock, self._opening, self._towns) for site in SITES)
         web = InventedWeb(self._store, clock, pause)
-        reader = ShopReader(clock, self._opening, self._towns)
-        return _Parts(kit, sites, web, AgencyTour(kit, web, (reader,), self._agencies))
+        readers = (ShopReader(clock, self._opening, self._towns),)
+        tour = AgencyTour(kit, web, readers, self._agencies)
+        return _Parts(kit, sites, web, Reception(kit, sites, readers), tour)
 
     def _agencies(self) -> tuple[Agency, ...]:
         """In the towns of the searches: the user may have just changed them."""

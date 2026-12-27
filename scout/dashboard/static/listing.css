@@ -58,7 +58,7 @@
   & img.fills {
     object-fit: cover; /* almost of this shape: two thin bars would show */
   }
-  & .photo:has(img) .drawing {
+  & .photo:is(:has(img), :has(> p)) .drawing {
     visibility: hidden;
   }
   & .photo > p {

@@ -252,26 +252,29 @@ const SILENCE =
   "Le tableau de bord ne répond plus. Regardez la fenêtre où vous l'avez lancé, " +
   "ou relancez-le avec « scout dashboard ».";
 
-async function send(address, { method = "GET", body, signal, keepalive } = {}) {
+const PATIENCE = 30_000; // the loop may keep the database busy for ten seconds
+
+async function send(address, { method = "GET", body, keepalive } = {}) {
   const headers = { Authorization: `Bearer ${localStorage.getItem(KEY) ?? ""}` };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   let response;
   try {
     response = await fetch(`/api${address}`, {
       method,
-      signal,
+      // What saves something is waited for: it may have been heard, and would be done twice.
+      signal: method === "GET" ? AbortSignal.timeout(PATIENCE) : null,
       keepalive,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-  } catch (error) {
-    if (signal?.aborted) throw error;
+  } catch {
     throw new Refusal(0, SILENCE);
   }
   if (response.status === 204) return null;
-  const answer = await response.json().catch(() => null);
-  if (response.ok) return answer;
-  throw new Refusal(response.status, answer?.message ?? SILENCE, answer?.problems);
+  const answer = await response.json().catch(() => undefined); // its end has not come
+  if (response.ok && answer !== undefined) return answer;
+  const status = response.ok ? 0 : response.status;
+  throw new Refusal(status, answer?.message ?? SILENCE, answer?.problems);
 }
 
 const ticket = () => new URLSearchParams(location.hash.slice(1)).get("ticket");
@@ -357,12 +360,14 @@ export function start(render, shapes = () => ["60%", "85%", "70%", "40%"].map(sh
   );
   document.body.append(h("div", { class: "say" }, messages, alerts), spoken);
   addEventListener("keydown", ({ key }) => key === "Escape" && unsay());
-  // What takes the place of a button or of a link was not there when the user aimed. The second
-  // click of a double click does not count for it, nor does Enter when it is held down.
+  // What takes the place of a button or of a link was not there when the user aimed, nor was the
+  // question that opens above it. The second click of a double click does not count for them, nor
+  // does Enter when it is held down.
   let aimed = null;
+  const around = (element) => element.closest("dialog");
   addEventListener("click", (event) => {
     if (event.detail < 2) aimed = event.target;
-    else if (!aimed?.checkVisibility()) {
+    else if (!aimed?.checkVisibility() || around(aimed) !== around(event.target)) {
       event.preventDefault();
       event.stopPropagation();
     }
@@ -376,10 +381,25 @@ export function start(render, shapes = () => ["60%", "85%", "70%", "40%"].map(sh
   here?.scrollIntoView({ block: "nearest", inline: "center" });
   // The address of a new ticket, pasted in this tab, does not load the page again by itself.
   addEventListener("hashchange", () => ticket() && location.reload());
+  document.addEventListener("scout-pair", pair);
   every(10_000, refreshStatus);
   const waiting = { class: "waiting stack", "aria-hidden": "true" };
   fill(main, h("div", waiting, h("h1", {}, pageName()), shapes()));
   return reload(main, render);
+}
+
+/** The extension of this browser, clicked on a page of Scout, asks it for the right to send the
+ *  pages that the user looks at, and to do nothing else. The page asks the API in its place: the
+ *  extension never holds the key. Texts alone go from one to the other: a `BrowserReceived`, then
+ *  `scout-paired` with a `BrowserPaired` or `{ problem }`. */
+async function pair({ detail }) {
+  let answer;
+  try {
+    answer = await api("/browsers", { method: "POST", body: JSON.parse(detail) });
+  } catch (error) {
+    answer = { problem: wordsOf(error) };
+  }
+  document.dispatchEvent(new CustomEvent("scout-paired", { detail: JSON.stringify(answer) }));
 }
 
 const pageName = () => document.title.split(" · ")[0];
@@ -508,6 +528,36 @@ export function say(text, { alert = false } = {}) {
 function unsay() {
   messages.replaceChildren();
   alerts.replaceChildren();
+}
+
+/** Says to a screen reader what the others see at a glance: `const tell = teller()`, with the
+ *  page, for only what enters the line later is said. */
+export function teller() {
+  const quiet = h("p", { class: "hidden-text", role: "status" });
+  document.body.append(quiet);
+  return (text) => fill(quiet, text);
+}
+
+/** What is wrong with a field, to be put under it: `blame(text)` says it, until one types.
+ *  `mend(text)` also takes the user there. */
+export function errorLine(input) {
+  const element = h("p", { class: "error", id: `${input.id}-error`, hidden: true });
+  const known = input.getAttribute("aria-describedby");
+  input.setAttribute("aria-describedby", known ? `${known} ${element.id}` : element.id);
+  const blame = (text) => {
+    if (spoken.textContent === element.textContent) fill(spoken); // no longer true
+    element.hidden = !text;
+    fill(element, text);
+    input.ariaInvalid = text ? "true" : null;
+  };
+  const mend = (text) => {
+    blame(text);
+    // Whoever pressed Enter was there already: the focus would have nothing read to them.
+    if (document.activeElement === input) fill(spoken, text);
+    input.focus();
+  };
+  input.addEventListener("input", () => blame(null));
+  return { element, blame, mend };
 }
 
 /** Runs an action of the user: the button waits, a failure is said. True when it went well. */

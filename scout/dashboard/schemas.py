@@ -9,14 +9,16 @@ zero: the pages write « non précisé ».
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints
 
 from scout.brain.understand_search import LONGEST
 from scout.core.agency import Standing
+from scout.core.capture import CaptureStatus
 from scout.core.criteria import Level
 from scout.core.decision import Choice, Refusal
 from scout.core.errors import ToFix
-from scout.core.listing import EnergyClass, Kind
+from scout.core.listing import Channel, EnergyClass, Kind
+from scout.core.mailbox import MailboxStatus
 from scout.core.state import LoopStatus, PauseReason, RequestPurpose, RunOutcome, SourceStatus
 from scout.core.verdict import Finding, Outcome
 from scout.store.board import Tab
@@ -38,7 +40,7 @@ class Problem(Sent):
     """The body of every answer that isn't a success. French, to be shown as it is."""
 
     message: str
-    problems: list[ToFix] = []  # in the form of a search, ``message`` included
+    problems: list[ToFix] = []  # in the form of a search or a mailbox, ``message`` included
 
 
 class Option(Sent):
@@ -122,7 +124,8 @@ class EstateCard(Sent):
     links: list[Link]  # one per listing, online first
     online: bool  # at least one of them
     lost: bool  # no longer online, but only because Scout has not seen it for a month
-    opened: bool  # False: known by its address only, its page has not been read yet
+    channel: Channel  # « mail »: known by an alert only, for Scout never opens its page
+    opened: bool  # False: known by its address or by an alert only, its page was not read
     unreadable: bool  # known by its address only too: Scout could not read its page
     first_seen_at: datetime
     published_at: datetime | None
@@ -178,6 +181,7 @@ class ListingSent(Sent):
     reserve: str | None  # French: what the site asks about its texts. None: nothing
     online: bool
     lost: bool  # not seen for a month: its site can't be read any more, or is turned off
+    channel: Channel
     opened: bool
     unreadable: bool
     published_at: datetime | None
@@ -211,6 +215,7 @@ class EstatePage(Sent):
     facts: list[FactLine]  # all that they state
     missing: list[Missing]
     verdicts: list[SearchVerdict]  # one per search that it concerns
+    outside: str | None  # why it concerns none of them, when it is for sale
     apart: list[Apart]
 
 
@@ -431,6 +436,7 @@ class StatusSent(Sent):
     version: str
     demo: bool  # the listings are invented: ``scout demo``
     alive: bool  # the loop runs
+    mute: bool  # although it runs, it gives no more news
     status: LoopStatus | None  # None: it never ran
     sentence: str  # « Scout est en marche. Il retournera voir les sites demain à 9 h 00. »
     pause_reason: PauseReason | None
@@ -441,17 +447,133 @@ class StatusSent(Sent):
     starting: bool  # a pass is about to begin: something was asked, or none was ever made
     looked: bool  # a pass went to its end since there is a search. Else a list is empty for now
     judged_at: datetime | None  # when Scout last judged again, for criteria had changed
+    last_pass_at: datetime | None  # when one ended, of any task: a list may have changed
     next_pass_at: datetime | None
+    next: str | None  # « Scout retournera voir les sites demain à 9 h 00. » None: not known
     seen_at: datetime | None  # last sign of life
     gauge: GaugeSent | None  # as the loop last read it
     usage: UsageSent
     five_hour_max_percent: int
     weekly_max_percent: int
+    brain_problem: str | None  # French: why Claude is asked nothing for now. Among ``problems``
     problems: list[str]  # French: what goes wrong, sources in trouble included, not said above
     sites: list[str]  # the names of those that the user left on
     unread: list[str]  # the names of those that Scout could not read the last time
     resting: list[str]  # among them, those that refused: left alone, there is nothing to mend
     runs: list[RunSent]  # the last ten over the sites, most recent first
+
+
+# --- What the user sends, and the alerts ---------------------------------------
+
+
+class TextReceived(Received):
+    """A listing pasted by hand."""
+
+    text: str
+    url: Annotated[str, StringConstraints(max_length=4_000)] = ""  # "": not said
+
+
+class PageReceived(Received):
+    """The page that the user is looking at, from the extension."""
+
+    url: str = Field(max_length=4_000)
+    title: str = Field("", max_length=300)
+    html: str = Field(min_length=1, max_length=2_000_000)
+
+
+class Accepted(Sent):
+    """It waits to be read. ``message`` says when it will be, in French."""
+
+    id: int
+    message: str
+
+
+class CaptureSent(Sent):
+    """One thing that the user sent, and what came of it."""
+
+    id: int
+    channel: Channel  # « extension » or « paste »
+    site: str | None  # « Leboncoin », « agence.example ». None: a text without an address
+    url: str | None
+    title: str  # of the listing once it is read, else of the page. "" when nobody knows
+    sent_at: datetime
+    status: CaptureStatus
+    for_claude: bool  # it waits for Claude, who may be on a pause
+    estate_id: int | None  # the property that came of it
+    problem: str | None  # French: why none did
+
+
+class BrowserReceived(Received):
+    name: str = Field(min_length=1, max_length=60)  # « Chrome sur Mac »
+    extension: str = Field(min_length=16, max_length=100)  # what it calls itself, always the same
+
+
+class BrowserSent(Sent):
+    id: int
+    name: str
+    paired_at: datetime
+    last_sent_at: datetime | None
+
+
+class BrowserPaired(BrowserSent):
+    token: str  # said once, to the extension. It lets it send pages, and nothing else
+
+
+class ProofReceived(Received):
+    """Before it sends anything, an extension makes sure that Scout is the one who listens: when
+    it has stopped, any program of this computer may take its place."""
+
+    asked: str = Field(min_length=16, max_length=100)  # drawn at random, for this time alone
+
+
+class ProofSent(Sent):
+    """``scout.store.captures.Browsers.proofs``, of the address where Scout is, a space, and what
+    was asked: another program can't have Scout answer in its place, from another address."""
+
+    proofs: list[str]
+
+
+class AlertsSent(Sent):
+    """What one of the big sites wrote to the mailbox in the last thirty days."""
+
+    key: str
+    label: str
+    home: str  # where the user goes to ask for its alerts
+    received: int  # messages
+    last_at: datetime | None
+    found: int  # listings that they gave
+    unread: int  # listings, or whole messages, that Scout can't read
+    waiting: int  # listings that Claude has yet to read
+    # Messages with no listing at all. When none has any, the site may be asking the user to
+    # confirm the alert.
+    empty: int
+
+
+class MailboxSent(Sent):
+    """Never its password: nobody can read it back."""
+
+    address: str
+    server: str
+    status: MailboxStatus
+    problem: str | None  # French, shown as it is
+    connected_at: datetime
+    read_at: datetime | None  # the last time that all of it was read
+    reading: bool  # the loop is at it now
+    alerts: list[AlertsSent]  # the four sites that Scout knows best, then those that wrote
+    lost: int  # messages of these thirty days that its server never managed to hand over
+
+
+class MailboxReceived(Received):
+    address: str = Field(max_length=254)
+    # Asked for again with each change: whoever may only change the server would else be sent it.
+    password: SecretStr = Field(min_length=1, max_length=200)
+    server: str = Field("", max_length=253)  # "": the one that Scout knows for this address
+
+
+class MailboxSaved(Sent):
+    mailbox: MailboxSent
+    control_id: int | None  # the loop tries it at once: see ``ControlSent``. None: it is stopped
+    warning: str | None  # French: the keychain still holds the password of the one before
 
 
 class ControlReceived(Received):

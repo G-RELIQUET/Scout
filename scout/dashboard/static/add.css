@@ -1,0 +1,178 @@
+/* « Ajouter »: the form and what came of each send on the left, the extension on the right. */
+
+h1 + .text {
+  max-width: none; /* on one line where there is room */
+  margin-top: var(--s4);
+  color: var(--soft);
+  font-size: var(--h2);
+  font-weight: 550;
+  line-height: 1.25;
+  letter-spacing: -0.028em;
+}
+.ways {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 27rem;
+  gap: var(--s7);
+  align-items: start;
+  margin-top: var(--s7);
+
+  & > div {
+    --gap: var(--s7);
+  }
+}
+form,
+section {
+  --gap: var(--s5);
+}
+section > div:empty,
+.lines:empty {
+  display: none;
+}
+
+/* --- To paste a listing --------------------------------------------------------------------- */
+
+form .field {
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--s4);
+  align-items: baseline;
+
+  & > :is(textarea, input, .error) {
+    grid-column: 1 / -1;
+  }
+  &.forbidden {
+    --alert: var(--soft); /* there is nothing to mend */
+  }
+}
+textarea {
+  height: 11rem; /* a whole page may be pasted: what follows stays where it is */
+}
+form .row {
+  --gap: var(--s3) var(--s4);
+
+  & > .hint {
+    flex: 1 1 20rem;
+    max-width: 65ch;
+  }
+}
+
+/* --- What came of each send, and the browsers ----------------------------------------------- */
+
+.lines {
+  & > li {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s1) var(--s5);
+    align-items: start;
+    padding-block: var(--s4);
+    border-top: 1px solid var(--line);
+    overflow-wrap: anywhere;
+  }
+  & h3 {
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.5; /* level with what came of it */
+    text-wrap: pretty;
+  }
+}
+.outcome {
+  display: flex;
+  gap: var(--s2);
+
+  & .sign {
+    margin-top: 0.125rem;
+  }
+  & a {
+    display: inline-block; /* on the next line rather than on two */
+  }
+}
+
+/* --- The extension -------------------------------------------------------------------------- */
+
+.extension {
+  --fill: var(--raised);
+  padding: var(--s6);
+  border-radius: var(--card);
+  background: var(--sunken);
+
+  & .lines > li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    border-color: var(--strong);
+  }
+  & summary:not([hidden]) + div {
+    margin-top: var(--s3);
+  }
+  & .skeleton {
+    background: var(--strong);
+  }
+}
+.steps {
+  display: grid;
+  gap: var(--s4);
+  counter-reset: step;
+  overflow-wrap: anywhere; /* the address is a single word */
+
+  & li {
+    display: grid;
+    grid-template-columns: 1.75rem minmax(0, 1fr);
+    gap: var(--s3);
+    counter-increment: step;
+  }
+  & li:first-child {
+    align-items: center; /* its button is higher than a line */
+  }
+  & .row {
+    --gap: var(--s2);
+    margin-top: var(--s1);
+  }
+  & .button {
+    text-align: start; /* on two lines, beside its icon */
+  }
+  & li::before {
+    content: counter(step);
+    display: grid;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 50%;
+    background: var(--raised);
+    font-size: var(--small);
+    font-weight: 650;
+  }
+}
+
+/* --- Narrow windows ------------------------------------------------------------------------- */
+
+@media (width < 64rem) {
+  .ways {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (width < 44rem) {
+  form .field,
+  .lines > li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (width < 36rem) {
+  .extension {
+    padding: var(--s5);
+  }
+}
+/* A small phone, with letters twice as large: from edge to edge, and nothing side by side. */
+@media (width < 18rem) {
+  h1 {
+    font-size: 2rem; /* « annonce » holds on a line */
+  }
+  .extension {
+    margin-inline: calc(-1 * var(--side));
+    padding-inline: var(--side);
+    border-radius: 0;
+
+    & :is(.lines, .steps) > li {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    & .icon {
+      display: none;
+    }
+  }
+}

@@ -34,7 +34,8 @@ from scout.core.criteria import (
     Search,
 )
 from scout.core.geo import load_towns
-from scout.core.listing import Kind
+from scout.core.listing import Channel, Kind
+from scout.core.mailbox import Mailbox, MailboxStatus
 from scout.core.pairs import Comparison, Judge, Likeness
 from scout.core.paths import Home
 from scout.core.settings import ClaudeSettings, SearchSettings, Settings
@@ -52,9 +53,10 @@ from scout.search import local, service
 from scout.search.closed import is_closed
 from scout.search.fetch import Web
 from scout.search.local.generic import Generic
+from scout.search.loop import TICK
 from scout.search.rules import judge, scope_of
 from scout.search.sources import SOURCES
-from scout.search.steps import AgencyTour, Kit, judge_property
+from scout.search.steps import AgencyTour, Kit, MailboxPass, Reception, judge_property
 from scout.store import Store
 from tests.brain.fake_claude import usage_report
 from tests.fakes import NANTES, START, FakeClock, a_listing, a_search
@@ -99,17 +101,57 @@ def test_every_reader_of_agencies_is_used_and_the_last_one_reads_any_site():
 
 def test_the_sites_are_asked_at_the_pace_of_the_settings(kit):
     settings = Settings(search=SearchSettings(interval_minutes=45))
-    sites, _ = service.tasks(settings, kit, SITES, web=None, reader=None)
+    sites, *_ = service.tasks(settings, kit, SITES, web=None, reader=None, reception=None)
     assert (sites.name, sites.every, sites.wanted) == ("sites", timedelta(minutes=45), None)
 
 
 def test_only_the_reading_of_listings_waits_for_claude_and_ends_by_itself(kit):
     """At 80 %, what asks something of the sites is cut at once."""
     tour = AgencyTour(kit, web=None, readers=(), agencies=tuple)
-    tasks = service.tasks(Settings(), kit, SITES, web=None, reader=None, tour=tour)
-    assert [task.name for task in tasks] == ["sites", "reading", "agencies"]
+    mailbox = MailboxPass(kit, vault=None, opens=None, every=timedelta(hours=1))
+    parts = {"web": None, "reader": None, "reception": Reception(kit)}
+    tasks = service.tasks(Settings(), kit, SITES, **parts, tour=tour, mailbox=mailbox)
+    assert [task.name for task in tasks] == ["sites", "captures", "reading", "agencies", "mailbox"]
     assert [task.name for task in tasks if task.needs_claude] == ["reading"]
     assert [task.name for task in tasks if task.wind_down is not None] == ["reading"]
+    assert [task.name for task in tasks if task.wanted is None] == ["sites"]
+    assert not any(task.wanted() for task in tasks if task.wanted)  # nothing was sent
+
+
+def test_what_the_user_sends_is_read_at_the_next_beat(kit):
+    parts = {"web": None, "reader": None, "reception": Reception(kit)}
+    tasks = {task.name: task for task in service.tasks(Settings(), kit, SITES, **parts)}
+    kit.store.captures.add(Channel.PASTE, "Maison", START)
+    assert tasks["captures"].wanted()
+    assert tasks["captures"].every == TICK
+    assert tasks["reading"].every <= timedelta(seconds=30)  # when only Claude can read it
+
+
+def test_a_mailbox_is_tried_as_soon_as_the_user_connects_it(kit):
+    mailbox = MailboxPass(kit, vault=None, opens=None, every=timedelta(hours=1))
+    assert service.handlers(kit, SITES, mailbox)[ControlKind.TEST_MAILBOX] == mailbox.test
+    assert ControlKind.TEST_MAILBOX not in service.handlers(kit, SITES)  # the demonstration
+
+
+def test_the_mailbox_is_read_at_the_pace_of_the_settings(tmp_path):
+    home, clock = Home(tmp_path), FakeClock()
+    box = Mailbox(address="mes.alertes@exemple.fr", server="imap.exemple.fr")
+    home.data.mkdir()
+    store = Store.open(home.database)
+    store.mailbox.connect(box, START)
+    settings = Settings(search=SearchSettings(mailbox_minutes=45))
+
+    async def is_wanted_after(minutes: int) -> bool:
+        loop, web = service.assemble(home, settings, clock, say=print, still_ours=lambda: True)
+        await web.close()
+        clock.computer_sleeps(timedelta(minutes=minutes))
+        (task,) = (one for one in loop._tasks if one.name == TaskName.MAILBOX)
+        return task.wanted()
+
+    assert asyncio.run(is_wanted_after(0))
+    store.mailbox.failed(box, MailboxStatus.UNREACHABLE, "Cette boîte ne répond pas.", clock.now())
+    assert not asyncio.run(is_wanted_after(44))
+    assert asyncio.run(is_wanted_after(1))
 
 
 def test_each_question_goes_to_the_model_of_the_settings(monkeypatch):
@@ -124,17 +166,29 @@ def test_each_question_goes_to_the_model_of_the_settings(monkeypatch):
     async def compare(brain, pairs, *, model):
         asked.append(("compare", brain, pairs, model))
 
+    async def page(brain, text, *, model):
+        asked.append(("page", brain, text, model))
+
+    async def cards(brain, texts, *, model):
+        asked.append(("cards", brain, texts, model))
+
     monkeypatch.setattr(service, "read_listings", read)
     monkeypatch.setattr(service, "compare_listings", compare)
     monkeypatch.setattr(service, "weigh_listings", weigh)
+    monkeypatch.setattr(service, "read_page", page)
+    monkeypatch.setattr(service, "read_cards", cards)
     reader = service.reader("Claude", ClaudeSettings(reading_model="small", scoring_model="large"))
     asyncio.run(reader.read(["sheet"]))
     asyncio.run(reader.compare(["pair"]))
     asyncio.run(reader.weigh(["home"], ["au calme"]))
+    asyncio.run(reader.page("text"))
+    asyncio.run(reader.cards(["card"]))
     assert asked == [
         ("read", "Claude", ["sheet"], "small"),
         ("compare", "Claude", ["pair"], "small"),
         ("weigh", "Claude", ["home"], ["au calme"], "large"),
+        ("page", "Claude", "text", "small"),
+        ("cards", "Claude", ["card"], "small"),
     ]
 
 

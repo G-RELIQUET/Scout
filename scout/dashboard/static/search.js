@@ -6,11 +6,11 @@
  */
 
 import {
-  answerTo, api, asked, attempt, button, confirmed, count, fill, h, icon, link, notice, number,
-  path, problem as failure, Refusal, reload, say, start,
+  answerTo, api, asked, attempt, button, confirmed, count, errorLine, fill, h, icon, link, notice,
+  number, path, problem as failure, Refusal, reload, say, start,
 } from "/static/base.js";
 import {
-  bare, capital, control, errorLine, levels, same, searchName, tell, wishes,
+  bare, capital, control, levels, same, searchName, tell, wishes,
 } from "/static/search-fields.js";
 
 /** What Scout can't do without. The rest is folded. */

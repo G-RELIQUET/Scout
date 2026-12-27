@@ -106,6 +106,16 @@ class Agencies:
         """None when it isn't followed."""
         return next(iter(self._some(f"{_FOLLOWED} AND key = :key", key=key)), None)
 
+    def closed(self) -> set[str]:
+        """The sites whose legal notice forbids to take anything there, followed or not. Not those
+        that Scout leaves alone because it found no notice: nobody has forbidden anything."""
+        with self._database.read() as connection:
+            rows = connection.execute(
+                "SELECT source FROM agencies WHERE standing = ? AND clause IS NOT NULL",
+                (Standing.CONDITIONS,),
+            )
+            return {row["source"] for row in rows}
+
     def to_look_at(self, now: datetime, most: int = 1_000) -> list[AgencyState]:
         """Those whose site is unknown, or known for too long, the nearest first.
 

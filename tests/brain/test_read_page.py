@@ -128,8 +128,9 @@ def test_what_claude_really_answered_is_accepted():
         marks += compare(case, Reading(found.facts))
     assert not cases, "an example without its answer"
     assert without == {"annonce-retiree", "article-de-magazine", "liste-de-resultats"}
-    # Of a flat, that it is no detached house: nobody asks, and its words don't say so.
-    assert unproven == {"appartement-dont-le-prix-a-baisse": 1}
+    # Of a flat, that it is no detached house: nobody asks, and its words don't say so. Of the
+    # other one, its rent: that is not what a home is sold for.
+    assert unproven == {"appartement-dont-le-prix-a-baisse": 1, "appartement-a-louer": 1}
     assert Tally.of(marks).right > 0.95
     assert Tally.of(marks).found > 0.95
 

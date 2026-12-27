@@ -69,7 +69,7 @@ def test_each_wish_has_its_judgment_after_the_criteria():
     assert [
         (one.key, one.finding, one.reason, one.origin, one.quote) for one in said.judgments[1:]
     ] == [
-        (wish_key(BRIGHT), UNKNOWN, f"« {BRIGHT} » : rien trouvé dans l'annonce", None, None),
+        (wish_key(BRIGHT), UNKNOWN, f"« {BRIGHT} » : rien trouvé dans son texte", None, None),
         (
             wish_key("sans vis-à-vis"),
             NOT_MET,

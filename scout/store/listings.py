@@ -6,12 +6,14 @@ from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Self
+from urllib.parse import urlsplit, urlunsplit
 
 from scout.core.clock import from_text, to_text
 from scout.core.codec import to_plain
 from scout.core.geo import is_same_blur
 from scout.core.listing import (
     READ_FACTS,
+    Channel,
     Fact,
     Listing,
     ListingDraft,
@@ -36,15 +38,22 @@ OUT_OF_SIGHT = timedelta(days=30)
 """After that long without a sign of a listing, nobody can say that it is still for sale."""
 
 _POSITION = ("latitude", "longitude")
+IS_KNOWN = f"(opened_at IS NOT NULL OR channel = '{Channel.MAIL}')"
+"""For a query. Enough is known of a listing to read it, and to hold it against another one: its
+page was read, or it is all that an alert will ever say."""
+
 _BY_ID = "SELECT * FROM listings WHERE id = ?"
 _BY_SOURCE = "SELECT * FROM listings WHERE source = ? AND external_id = ?"
+_OF_SITE = f"source = ? AND channel = '{Channel.SITE}' AND withdrawn_at IS NULL"
+"""Those that Scout may open. What the user sent, or an alert, it never does."""
 _STILL_ONLINE = f"""
     UPDATE listings SET last_seen_at = ?, withdrawn_at = NULL, closed_at = NULL,
-        opened_at = iif(closed_at IS NULL, opened_at, NULL),
+        opened_at = iif(closed_at IS NULL OR channel <> '{Channel.SITE}', opened_at, NULL),
         compared_at = iif(withdrawn_at IS NULL, compared_at, NULL)
     WHERE id = ? AND (
         closed_at IS NULL
-        OR closed_at < iif(opened_at IS NULL, ?, ?) AND property_id NOT IN ({NO_LONGER_WANTED})
+        OR closed_at < iif(opened_at IS NULL AND channel = '{Channel.SITE}', ?, ?)
+            AND property_id NOT IN ({NO_LONGER_WANTED})
     )
 """  # noqa: S608, only names from this program
 _DAYS_AT_WORK = 7
@@ -57,15 +66,15 @@ _LOSE_SIGHT = f"""
             ) HAVING count(*) = {_DAYS_AT_WORK}
         )
 """  # noqa: S608, only names from this program
-_LAST_READ = """
+_LAST_READ = f"""
     SELECT * FROM listings
-    WHERE source = ? AND withdrawn_at IS NULL AND opened_at IS NOT NULL AND silent_at IS NULL
+    WHERE {_OF_SITE} AND opened_at IS NOT NULL AND silent_at IS NULL
       AND EXISTS (SELECT 1 FROM facts WHERE listing_id = listings.id AND origin = ?)
     ORDER BY opened_at DESC, id DESC LIMIT ?
-"""
+"""  # noqa: S608, only names from this program
 _TO_FOLLOW = f"""
     SELECT * FROM listings
-    WHERE source = ? AND withdrawn_at IS NULL AND opened_at < ? AND (
+    WHERE {_OF_SITE} AND opened_at < ? AND (
         property_id IN (
             SELECT property_id FROM decisions WHERE choice IN ({KEPT})
         )
@@ -82,7 +91,7 @@ _TO_FOLLOW = f"""
 """  # noqa: S608, only names from this program
 _UNREAD = f"""
     SELECT * FROM listings
-    WHERE withdrawn_at IS NULL AND opened_at IS NOT NULL AND read_at IS NULL
+    WHERE withdrawn_at IS NULL AND {IS_KNOWN} AND read_at IS NULL
         AND description <> '' AND read_tries < {TRIES} AND {GIVEN_TO_CLAUDE}
         AND (
             property_id IN (SELECT property_id FROM decisions WHERE choice IN ({KEPT}))
@@ -96,7 +105,7 @@ _UNREAD = f"""
 """  # noqa: S608, only names from this program
 _TOO_DEAR = f"""
     SELECT * FROM listings
-    WHERE source = ? AND withdrawn_at IS NULL AND opened_at < ?
+    WHERE {_OF_SITE} AND opened_at < ?
         AND property_id IN (
             SELECT matches.property_id FROM matches JOIN searches ON searches.id = search_id
             WHERE searches.active AND ({ALONE_AGAINST}) = 'price'
@@ -122,6 +131,7 @@ class Known:
     online: bool
     last_seen_at: datetime
     listed_price: int | None = None  # the one that the list of its site gave
+    channel: Channel = Channel.SITE
 
     @classmethod
     def of(cls, listing: Listing) -> Self:
@@ -131,6 +141,7 @@ class Known:
             online=listing.withdrawn_at is None,
             last_seen_at=listing.last_seen_at,
             listed_price=listed_price(listing.facts),
+            channel=listing.channel,
         )
 
 
@@ -148,14 +159,19 @@ class Listings:
     ) -> Saved:
         """Create the listing, or complete the one with the same source and external id.
 
-        First time: it gets its own property, and ``starting_stock`` is recorded.
+        First time: it gets its own property, and ``starting_stock`` is recorded. Unless the
+        user had sent its page before Scout read this site: it then takes the name that its site
+        gives it, and the choice of the user stays.
 
         After that:
 
         - ``last_seen_at`` moves on and ``withdrawn_at`` is cleared: it is online. Not for a
           listing that was closed, unless its page says otherwise: see ``still_online``;
-        - the channel, address, title, description, photos and publication date
-          change only when the draft carries one, so a bare address erases nothing;
+        - the address, title, description, photos and publication date change only when the
+          draft carries one, so a bare address erases nothing;
+        - the channel is that of whoever says the most: an alert about a page that the user has
+          sent leaves it as it is. The list of its own site has the last word: Scout may then
+          open it, and follow it;
         - a fact replaces the one with the same name and origin;
         - a position that its site hides, and draws again at each visit, stays where it was: a
           home at the edge of the area searched would come and go. See ``is_same_blur``;
@@ -185,6 +201,8 @@ class Listings:
         moment = to_text(now)
         with self._database.write() as connection:
             before = _read(connection, _BY_SOURCE, draft.source, draft.external_id)
+            if before is None and draft.channel is Channel.SITE and draft.url:
+                before = _named_by_its_site(connection, draft)
             if before is None:
                 listing_id = _create(connection, draft, moment, starting_stock)
             else:
@@ -223,12 +241,42 @@ class Listings:
         with self._database.read() as connection:
             return _read(connection, _BY_SOURCE, source, external_id)
 
+    def at_the_price(self, source: str, price: int) -> list[Listing]:
+        """Those of a site that are still for sale, and for this very amount."""
+        found = self._all(
+            "SELECT * FROM listings WHERE source = ? AND withdrawn_at IS NULL AND EXISTS"
+            " (SELECT 1 FROM facts WHERE listing_id = id AND name = 'price' AND value = ?)"
+            " ORDER BY id",
+            source,
+            json.dumps(price),
+        )
+        return [one for one in found if one.known.price == price]
+
+    def rename(self, listing_id: int, external_id: str) -> None:
+        """Its site calls it otherwise now. No other listing of this site may have this name."""
+        with self._database.write() as connection:
+            connection.execute(
+                "UPDATE listings SET external_id = ? WHERE id = ?", (external_id, listing_id)
+            )
+
+    def at(self, url: str) -> list[Listing]:
+        """Those whose page is at this address, however it is written: « http » or « https », with
+        « www. » or without, with a last « / » or without. The ones online come first, then those
+        that say the most. Several: a site may have a single address for all its homes."""
+        with self._database.read() as connection:
+            rows = connection.execute(
+                "SELECT * FROM listings WHERE url IN (SELECT value FROM json_each(?))"
+                " ORDER BY withdrawn_at IS NOT NULL, opened_at IS NULL, id",
+                (json.dumps(_ways_to_write(url)),),
+            ).fetchall()
+            return [read_listing(connection, row) for row in rows]
+
     def known(self, source: str) -> dict[str, Known]:
         """Everything a source ever gave, by external id."""
         with self._database.read() as connection:
             rows = connection.execute(
-                "SELECT external_id, id, url, withdrawn_at IS NULL AS online, last_seen_at,"
-                " value AS price FROM listings LEFT JOIN facts"
+                "SELECT external_id, id, url, channel, last_seen_at,"
+                " withdrawn_at IS NULL AS online, value AS price FROM listings LEFT JOIN facts"
                 " ON listing_id = id AND name = 'price' AND origin = ? WHERE source = ?",
                 (Origin.ADDRESS, source),
             ).fetchall()
@@ -239,6 +287,7 @@ class Listings:
                 online=bool(row["online"]),
                 last_seen_at=from_text(row["last_seen_at"]),
                 listed_price=json.loads(row["price"] or "null"),
+                channel=Channel(row["channel"]),
             )
             for row in rows
         }
@@ -253,6 +302,8 @@ class Listings:
         sold in their list. After that, it comes back as if it had never been opened, unless
         the user no longer wants it: nobody would open it, nor see again that it is sold.
         Sold when it was first opened, or again once it had come back: ``NEVER_FOR_SALE``.
+        One that Scout never opens, sent by the user or told by an alert, comes back after
+        ``CLOSED_FOR`` with all that is known of it.
         """
         moment, month = to_text(now), to_text(now - NEVER_FOR_SALE)
         week = to_text(now - CLOSED_FOR)
@@ -270,6 +321,15 @@ class Listings:
                 {"id": listing_id, "now": to_text(now)},
             )
             _leave_room(connection, [listing_id])
+
+    def for_sale_again(self, listing_id: int, now: datetime) -> None:
+        """The user has sent its page then, which no longer says that it is sold."""
+        with self._database.write() as connection:
+            connection.execute(
+                "UPDATE listings SET closed_at = NULL, withdrawn_at = NULL, compared_at = NULL"
+                " WHERE id = ? AND closed_at <= ?",
+                (listing_id, to_text(now)),
+            )
 
     def silent(self, listing_id: int, now: datetime) -> bool:
         """Its site gave no answer for its page. True when it gave none the last time either."""
@@ -307,7 +367,7 @@ class Listings:
         """Online, and known by their address only. News first, the most recent ahead, and last
         those whose page gave no answer: they must not hold the others up."""
         return self._all(
-            "SELECT * FROM listings WHERE source = ? AND withdrawn_at IS NULL AND opened_at IS NULL"
+            f"SELECT * FROM listings WHERE {_OF_SITE} AND opened_at IS NULL"  # noqa: S608
             " ORDER BY starting_stock, silent_at IS NOT NULL, first_seen_at DESC, id DESC",
             source,
         )
@@ -333,8 +393,8 @@ class Listings:
         """Those that Claude has yet to read, the news first, and last those already asked
         about in vain: they must not hold the others up.
 
-        Online, opened, with a description, and of interest: kept by the user, or not
-        discarded by an active search nor by the user. One that Claude left without an
+        Online, opened or told by an alert, with a description, and of interest: kept by the
+        user, or not discarded by an active search nor by the user. One that Claude left without an
         answer ``TRIES`` times is left alone, until its page changes. So are those of a site
         that asks for its texts not to be given to an AI.
         """
@@ -401,7 +461,7 @@ class Listings:
 
 
 # Columns that only the store needs.
-_NOT_SHOWN = ("closed_at", "read_tries", "compared_at", "silent_at")
+_NOT_SHOWN = ("read_tries", "compared_at", "silent_at")
 
 
 def read_listing(connection: sqlite3.Connection, row: sqlite3.Row) -> Listing:
@@ -428,6 +488,38 @@ def read_listing(connection: sqlite3.Connection, row: sqlite3.Row) -> Listing:
 def _read(connection: sqlite3.Connection, query: str, *values: object) -> Listing | None:
     row = connection.execute(query, values).fetchone()
     return None if row is None else read_listing(connection, row)
+
+
+def _named_by_its_site(connection: sqlite3.Connection, draft: ListingDraft) -> Listing | None:
+    """The one that the user had sent from this address, once it has this name. None when there
+    is none, or several: the address is not that of a single home."""
+    sent = connection.execute(
+        "SELECT id FROM listings WHERE url IN (SELECT value FROM json_each(?))"
+        " AND source = ? AND channel <> ?",
+        (json.dumps(_ways_to_write(draft.url)), draft.source, Channel.SITE),
+    ).fetchall()
+    if len(sent) != 1:
+        return None
+    listing_id = sent[0]["id"]
+    connection.execute(
+        "UPDATE listings SET external_id = ? WHERE id = ?", (draft.external_id, listing_id)
+    )
+    return _read(connection, _BY_ID, listing_id)
+
+
+def _ways_to_write(url: str) -> list[str]:
+    """Every way in which a site may write this address. None for what is no address."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return []
+    host, path = parts.netloc.lower().removeprefix("www."), parts.path.rstrip("/")
+    return [
+        urlunsplit((scheme, f"{www}{host}", f"{path}{end}", parts.query, parts.fragment))
+        for scheme in ("https", "http")
+        for www in ("", "www.")
+        for end in ("", "/")
+    ]
 
 
 def _cleaned(draft: ListingDraft) -> ListingDraft:
@@ -459,7 +551,7 @@ def _clean_fact(fact: Fact) -> Fact:
 
 
 def _clean(value: Any) -> Any:
-    return scrub(_whole(value)) if type(value) is str else value
+    return scrub(value) if type(value) is str else value
 
 
 def _whole(text: str) -> str:
@@ -524,13 +616,14 @@ def _complete(
             "DELETE FROM pairs WHERE ? IN (one, other) AND likeness <> ? AND judge <> ?",
             (before.id, Likeness.SAME, Judge.USER),
         )
+    says_more = whole_page or draft.channel is Channel.SITE or before.opened_at is None
     connection.execute(
         "UPDATE listings SET channel = ?, url = ?, title = ?, description = ?, published_at = ?,"
         " photos = ?, last_seen_at = ?,"
         " withdrawn_at = iif(closed_at IS NULL OR ?, NULL, withdrawn_at),"
         " closed_at = iif(?, NULL, closed_at) WHERE id = ?",
         (
-            draft.channel,
+            draft.channel if says_more else before.channel,
             draft.url or before.url,
             title,
             description,

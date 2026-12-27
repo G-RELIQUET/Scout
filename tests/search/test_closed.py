@@ -1,7 +1,8 @@
 import pytest
 
-from scout.search.closed import PORTALS as CLOSED_PORTALS
-from scout.search.closed import WITHOUT_CONSENT, is_closed
+from scout.core.portals import PORTALS as CLOSED_PORTALS
+from scout.core.portals import WITHOUT_CONSENT, why_not
+from scout.search.closed import is_closed
 
 # Named here in full, and not taken from Scout's own lists: whatever leaves them must be missed.
 # The big portals, that Scout never opens, then the sites whose conditions keep robots out.
@@ -42,4 +43,11 @@ def test_a_name_that_only_looks_like_one_of_them_is_open(host):
 
 
 def test_these_are_the_only_ones():
-    assert len(CLOSED_PORTALS | WITHOUT_CONSENT) == len(PORTALS) + len(NETWORKS)
+    assert len(CLOSED_PORTALS) + len(WITHOUT_CONSENT) == len(PORTALS) + len(NETWORKS)
+
+
+def test_the_user_may_send_what_a_big_portal_shows_them():
+    """Not what a site shows whose conditions forbid that any of it be taken out."""
+    assert why_not("www.leboncoin.fr") is None
+    assert why_not("agence.example") is None
+    assert "interdisent de copier" in why_not("nantes.laforet.com")

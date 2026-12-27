@@ -9,6 +9,7 @@ from threading import Lock
 from scout.core.errors import StoreError
 from scout.core.listing import Listing
 from scout.core.pairs import Comparison, Judge, Likeness
+from scout.core.portals import has_one_seller
 from scout.search.steps.judging import judge_property
 from scout.search.steps.kit import Kit, aside
 
@@ -166,13 +167,13 @@ def _fit(kit: Kit, one: Listing, other: Listing) -> bool:
 
 
 def _side_by_side(a: Listing, b: Listing) -> bool:
-    """Whether both are for sale on one site at the same time, or were. When one has only come
-    after the other had gone, an agency may well have listed the same home again, under a new
-    number. One that a single list leaves out is not gone: it is often back in the next.
+    """Whether one agency has both for sale at the same time, or had. When one has only come after
+    the other had gone, it may well have listed the same home again, under a new number. One that
+    a single list leaves out is not gone: it is often back in the next.
     """
     are = a.withdrawn_at is None and b.withdrawn_at is None
     were = max(a.first_seen_at, b.first_seen_at) <= min(a.last_seen_at, b.last_seen_at)
-    return a.source == b.source and (are or were)
+    return a.source == b.source and has_one_seller(a.source) and (are or were)
 
 
 def _shown_with(kit: Kit, listing: Listing) -> Iterable[Listing]:

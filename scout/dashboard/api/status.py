@@ -1,7 +1,6 @@
 """How Scout is doing, and the few things that may be asked of its loop."""
 
 from collections.abc import Iterator
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
 
@@ -9,7 +8,8 @@ from fastapi import APIRouter
 
 from scout import __version__
 from scout.core.agency import Standing
-from scout.core.french import about, when
+from scout.core.french import about, when, without_promise
+from scout.core.mailbox import MailboxState, MailboxStatus
 from scout.core.settings import Settings
 from scout.core.state import (
     ControlKind,
@@ -22,7 +22,7 @@ from scout.core.state import (
     SourceStatus,
     TaskName,
 )
-from scout.dashboard.api.tools import Id, Tools, Unable, Using
+from scout.dashboard.api.tools import Id, LoopSeen, Tools, Unable, Using
 from scout.dashboard.schemas import (
     ControlReceived,
     ControlSent,
@@ -61,21 +61,23 @@ def status(tools: Using) -> StatusSent:
     A loop whose lock is held but that gives no more news is said to be in trouble. One
     that no longer runs is « arrêté », whatever its last snapshot says.
     """
-    loop = _Loop(tools.clock.now(), tools.loop_is_running(), tools.store.loop.read())
+    loop = tools.loop()
     last, news = loop.last, loop.news
     sites, runs = tools.store.sources.all(), tools.store.runs.latest(10, TaskName.SITES)
-    last_ones = list(_last_passes(tools.store))
+    box, last_ones = tools.store.mailbox.state(), list(_last_passes(tools.store))
     since = tools.store.searches.active_since()
-    lacks = _lacks(since, sites, tools.store)
+    lacks = _lacks(since, sites, box, tools.store)
     passes = [run for run in runs if since and run.started_at >= since]
-    limits = settings_in_use(tools, last).claude
-    sentence = _sentence(loop, lacks)
-    found = _problems(loop, sites, last_ones, tools.store.searches.changed_at())
-    problems = list(dict.fromkeys(found))
+    settings = settings_in_use(tools, last)
+    limits = settings.claude
+    plan = None if lacks else _plan(loop, sites, box, settings)
+    sentence = _sentence(loop, lacks, plan)
+    problems = _problems(loop, sites, box, last_ones, tools.store.searches.changed_at())
     return StatusSent(
         version=__version__,
         demo=tools.demo is not None,
         alive=loop.runs,
+        mute=loop.is_silent,
         status=loop.status,
         sentence=sentence,
         pause_reason=news.pause_reason if news else None,
@@ -86,12 +88,15 @@ def status(tools: Using) -> StatusSent:
         starting=bool(news and since) and (_is_due(news) or _is_asked_to_look(tools)),
         looked=any(run.outcome is RunOutcome.DONE for run in passes),
         judged_at=tools.store.controls.last_answered(ControlKind.SEARCH_CHANGED),
+        last_pass_at=_last_end(tools.store),
         next_pass_at=news.next_pass_at if news else None,
+        next=plan and f"Scout {plan}.",
         seen_at=last.heartbeat_at if last else None,
         gauge=_gauge(last),
         usage=_usage(tools),
         five_hour_max_percent=limits.five_hour_max_percent,
         weekly_max_percent=limits.weekly_max_percent,
+        brain_problem=news.brain_problem if news else None,
         problems=[problem for problem in problems if problem not in sentence],
         sites=[site.info.label for site in sites if site.enabled],
         unread=[site.info.label for site in sites if site.enabled and site.problem],
@@ -130,34 +135,6 @@ def settings_in_use(tools: Tools, last: LoopSnapshot | None) -> Settings:
     return (last and last.settings) or tools.settings
 
 
-@dataclass(frozen=True, slots=True)
-class _Loop:
-    """Its lock never lies. What it last said of itself may no longer be true."""
-
-    now: datetime
-    runs: bool
-    last: LoopSnapshot | None
-
-    @property
-    def news(self) -> LoopSnapshot | None:
-        """What it said, as long as it holds."""
-        return self.last if self.runs and self.last and self.last.is_alive(self.now) else None
-
-    @property
-    def is_silent(self) -> bool:
-        """A goodbye is no silence: a new loop has just started, and has yet to speak."""
-        said_goodbye = self.last is None or self.last.status is LoopStatus.STOPPED
-        return self.runs and self.news is None and not said_goodbye
-
-    @property
-    def status(self) -> LoopStatus | None:
-        if self.news:
-            return self.news.status
-        if self.runs:
-            return LoopStatus.RUNNING
-        return LoopStatus.STOPPED if self.last else None
-
-
 def _is_due(news: LoopSnapshot) -> bool:
     """Its next pass waits for nothing more than the gauge."""
     return news.next_pass_at is not None and news.next_pass_at <= news.heartbeat_at
@@ -170,27 +147,53 @@ def _is_asked_to_look(tools: Tools) -> bool:
 
 
 def _lacks(
-    since: datetime | None, sites: list[SourceState], store: Store
+    since: datetime | None, sites: list[SourceState], box: MailboxState | None, store: Store
 ) -> Literal["search", "site"] | None:
     """What leaves Scout with nothing to do, although it runs."""
     if since is None:
         return "search"
-    if sites and not any(site.enabled for site in sites) and not _has_an_agency(store):
-        return "site"
-    return None
+    has_a_way = _are_visited(sites) or _is_read(box) or _has_an_agency(store)
+    return None if has_a_way else "site"
+
+
+def _are_visited(sites: list[SourceState]) -> bool:
+    """One at least. Before its first pass, Scout knows of none, and will have them all."""
+    return not sites or any(site.enabled for site in sites)
+
+
+def _is_read(box: MailboxState | None) -> bool:
+    """One that was refused is not opened again before the user has mended it."""
+    return box is not None and box.status is not MailboxStatus.REFUSED
 
 
 def _has_an_agency(store: Store) -> bool:
-    """One that Scout reads, or whose site it has yet to discover."""
+    """That Scout reads, or has yet to discover."""
     return store.agencies.are_wanted() and any(
         one.state.enabled and one.look.standing in (Standing.READ, Standing.NEW)
         for one in store.agencies.all()
     )
 
 
-def _sentence(loop: _Loop, lacks: str | None) -> str:
+def _plan(
+    loop: LoopSeen, sites: list[SourceState], box: MailboxState | None, settings: Settings
+) -> str | None:
+    """What Scout does next, to be said after its name. None: it doesn't know when, or waits
+    for the end of a pause."""
+    news = loop.news
+    if news is None or news.status is LoopStatus.PAUSED or news.next_pass_at is None:
+        return None
+    if _are_visited(sites):
+        return f"retournera voir les sites {when(news.next_pass_at, loop.now)}"
+    if not _is_read(box):
+        return "visite les agences locales deux fois par jour"
+    turn = box.tried_at and box.tried_at + timedelta(minutes=settings.search.mailbox_minutes)
+    is_ahead = turn is not None and turn > loop.now
+    return f"lira vos alertes {when(turn, loop.now) if is_ahead else 'dans un instant'}"
+
+
+def _sentence(loop: LoopSeen, lacks: str | None, plan: str | None) -> str:
     if loop.news:
-        return _activity(loop.news, loop.now, lacks)
+        return _activity(loop.news, loop.now, lacks, plan)
     if loop.last is None and not loop.runs:
         return (
             "Scout n'a encore jamais été lancé."
@@ -206,7 +209,7 @@ def _sentence(loop: _Loop, lacks: str | None) -> str:
     return f"Scout s'est arrêté sans prévenir. Dernier signe de vie : {seen}. {_RESTART}"
 
 
-def _activity(news: LoopSnapshot, now: datetime, lacks: str | None) -> str:
+def _activity(news: LoopSnapshot, now: datetime, lacks: str | None, plan: str | None) -> str:
     if news.pause_reason is PauseReason.USER:
         return "Scout est en pause, à votre demande. Il reprendra quand vous le lui demanderez."
     if news.status is LoopStatus.PAUSED:
@@ -222,11 +225,13 @@ def _activity(news: LoopSnapshot, now: datetime, lacks: str | None) -> str:
         return "Scout est en marche. Il cherche de nouvelles annonces en ce moment."
     if TaskName.AGENCIES in news.working_on:
         return "Scout est en marche. Il fait le tour des agences locales en ce moment."
+    if TaskName.MAILBOX in news.working_on:
+        return "Scout est en marche. Il lit vos alertes en ce moment."
+    if TaskName.CAPTURES in news.working_on:
+        return "Scout est en marche. Il lit ce que vous venez de lui envoyer."
     if TaskName.READING in news.working_on:
         return "Scout est en marche. Il fait lire des annonces à Claude en ce moment."
-    if news.next_pass_at:
-        return f"Scout est en marche. Il retournera voir les sites {when(news.next_pass_at, now)}."
-    return "Scout est en marche."
+    return f"Scout est en marche. Il {plan}." if plan else "Scout est en marche."
 
 
 def _gauge(last: LoopSnapshot | None) -> GaugeSent | None:
@@ -246,26 +251,44 @@ def _usage(tools: Tools) -> UsageSent:
 
 
 def _problems(
-    loop: _Loop, sites: list[SourceState], last_ones: list[Run], changed_at: datetime | None
+    loop: LoopSeen,
+    sites: list[SourceState],
+    box: MailboxState | None,
+    last_ones: list[Run],
+    changed_at: datetime | None,
 ) -> list[str]:
+    """Each one once. Only a loop that goes on will try again by itself."""
     found = [_SILENT] if loop.is_silent else []
     if loop.news and loop.news.brain_problem:
         found.append(loop.news.brain_problem)
     if loop.news:
         found += _last_words(sites, last_ones, changed_at)
-    return found + [
-        _describe_trouble(site, loop.now) for site in sites if site.enabled and site.problem
-    ]
+    found += [_describe_trouble(site, loop.now) for site in sites if site.enabled and site.problem]
+    if box and box.problem:
+        found.append(about("Boîte aux alertes", box.problem))
+    goes_on = loop.news is not None and loop.news.status is LoopStatus.RUNNING
+    return list(dict.fromkeys(found if goes_on else map(without_promise, found)))
 
 
 def _last_passes(store: Store) -> Iterator[Run]:
     """The last one of each task. A reading that went wrong is past once nothing waits for
-    Claude any more: the next one, days later maybe, will have other listings to read."""
-    for task in TaskName:
+    Claude any more: the next one, days later maybe, will have other listings to read.
+
+    Not of the mailbox: it says itself how it is doing, and the user may have mended it since.
+    """
+    for task in (one for one in TaskName if one is not TaskName.MAILBOX):
         for run in store.runs.latest(1, task):
             is_past = task is TaskName.READING and run.report.errors
             if not is_past or store.waits_for_claude():
                 yield run
+
+
+def _last_end(store: Store) -> datetime | None:
+    """When a pass last ended, of any task, whatever it says of itself: one that is cut doesn't
+    count what it has saved, nor does Claude the homes that it finds in an alert. A task never
+    runs twice at once: of its last two passes, one at least has ended."""
+    ends = [run.finished_at for task in TaskName for run in store.runs.latest(2, task)]
+    return max(filter(None, ends), default=None)
 
 
 def _last_words(
@@ -290,7 +313,7 @@ def _describe_trouble(site: SourceState, now: datetime) -> str:
     return words
 
 
-def _run(run: Run, loop: _Loop) -> RunSent:
+def _run(run: Run, loop: LoopSeen) -> RunSent:
     # A crash leaves a pass open until the next start.
     outcome = run.outcome or (None if loop.runs else RunOutcome.INTERRUPTED)
     report = run.report

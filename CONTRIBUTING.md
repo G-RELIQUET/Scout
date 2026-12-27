@@ -24,7 +24,7 @@ Scout passe par la commande `claude` officielle. Le code ne lit, ne copie et ne 
 
 ## Choisir un travail
 
-Chaque jalon se divise en lots qui ne touchent pas aux mêmes fichiers ([jalons](docs/roadmap.md#ordre-et-travail-en-parallèle)). Prenez un lot à la fois : une source, un lecteur d'alerte, une page du tableau de bord. Annoncez-le dans un ticket, pour que deux personnes ne modifient pas les mêmes fichiers.
+Chaque jalon se divise en lots qui ne touchent pas aux mêmes fichiers ([jalons](docs/roadmap.md#ordre-et-travail-en-parallèle)). Prenez un lot à la fois : une source, un lecteur de sites d'agences, une page du tableau de bord. Annoncez-le dans un ticket, pour que deux personnes ne modifient pas les mêmes fichiers.
 
 Ajouter une source est la contribution la plus utile. Remplissez la [liste de contrôle](docs/sources.md#ajouter-une-source) et joignez-la à votre demande.
 

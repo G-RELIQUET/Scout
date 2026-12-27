@@ -1,7 +1,7 @@
-"""The sentence of a listing that speaks of something no field settles.
+"""The sentence of a listing that speaks of something no field settles, and the prices there.
 
-It is not an answer: « garage » may be there to say that there is none. Until Claude has
-read the text, the user does, and is told where to look.
+Such a sentence is not an answer: « garage » may be there to say that there is none. Until Claude
+has read the text, the user does, and is told where to look.
 """
 
 import re
@@ -176,3 +176,32 @@ def _sentence(text: str, found: re.Match[str]) -> str:
             last = max(text.rfind(" ", found.end(), found.end() + room), found.end())
             cut_after = " …"
     return cut_before + " ".join(text[first:last].split()) + cut_after
+
+
+# --- Prices ---------------------------------------------------------------------------------
+
+_THOUSANDS = (  # « 5 000 », « 300000 », « 1 250 000 ». No home is sold for less
+    r"(?:(?:[5-9]|[0-9]{2,3})[ .,'’]?[0-9]{3}|[0-9]{1,3}(?:[ .,'’]?[0-9]{3}){2,3})(?![0-9])"
+)
+AN_AMOUNT = re.compile(
+    rf"""
+    (?<![0-9]) {_THOUSANDS} (?: [.,][0-9]{{1,2}} )? [ ]? (?: € | \ufffd | (?: euros? | eur ) \b )
+    | (?: € | \b eur(?:os?)? ) [ ]? {_THOUSANDS}
+    | [0-9]{{1,4}} [ ]? [km] (?: € | euros? \b )
+    | \b prix \b [^0-9]{{0,30}} {_THOUSANDS}
+    """,
+    re.I | re.X,
+)
+"""One that a home may cost. For a text on a single line, with ordinary spaces."""
+_FOR_A_METRE = re.compile(r" ?(?:/|par|le|du|au) ?m(?:²|2|[èe]tre)", re.I)
+
+
+def prices_in(text: str) -> set[str]:
+    """The figures of each price that a home may have in these lines. More than one: they speak of
+    several homes, or of a price that has changed. « 5 200 €/m² » is none."""
+    found = set()
+    for line in (" ".join(line.split()) for line in text.splitlines()):
+        for amount in AN_AMOUNT.finditer(line):
+            if not (_FOR_A_METRE.search(amount[0]) or _FOR_A_METRE.match(line, amount.end())):
+                found.add(re.sub(r"[.,][0-9]{1,2}(?![0-9])|[^0-9]", "", amount[0]))
+    return found

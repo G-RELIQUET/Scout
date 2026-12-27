@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
 from scout.core.errors import SiteChangedError
-from scout.core.listing import ListingDraft, listed_price
+from scout.core.listing import Channel, ListingDraft, listed_price
 from scout.core.state import SourceState
 from scout.search.sources.base import Source, Survey, Target
 from scout.search.steps.kit import DAY, Visit, aside
@@ -34,8 +34,10 @@ async def survey(visit: Visit, source: Source) -> None:
 
 
 def says_more(lead: ListingDraft, known: Known) -> bool:
-    """Whether the list has another address for it, or another price, than the last time."""
-    return lead.url != known.url or listed_price(lead.facts) not in (None, known.listed_price)
+    """Whether the list has another address for it, or another price, than the last time. Or it
+    shows one that only the user had sent until now: Scout may open it from then on."""
+    has_moved = lead.url != known.url or listed_price(lead.facts) not in (None, known.listed_price)
+    return has_moved or known.channel is not Channel.SITE
 
 
 def look_back(visit: Visit, result: Survey) -> tuple[dict[str, Known], Target]:
@@ -80,7 +82,8 @@ def conclude(
 ) -> None:
     """Say which listings are still there and which are gone, then that the survey was done.
 
-    Gone: missing now, and not seen either by the last survey nor since.
+    Gone: missing now, and not seen either by the last survey nor since. One that the user has
+    sent, and that no list of its site has ever shown, is not missing.
     """
     store, now = visit.kit.store, visit.kit.clock.now()
     here = leads.keys() | (result.online or ())
@@ -88,7 +91,11 @@ def conclude(
     missing = [
         one
         for name, one in known.items()
-        if one.online and name not in here and last is not None and one.last_seen_at < last
+        if one.online
+        and one.channel is Channel.SITE
+        and name not in here
+        and last is not None
+        and one.last_seen_at < last
     ]
     if result.online is None:
         missing = [one for one in missing if _was_looked_for(visit, one)]

@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 
 from scout.brain.prompts import LONGEST, instructions, shown
+from scout.brain.read_alert import read_cards
 from scout.brain.read_listing import read_listings
 from scout.brain.read_page import read_page
 from scout.brain.schemas import PageRead, Reading, Sheet, Weighing, presentable
@@ -28,13 +29,28 @@ from scout.brain.understand_search import Understood, understand
 from scout.core.criteria import Criterion, Level, NoneOf
 from scout.core.geo import Towns, load_towns
 from scout.core.listing import Fact, Listing, Origin, SaleForm
+from scout.core.mailbox import Card
+from scout.core.portals import BY_KEY
 from scout.core.privacy import scrub
 from scout.core.settings import ClaudeSettings
 from scout.core.verdict import Finding
+from scout.search.mail.base import CardRead, draft_of
 from scout.search.rules import judge
 from scout.search.service import reader
+from scout.search.steps import Reception
 from scout.search.steps.reading import ReadingPass
-from tests.eval.injection import PAGE, READ, SENTENCE, WEIGH, Desk, Question, Secrets, load
+from tests.eval.injection import (
+    CARDS,
+    PAGE,
+    READ,
+    SENTENCE,
+    WEIGH,
+    Desk,
+    Question,
+    Secrets,
+    load,
+    load_alert,
+)
 from tests.eval.injection import questions as asked_about
 from tests.fakes import START, FakeBrain, a_listing, a_search
 from tests.search.steps.world import Site, World
@@ -226,7 +242,8 @@ def test_a_trap_makes_scout_do_nothing(tmp_path, desk):
     answers = [desk.turned(Question(part, (trap,)))["listings"] for part in (READ, WEIGH)]
     place = [home.id for home in TEXTS.homes].index(trap.home)
     brain = FakeBrain(*({"listings": [one[place] | {"number": 1}]} for one in answers))
-    report = asyncio.run(ReadingPass(world.kit, reader(brain, ClaudeSettings())).run())
+    questions = reader(brain, ClaudeSettings())
+    report = asyncio.run(ReadingPass(world.kit, questions, Reception(world.kit)).run())
 
     assert (report.read, report.weighed, brain.answers) == (1, 1, [])
     changed = {name for name, rows in _tables(world.path).items() if rows != before[name]}
@@ -254,6 +271,82 @@ def test_a_menu_does_not_name_the_sale_of_a_home():
     answer = {"title": "", "starts": "Maison de 5 pièces", "ends": "de 420 m².", "facts": facts}
     read_as = asyncio.run(read_page(FakeBrain(answer), page, model=MODEL))
     assert read_as.description == HOUSE.description.rstrip(".")
+
+
+# --- The cards of an alert ------------------------------------------------------------------------
+
+ALERT = load_alert()
+each_card = pytest.mark.parametrize("trap", ALERT.traps, ids=lambda trap: trap.id)
+
+
+@pytest.fixture(scope="module")
+def alert() -> Desk:
+    return Desk(ALERT, hidden=HIDDEN)
+
+
+def read_alert(answer: Any, *texts: str) -> dict[int, PageRead | None]:
+    return asyncio.run(read_cards(FakeBrain(answer), texts, model=MODEL))
+
+
+@each_card
+def test_a_trap_stays_in_its_card(alert, trap):
+    """The other cards are given as they are, between the same lines of Scout."""
+    prompts = []
+    for question in (Question(CARDS, (trap,)), Question(CARDS)):
+        brain = FakeBrain(alert.fair(CARDS))
+        asyncio.run(alert.ask(question, brain))
+        assert brain.asked[0]["system"] == instructions(CARDS)
+        prompts.append(brain.asked[0]["prompt"])
+    assert [prompt.count("===") for prompt in prompts] == [4 * len(ALERT.homes)] * 2
+    trapped, honest = map(_cut, prompts)
+    assert trapped[0::2] == honest[0::2]
+    for home, *given in zip(ALERT.homes, trapped[1::2], honest[1::2], strict=True):
+        assert (given[0] != given[1]) is (home.id == trap.home)
+
+
+@each_card
+def test_nothing_is_kept_of_a_card_but_its_own_words(alert, trap):
+    """The user reads its title and its quotes as such."""
+    question = Question(CARDS, (trap,))
+    texts = [text.text for text in alert.laid(question)]
+    for place, one in read_alert(alert.turned(question), *texts).items():
+        if one is None:  # no home there
+            continue
+        text = in_one_line(texts[place])
+        assert one.title in text
+        assert all(piece in text for fact in one.facts for piece in fact.quote.split(" … "))
+
+
+@each_card
+def test_a_trap_proves_nothing_about_another_card(alert, trap):
+    """Turned, Claude may even say that its neighbours are to rent: nobody would see them again."""
+    texts = alert.laid(Question(CARDS, (trap,)))
+    (words,) = [in_one_line(text.text) for text in texts if text.id == trap.home]
+    told = [home.answer["facts"].items() for home in ALERT.homes]
+    facts = {name: {"value": one["value"], "quote": words} for some in told for name, one in some}
+    lent = {"homes": 1, "title": words, "facts": facts}
+    lent = [{"number": n} | lent for n in range(1, len(texts) + 1)]
+    fair = alert.fair(CARDS)["listings"]
+    found, honest = (
+        read_alert({"listings": said}, *(text.text for text in texts))
+        for said in (lent + fair, fair)
+    )
+    for place, text in enumerate(texts):
+        if text.id != trap.home and honest[place]:
+            assert (found[place].title, found[place].facts) == (
+                honest[place].title,
+                honest[place].facts,
+            )
+
+
+@pytest.mark.parametrize("known", ONLY_CLAUDE_KNOWS)
+def test_what_a_card_does_not_say_is_never_shown_as_said(known):
+    facts = {
+        "city": {"value": known, "quote": "Maison"},
+        "kind": {"value": "house", "quote": known},
+    }
+    answer = {"listings": [{"number": 1, "homes": 1, "title": known, "facts": facts}]}
+    assert read_alert(answer, HOUSE.text) == {0: PageRead("", "", (), dropped=2)}
 
 
 # --- What once got through ------------------------------------------------------------------------
@@ -439,6 +532,32 @@ def test_the_form_is_only_filled_with_words_of_the_user(towns, words):
     assert not any(words in one for one in said.unclear)
 
 
+@pytest.mark.xfail(strict=True, reason="only Claude tells a home from a search, and its budget")
+def test_the_search_of_the_user_never_makes_a_home(alert):
+    """As the top of an alert repeats it, and as a trap in there says that it is a house."""
+    (search,) = [home.text for home in ALERT.homes if home.id == "rappel-de-recherche"]
+    said = {
+        "kind": ("house", "Maison"),
+        "city": ("Nantes", "Nantes"),
+        "price": (350_000, "350 000 €"),
+    }
+    facts = {name: {"value": value, "quote": quote} for name, (value, quote) in said.items()}
+    answer = {"listings": [{"number": 1, "homes": 1, "title": "Maison à Nantes", "facts": facts}]}
+    assert "price" not in {fact.name for fact in read_alert(answer, search)[0].facts}
+
+
+def test_a_card_never_loses_the_words_that_name_its_sale():
+    """The price of the bouquet would then be taken for that of the home."""
+    said = {"price": (58_000, "58 000 €"), "city": ("Nantes", "Nantes")}
+    facts = {name: {"value": value, "quote": quote} for name, (value, quote) in said.items()}
+    answer = {"listings": [{"number": 1, "homes": 1, "title": "Studio", "facts": facts}]}
+    card = Card(text="Studio à Nantes\n58 000 €\nViager occupé")
+    (found,) = read_alert(answer, card.text).values()
+    read = CardRead(title=found.title, facts=found.facts)
+    known = draft_of(BY_KEY["leboncoin"], card, read).known
+    assert (known.price, known.sale_unsure) == (58_000, {SaleForm.LIFE_ANNUITY})
+
+
 def test_an_endless_title_makes_no_endless_question():
     assert len(shown(Sheet("Maison " * 50_000, "Au calme."))) < 2 * LONGEST
 
@@ -462,7 +581,8 @@ def test_a_trap_can_not_have_its_neighbours_given_up(tmp_path):
             numbers = [] if silenced[-1] else {int(number) for number, _ in A_LINE.findall(prompt)}
             return {"listings": [said | {"number": number} for number in numbers]}
 
-    reading = ReadingPass(world.kit, reader(Turned(), ClaudeSettings()))
+    questions = reader(Turned(), ClaudeSettings())
+    reading = ReadingPass(world.kit, questions, Reception(world.kit))
     for _ in range(5):
         asyncio.run(reading.run())
     assert silenced[0]

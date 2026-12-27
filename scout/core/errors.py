@@ -21,9 +21,9 @@ class SettingsError(ScoutError):
 
 @dataclass(frozen=True, slots=True)
 class ToFix:
-    """One thing to fix before a search can run."""
+    """One thing to fix in what the user has written."""
 
-    key: str  # of the criterion, or « name » for the name of the search
+    key: str  # the criterion, or « name » for that of the search. Else the field: « server »
     text: str  # French, to be shown as it is
 
 
@@ -77,6 +77,34 @@ class BudgetReachedError(NotNowError):
 
 class BrainReplyError(BrainError):
     """Claude gave no answer, or one outside the imposed format."""
+
+
+class MailboxError(ScoutError):
+    """The mailbox of the alerts can't be read, or its address can't be used."""
+
+    def __init__(self, message: str, field: str = "") -> None:
+        super().__init__(message)
+        self.field = field  # what the user has to write again: « address », « server »
+
+
+class MailboxRefusedError(MailboxError):
+    """It said no: the password, or the right to come in. Never insist: it would be locked."""
+
+
+class MailboxUnreachableError(MailboxError):
+    """No answer. Worth another try at the next pass."""
+
+
+class VaultError(ScoutError):
+    """The keychain of the computer can't be used."""
+
+
+class VaultClosedError(VaultError):
+    """Not now, and nobody has refused anything. Worth another try at the next pass."""
+
+
+class CaptureError(ScoutError):
+    """No listing comes out of what the user has sent. The message says why."""
 
 
 class SourceError(ScoutError):

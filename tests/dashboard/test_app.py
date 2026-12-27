@@ -5,6 +5,10 @@ The pages are stand-ins, and no browser ever opens.
 
 import asyncio
 import gc
+import hashlib
+import hmac
+import io
+import json
 import logging
 import os
 import re
@@ -15,6 +19,7 @@ import subprocess
 import sys
 import threading
 import time
+import zipfile
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor, wait
 from functools import partial
@@ -41,7 +46,7 @@ from scout.search import service
 from scout.store import Store
 from scout.store.database import MIGRATIONS, upgrade
 from tests.brain.fake_claude import usage_report
-from tests.fakes import FakeBrain, FakeClock
+from tests.fakes import FakeBrain, FakeClock, FakeVault
 
 HERE = "http://127.0.0.1:5757"
 WINDOWS = sys.platform == "win32"
@@ -77,6 +82,7 @@ def app(keys, tmp_path) -> FastAPI:
         loop_is_running=lambda: False,
         web=httpx2.Client(transport=httpx2.MockTransport(lambda request: httpx2.Response(500))),
         brain=FakeBrain(),
+        vault=FakeVault(),
     )
     return create_app(tools, keys, 5757)
 
@@ -180,9 +186,17 @@ def test_nobody_is_told_which_routes_there_are(signed_in):
 def test_all_that_holds_data_asks_for_the_key(app, browser):
     routes = [(path, how) for path, known in app.openapi()["paths"].items() for how in known]
     assert len(routes) > 10
-    for path, method in set(routes) - {("/api/session", "post")}:
-        address = re.sub(r"{\w+}", "1", path)
-        assert browser.request(method, address).status_code == 401, (method, path)
+    # These come before any key. What a proof tells is of no use without the token it proves.
+    held_by_nothing = {
+        ("/api/session", "post"),
+        ("/api/proofs", "post"),
+        ("/extension.zip", "get"),
+    }
+    from_an_extension = {("/api/pages", "post"): {"origin": f"chrome-extension://{'a' * 32}"}}
+    for path, method in set(routes) - held_by_nothing:
+        address, headers = re.sub(r"{\w+}", "1", path), from_an_extension.get((path, method))
+        answer = browser.request(method, address, headers=headers)
+        assert answer.status_code == 401, (method, path)
 
 
 def test_a_ticket_is_exchanged_for_the_key_once(browser, keys):
@@ -209,6 +223,52 @@ def test_what_is_not_a_ticket_is_refused_without_being_logged(browser, caplog, b
     assert answer.status_code in (400, 422)
     assert answer.json().keys() == {"message", "problems"}
     assert "secret" not in caplog.text
+
+
+def test_a_browser_is_paired_then_sends_a_page_until_it_is_sent_away(app, browser, keys):
+    """All the way through: the page of Scout asks for the token, the extension uses it."""
+    ours = {"authorization": f"Bearer {keys.redeem(keys.ticket())}"}
+    wanted = {"name": "Chrome sur Mac", "extension": "0b8f3c1e-5a47-4d0e-9c1d-2f6a7b8c9d0e"}
+    paired = browser.post("/api/browsers", json=wanted, headers=ours).json()
+    origin = {"origin": f"chrome-extension://{'a' * 32}"}
+    held = hashlib.sha256(paired["token"].encode()).digest()
+    proof = hmac.digest(held, f"127.0.0.1:5757 {'0' * 36}".encode(), "sha256").hex()
+    said = browser.post("/api/proofs", json={"asked": "0" * 36}, headers=origin)
+    assert (said.status_code, said.json()) == (200, {"proofs": [proof]})
+    theirs = origin | {"authorization": f"Bearer {paired['token']}"}
+    seen = {"url": "https://agence.example/maison-12", "html": "<h1>Maison</h1>"}
+    assert browser.post("/api/pages", json=seen, headers=theirs).status_code == 202
+    (known,) = browser.get("/api/browsers", headers=ours).json()
+    assert known["last_sent_at"] is not None
+    browser.delete(f"/api/browsers/{paired['id']}", headers=ours)
+    refused = browser.post("/api/pages", json=seen, headers=theirs)
+    assert refused.status_code == 401
+    assert "cliquez de nouveau sur cette icône" in refused.json()["message"]
+    assert len(app.state.tools.store.captures.latest(9)) == 1
+
+
+def test_the_extension_is_given_in_a_folder_ready_to_be_loaded(browser, monkeypatch, tmp_path):
+    folder = tmp_path / "extension"
+    folder.mkdir()
+    for name in ("manifest.json", "popup.js", ".DS_Store"):
+        (folder / name).write_text(name, encoding="utf-8")
+        os.utime(folder / name, (0, 0))  # as some installers leave them: a ZIP starts in 1980
+    monkeypatch.setattr(dashboard, "EXTENSION", folder)
+    answer = browser.get("/extension.zip")
+    assert (answer.status_code, answer.headers["content-type"]) == (200, "application/zip")
+    assert answer.headers["content-disposition"] == 'attachment; filename="extension-scout.zip"'
+    with zipfile.ZipFile(io.BytesIO(answer.content)) as archive:
+        held = {name: archive.read(name).decode() for name in archive.namelist()}
+    assert held == {
+        "extension-scout/manifest.json": "manifest.json",
+        "extension-scout/popup.js": "popup.js",
+    }
+
+
+def test_the_extension_that_is_given_can_be_loaded(browser):
+    with zipfile.ZipFile(io.BytesIO(browser.get("/extension.zip").content)) as archive:
+        manifest = json.loads(archive.read("extension-scout/manifest.json"))
+    assert manifest["manifest_version"] == 3
 
 
 def test_the_answer_to_a_crash_is_protected_too(app, signed_in):

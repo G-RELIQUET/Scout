@@ -3,7 +3,8 @@
 Steps 1, 2, 3, 4, 6 and 9 of docs/architecture.md. They only save what is certain, as
 soon as it is, so that a pass may be cut at any ``await``: the next one starts
 again from the database, without losing a listing nor opening a page twice.
-Steps 5 and 8, which need Claude, are a pass of their own: see ``reading``.
+Steps 5 and 8, which need Claude, are a pass of their own: see ``reading``. So are what
+the user sends (``captures``) and the alerts of the big sites (``mailbox``).
 """
 
 import asyncio
@@ -16,19 +17,24 @@ from scout.search.rules import nowhere, scope_of
 from scout.search.sources.base import Source, Target
 from scout.search.sources.city_page import TownSource
 from scout.search.steps.agencies import AgencyTour
+from scout.search.steps.captures import CapturePass, Reception
 from scout.search.steps.grouping import group_the_rest
 from scout.search.steps.judging import judge_again, judge_property
 from scout.search.steps.kit import Doors, Judge, Kit, Visit, aside
+from scout.search.steps.mailbox import MailboxPass
 from scout.search.steps.reading import Reader, ReadingPass
 from scout.search.steps.turn import go_round, is_welcome
 
 __all__ = [
     "AgencyTour",
+    "CapturePass",
     "Doors",
     "Judge",
     "Kit",
+    "MailboxPass",
     "Reader",
     "ReadingPass",
+    "Reception",
     "aside",
     "collect",
     "is_welcome",

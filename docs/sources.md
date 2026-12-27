@@ -15,7 +15,7 @@ Le but est de voir le plus d'annonces possible. Scout y arrive en multipliant le
 
 1. **Toutes les sources en même temps.** Une seule requête à la fois par site, mais tous les sites en parallèle. Au plafond de 300 pages, une source prend un quart d'heure ; vingt sources lancées ensemble aussi.
 2. **Les agences locales trouvées d'office.** Scout est livré avec un annuaire de 3 719 sites d'agences, tiré d'OpenStreetMap. Il visite ceux qui sont autour de la zone de recherche, et garde ceux qu'il a le droit et la capacité de lire.
-3. **Les portails par leurs alertes**, relevées toutes les dix minutes, et par l'extension.
+3. **Les portails par leurs alertes**, relevées toutes les dix minutes, et par l'extension : un clic sur l'annonce affichée.
 4. **Des demandes d'accord** aux réseaux qui interdisent les robots. Laforêt, Human Immobilier et Guy Hoquet totalisent environ 55 000 annonces.
 
 ## Cadre légal
@@ -53,8 +53,8 @@ Le projet n'accepte donc ni résolution de captcha, ni imitation de navigateur, 
 | Page de ville | Lecture de la page publique d'une commune, quand l'adresse de la fiche ne dit pas où est le bien | Century 21, Cimm | 6 |
 | Lecture générique | Un lecteur par logiciel de site, puis un lecteur qui reconnaît seul où sont les annonces | Agences locales | 6 |
 | Alerte e-mail | L'utilisateur crée ses alertes sur le portail. Scout lit ces e-mails, et eux seuls | Leboncoin, SeLoger, PAP, Bien'ici | 5 |
-| Extension de navigateur | L'utilisateur clique, l'extension envoie à Scout l'annonce affichée. Elle n'ouvre aucune page d'elle-même | Tout site | 5 |
-| Copier-coller | L'utilisateur colle le texte d'une annonce | Tout site | 5 |
+| Extension de navigateur | L'utilisateur clique, l'extension envoie à Scout l'annonce affichée. Elle n'ouvre aucune page d'elle-même | Tout site, sauf ceux dont les conditions interdisent la copie | 5 |
+| Copier-coller | L'utilisateur colle le texte d'une annonce | Les mêmes | 5 |
 
 Un e-mail d'alerte contient moins d'informations qu'une fiche. L'annonce arrive donc incomplète, avec des critères « à vérifier ». L'extension ou le copier-coller la complètent. Scout n'ouvre jamais lui-même la page d'un grand portail et ne suit aucun lien d'un e-mail.
 
@@ -65,15 +65,17 @@ Un e-mail d'alerte contient moins d'informations qu'une fiche. L'annonce arrive 
 | Option | Comment | Ce que Scout voit |
 |---|---|---|
 | **Adresse dédiée** (conseillée) | Créer une adresse gratuite et l'indiquer aux portails pour recevoir les alertes | Les alertes |
-| **Transfert automatique** | Garder ses comptes actuels. Un filtre de votre messagerie envoie les seuls e-mails des portails vers l'adresse dédiée ([exemple avec Gmail](https://support.google.com/mail/answer/10957)) | Les alertes |
+| **Redirection automatique** | Garder ses comptes actuels. Un filtre de votre messagerie envoie les seuls e-mails des portails vers l'adresse dédiée ([exemple avec Gmail](https://support.google.com/mail/answer/10957)). Choisir « rediriger » plutôt que « transférer » quand les deux existent : un message transféré porte votre adresse, et Scout n'y reconnaît plus le site | Les alertes |
 | **Sans messagerie** | Extension de navigateur ou copier-coller | L'annonce que vous lui envoyez |
 
 En pratique :
 
-- La connexion est chiffrée et en lecture seule. Aucun e-mail n'est modifié ni supprimé.
-- Le mot de passe reste sur votre ordinateur, dans le trousseau du système.
+- La connexion est chiffrée et en lecture seule. Aucun e-mail n'est modifié ni supprimé, ni même marqué comme lu.
+- Des messages que les portails n'ont pas envoyés, Scout ne demande que l'expéditeur, la date et la taille : jamais le contenu.
+- Le mot de passe reste sur votre ordinateur, dans le trousseau du système. Scout ne l'écrit nulle part ailleurs : sans trousseau, il refuse de le prendre.
 - Gmail demande un « mot de passe d'application », donc la validation en deux étapes ([aide Google](https://support.google.com/accounts/answer/185833)).
-- Outlook.com ne conviendra pas à la première version : Microsoft n'y accepte plus la connexion par simple mot de passe ([aide Microsoft](https://support.microsoft.com/en-us/outlook/settings-for-imap4-access-to-microsoft-personal-email-accounts)).
+- Yahoo, iCloud, Orange, Free, La Poste et GMX conviennent aussi : le [guide](guides/alertes.md#avec-une-autre-messagerie) dit quoi y activer. SFR et Bouygues, sans doute : leur aide n'en dit rien, et personne ne l'a encore essayé. Pour une autre messagerie, Scout demande le nom de son serveur.
+- Outlook et Hotmail ne conviennent pas : Microsoft n'y accepte plus la connexion par simple mot de passe ([aide Microsoft](https://support.microsoft.com/en-us/outlook/settings-for-imap4-access-to-microsoft-personal-email-accounts)). Proton non plus : sa boîte ne s'ouvre que par son propre logiciel, dans sa formule payante.
 
 ## État des sources
 
@@ -138,16 +140,18 @@ Un lecteur commun reconnaît les annonces sans connaître le site : il en lit 31
 
 Personne ne lira les mentions légales de 3 719 agences. Scout y cherche les clauses courantes : robot, extraction, base de données, simple consultation. Il laisse la source inactive s'il en trouve une, ou s'il ne trouve pas de mentions légales. Ce contrôle peut en manquer.
 
-### Grands portails, jalon 5
+### Grands portails
 
-Scout lira d'abord les alertes de Leboncoin, SeLoger, PAP et Bien'ici. Pour les autres portails, l'extension ou le copier-coller prennent le relais.
+Scout n'ouvre jamais leurs pages. Il lit les alertes qu'ils envoient, et l'utilisateur lui transmet l'annonce qu'il regarde.
+
+Les alertes de Leboncoin, SeLoger, PAP et Bien'ici sont attendues. Celles de Logic-Immo, Figaro Immobilier, Ouest-France Immo et ParuVendu sont lues aussi, de la même façon. Tout autre expéditeur est ignoré.
 
 | Source | Constat | Voie |
 |---|---|---|
 | Leboncoin | `robots.txt` : « It's forbidden to use search robots or other automatic methods » | Alerte e-mail, [documentée par le site](https://assistance.leboncoin.info/hc/fr/articles/360000969319-Comment-programmer-des-alertes-et-notifications-de-nouvelles-annonces-publi%C3%A9es), et extension |
 | SeLoger, Logic-Immo | Recherche et API internes interdites aux robots. Même groupe que dans l'affaire Jinka | Alerte e-mail, [présentée par le site](https://edito.seloger.com/node/23683), et extension |
 | Bien'ici | Recherches filtrées interdites aux robots | Alerte e-mail, citée dans son [aide](https://www.bienici.com/besoin-d-aide), et extension |
-| PAP | Agrégateurs exclus, requêtes refusées (403) | Alerte e-mail, proposée sur ses [pages d'annonces](https://www.pap.fr/annonce/vente-immobiliere), et extension |
+| PAP | Agrégateurs exclus, requêtes refusées (403). Aucune agence ne peut y publier : Scout dit donc « particulier » de toutes ses annonces | Alerte e-mail, proposée sur ses [pages d'annonces](https://www.pap.fr/annonce/vente-immobiliere), et extension |
 | ParuVendu | Pas de liste d'annonces à l'adresse habituelle | Alerte e-mail, [documentée par le site](https://www.paruvendu.fr/aide/comment-creer-alerte-email-28/), et extension |
 | Figaro Immobilier, Ouest-France Immo | Requêtes refusées (403) | Alerte e-mail à vérifier, extension |
 

@@ -1,6 +1,6 @@
 # Architecture
 
-Validée le 23 décembre 2026. Le socle, la collecte, le tableau de bord, la lecture par Claude et la couverture élargie (jalons 1 à 4, et 6) sont écrits. Ce qui porte le numéro d'un autre jalon reste à faire et peut encore bouger.
+Validée le 23 décembre 2026. Le socle, la collecte, le tableau de bord, la lecture par Claude, les grands portails et la couverture élargie (jalons 1 à 6) sont écrits. Ce qui porte le numéro d'un autre jalon reste à faire et peut encore bouger.
 
 ## Vue d'ensemble
 
@@ -26,13 +26,13 @@ La recherche et la présentation sont deux processus. L'un peut s'arrêter ou pl
 
 | Module | Rôle | Peut importer |
 |---|---|---|
-| `scout/core` | Critères, annonce, bien, réglages, emplacements des fichiers, verrou, communes et distances, retrait des coordonnées, trousseau (jalon 5). Aucun accès au réseau | Rien de Scout |
+| `scout/core` | Critères, annonce, bien, réglages, emplacements des fichiers, verrou, communes et distances, retrait des coordonnées, trousseau, grands portails et sites fermés. Aucun accès au réseau | Rien de Scout |
 | `scout/store` | Schéma, migrations, lectures et écritures | `core` |
 | `scout/brain` | Commande `claude`, jauge, format et contrôle des réponses | `core`, `store` |
-| `scout/search` | Boucle, étapes, sources, agences locales, regroupement, alertes e-mail (jalon 5) | `core`, `store`, `brain` |
-| `scout/dashboard` | API locale, pages, réception de l'extension (jalon 5) | `core`, `store`, `brain` |
+| `scout/search` | Boucle, étapes, sources, agences locales, regroupement, alertes e-mail, envois de l'utilisateur | `core`, `store`, `brain` |
+| `scout/dashboard` | API locale, pages, réception de ce que l'utilisateur envoie | `core`, `store`, `brain` |
+| `scout/extension/` | Extension du navigateur : envoie à Scout, d'un clic, la page affichée. Aucun code Python | Rien |
 | `scout/cli.py`, `scout/demo/` | Commandes et démonstration : lancent une moitié ou l'autre | Tout |
-| `extension/` | Extension de navigateur, sans lien avec le code Python | Rien de Scout |
 
 Ce découpage sert aussi à travailler à plusieurs : chaque jalon se divise en lots qui ne touchent pas aux mêmes fichiers ([jalons](roadmap.md)).
 
@@ -52,19 +52,21 @@ Ce découpage sert aussi à travailler à plusieurs : chaque jalon se divise en 
 
 Seule l'étape 7 reste à écrire (jalon 7).
 
-Trois tâches font ce travail côte à côte, chacune à son rythme :
+Cinq tâches font ce travail côte à côte, chacune à son rythme :
 
 - **les réseaux**, toutes les deux heures : étapes 1 à 4, 6 et 9 ;
 - **les agences locales**, dix sites à la fois, chacun visité deux fois par jour : les mêmes étapes ;
+- **la boîte des alertes**, toutes les dix minutes, si l'utilisateur en a branché une ;
+- **les envois**, dès qu'il y en a un : la page transmise par l'extension, le texte collé ;
 - **la lecture par Claude**, dès qu'une annonce l'attend : étapes 5 et 8, et les doutes de l'étape 6.
 
 Une annonce hors budget est écartée à l'étape 4 : elle ne consomme rien. Un critère obligatoire qui dépend de la description ou des données publiques est vérifié dès que l'information arrive, après l'étape 5 ou 7.
 
-**Scout n'ouvre jamais la page d'un grand portail.** La porte vers les sites refuse leur adresse avant toute requête, comme celle des réseaux dont les conditions interdisent la collecte (liste dans `scout/search/closed.py`). Une annonce reçue par alerte, extension ou copier-coller saute les étapes 3 et 9, et aucun lien d'un e-mail n'est suivi. L'utilisateur la complète par un nouvel envoi. Pour ces annonces, Scout ne connaît une baisse de prix que si une alerte la signale.
+**Scout n'ouvre jamais la page d'un grand portail.** La porte vers les sites refuse leur adresse avant toute requête, comme celle des réseaux dont les conditions interdisent la collecte (liste dans `scout/search/closed.py`). Une annonce reçue par alerte, extension ou copier-coller saute les étapes 3 et 9, et aucun lien d'un e-mail n'est suivi. L'utilisateur la complète par un nouvel envoi. Pour ces annonces, Scout ne connaît une baisse de prix que si une alerte la signale. Une alerte peut aussi faire revenir un bien dit vendu, une semaine plus tard. Seule exception : une page envoyée depuis un réseau ou une agence que Scout lit, ou qu'il se met à lire plus tard. Son annonce suit alors le chemin des autres, dès que la liste du site la montre.
 
 Chaque étape reprend là où elle s'est arrêtée. Une pause ou une coupure ne fait ni perdre ni traiter deux fois une annonce.
 
-Scout regarde chaque minute s'il reste une annonce à lire ou à noter, sans rien demander à Claude quand il n'y en a pas. Les plus récentes passent d'abord. Une annonce lue ne l'est de nouveau que si son texte change, ou si une information disparaît de sa fiche : la description la donne peut-être. Après trois questions sans réponse utilisable, Scout la laisse de côté et la montre sans phrase. Avant de compter une question pour rien, il en pose une autre sur une annonce inventée : si Claude n'y répond pas non plus, c'est lui qui est en panne, pas l'annonce. Et chaque lancement de Scout redonne une chance à celles qu'il a laissées de côté.
+Scout regarde toutes les vingt secondes s'il reste une annonce à lire ou à noter, sans rien demander à Claude quand il n'y en a pas. Les plus récentes passent d'abord. Une annonce lue ne l'est de nouveau que si son texte change, ou si une information disparaît de sa fiche : la description la donne peut-être. Après trois questions sans réponse utilisable, Scout la laisse de côté et la montre sans phrase. Avant de compter une question pour rien, il en pose une autre sur une annonce inventée : si Claude n'y répond pas non plus, c'est lui qui est en panne, pas l'annonce. Et chaque lancement de Scout redonne une chance à celles qu'il a laissées de côté.
 
 Les plans de site pèsent parfois plus de 10 Mo. Scout demande au site si le fichier a changé et, sinon, relit la copie gardée dans `data/cache/`. Safti et Orpi ne savent pas répondre à cette question : leurs fichiers sont repris en entier à chaque passage.
 
@@ -145,18 +147,40 @@ Trois entrées complètent le relevé des sites, surtout pour les grands portail
 
 | Entrée | Chemin |
 |---|---|
-| Alerte e-mail | La boucle lit la boîte dédiée toutes les dix minutes. Un lecteur par portail en tire des annonces |
+| Alerte e-mail | La boucle lit la boîte dédiée toutes les dix minutes, sans rien y modifier, et en tire des annonces |
 | Extension de navigateur | L'utilisateur clique. L'extension envoie la page affichée au tableau de bord, qui la dépose dans la base |
-| Copier-coller | Même chemin que l'extension, depuis une page du tableau de bord |
+| Copier-coller | Même chemin que l'extension, depuis la page « Ajouter une annonce » |
 
-Le tableau de bord retire téléphones et e-mails, puis dépose. C'est la boucle qui lit et note, dans la minute, sans attendre le passage suivant. Pendant une pause à 80 %, l'annonce attend la reprise.
+Le tableau de bord retire téléphones et e-mails, puis dépose. C'est la boucle qui lit et note, en une minute environ, sans attendre le passage suivant. Pendant une pause à 80 %, l'annonce attend la reprise. Elle vaut au jour où l'utilisateur l'a envoyée : si une alerte plus récente donne un autre prix, c'est elle que Scout croit, dans quelque ordre qu'il les lise.
 
-Règles de l'extension :
+Des règles lisent d'abord ce qui arrive : les mêmes pour toutes les pages, qui reconnaissent une annonce sur n'importe quel site. Si Scout a déjà lu cette annonce sur le site d'un réseau ou d'une agence, il ne prend de la page que le prix, car le lecteur de ce site en sait plus. Ce qu'aucune règle ne comprend est donné à Claude, à deux conditions. La première : le site n'a pas demandé qu'une IA laisse ses textes de côté. Scout ne le sait que des sites qu'il lit lui-même. La seconde : la page a tout d'une annonce, c'est-à-dire un prix, une taille et un mot de vente. Un clic au mauvais moment envoie parfois la page d'une banque ou d'un assureur : il y manque presque toujours l'un des trois, et personne ne la lit. Celle d'une messagerie est refusée d'après son adresse. Pour un texte collé à la main, ou à l'adresse d'une annonce que Scout sait reconnaître, l'erreur est peu probable : un prix et une taille suffisent. Quand personne n'y arrive, la page « Ajouter une annonce » dit pourquoi, et quoi faire. Une fois l'annonce lue, la page reçue est effacée : seuls restent les faits et la description. D'une page que Scout n'a pas gardée, il reste trente jours le titre, l'adresse et la raison.
+
+Deux biens peuvent arriver de la même adresse : des sites n'en ont qu'une pour toute leur liste. Quand l'adresse nomme une seule annonce, il n'y a pas de doute. Sinon, Scout compare la commune, le type de bien, la surface, le prix et le texte. C'est le même : sa fiche est mise à jour. C'en est un autre : il a la sienne. Il compare de la même façon une page et une alerte dont les liens cachent le numéro de l'annonce. Si le prix a changé entre les deux, le bien reste sur deux fiches, que l'utilisateur peut réunir.
+
+Beaucoup de pages gardent une fenêtre fermée, « Cette annonce n'est plus disponible », pour le jour de la vente. L'extension connaît les styles de la page, et marque ce que personne ne voit. Ces mots-là ne font retirer aucun bien, et Claude ne les reçoit pas. Il ne reçoit pas non plus le haut du site, où figure parfois le nom de la personne connectée.
+
+Un bien reçu ainsi peut être hors de la zone cherchée, ou d'un type que personne ne cherche. Scout le garde, mais ne le met dans aucune liste à trier. Sa fiche dit pourquoi, et l'utilisateur peut le garder dans son suivi.
+
+### Les alertes
+
+1. **Regarder l'enveloppe.** De chaque message, Scout ne demande d'abord que l'expéditeur, la date et la taille. Seuls ceux des grands portails sont ouverts : les autres ne sont jamais lus.
+2. **Découper.** Une alerte montre plusieurs biens. Scout la coupe en annonces d'après ses liens, sans jamais en suivre un seul. Un lien n'est gardé que s'il mène au portail : n'importe qui peut écrire à cette adresse et se faire passer pour lui. Ce découpage n'est jamais sûr pour toujours, car un site change ses messages quand il veut : si un lien mène à une annonce qui n'est dans aucun morceau, Scout la compte, et la page « Sources » le dit.
+3. **Lire.** Le prix, la surface, la ville : des règles les trouvent le plus souvent. Dès qu'une ligne laisse un doute, elles ne devinent pas : Claude lit ces quelques lignes, et compte d'abord les biens qu'elles proposent. Aucun, c'est une publicité, un programme neuf ou le rappel de la recherche : rien ne manque. Plusieurs, ou des mots incompréhensibles : Scout le dit à l'utilisateur au lieu d'en inventer un. Quelques lignes qui montrent plusieurs prix et disent « sous compromis » ne font retirer aucun bien : rien n'y dit duquel il s'agit. Un bien « prix sur demande », ou dont l'alerte n'écrit aucun prix, est montré quand même, son prix « non précisé ». Et un type de vente que l'alerte nomme sans que personne ne l'ait lu, « viager » ou « vendu loué », reste « à vérifier » : le bouquet d'un viager passerait sinon pour le prix du bien. Une alerte cite parfois une phrase ou deux de l'annonce : elles deviennent sa description, et Claude y cherche ce qu'elle dit du jardin, du garage ou de l'étage. Pour le reste, l'annonce n'a pas de note, et ce qui manque est « à vérifier » : quelques lignes ne disent pas tout.
+4. **Dater.** Une annonce vaut au jour où l'alerte est partie, et non au jour où Scout la lit. Les alertes de plus de trente jours sont laissées de côté.
+5. **Croire avec mesure.** Une alerte peut être fausse, et elle est toujours plus courte que l'annonce. D'une annonce que Scout a déjà, elle ne change que le prix. Et quand elle rejoint un bien dont Scout a lu la page, ce que dit la page l'emporte : un type de vente que seule l'alerte donne devient « à vérifier ».
+
+Scout retient jusqu'où il a lu. Une coupure ne fait ni perdre ni relire une alerte. Un mot de passe refusé n'est pas réessayé : à force d'essais, la messagerie bloquerait le compte. Scout attend que l'utilisateur en saisisse un autre. Un serveur muet, lui, est rappelé au passage suivant. Un message abîmé, que la messagerie n'arrive pas à donner, est redemandé à cinq passages, puis compté : la page « Sources » dit alors d'ouvrir la boîte. Il en va de même d'un message qui ferait tomber Scout : l'essai est compté avant de l'ouvrir, et non après. Enfin, Scout ne lit pas plus de 100 alertes ni de 300 annonces par site et par jour. Aucun portail n'en envoie autant : au-delà, quelqu'un inonde la boîte, et c'est l'abonnement Claude de l'utilisateur qui paierait. Le reste est compté lui aussi. Les annonces qui attendent Claude sont oubliées au bout de trente jours, ou quand l'utilisateur change de boîte.
+
+### L'extension
 
 - Elle n'agit qu'au clic de l'utilisateur et ne lit que l'onglet affiché. Elle n'ouvre, ne fait défiler et ne recharge aucune page.
-- Elle ne demande pas d'accès permanent aux sites visités.
-- Elle se relie à Scout par un code à usage unique affiché dans le tableau de bord. Son jeton ne permet que de déposer une annonce.
-- Point à tester en premier au jalon 5 : Chrome limite depuis la version 142 [l'accès aux adresses locales](https://developer.chrome.com/blog/local-network-access). Si l'extension ne peut pas joindre Scout sans réglage compliqué, elle copiera l'annonce et l'utilisateur la collera.
+- Elle ne demande pas d'accès permanent aux sites visités : le navigateur lui prête l'onglet au moment du clic (`activeTab`), et le lui reprend ensuite.
+- Elle se relie à Scout sans code à recopier : un clic sur son icône, depuis une page du tableau de bord. La page demande alors un jeton pour ce navigateur, avec sa propre clé, que l'extension ne voit jamais. Ce jeton ne permet que de déposer une page. La base n'en garde que l'empreinte, et l'utilisateur peut délier un navigateur d'un clic. L'extension se tire aussi un nom au hasard, une fois pour toutes : reliée de nouveau, elle reprend sa place au lieu d'en prendre une deuxième.
+- Avant chaque envoi, elle s'assure que c'est bien Scout qui écoute. Elle tire un nombre au hasard, et Scout doit répondre avec une preuve (HMAC-SHA256) faite de ce nombre, de l'adresse du serveur et de l'empreinte du jeton. Un programme qui a pris la place de Scout n'a pas cette empreinte : il ne reçoit ni la page ni le jeton. Il lui faudrait une copie de la base, où se trouve déjà tout ce que Scout garde. Interroger le vrai Scout à un autre port ne l'aide pas non plus, puisque l'adresse est dans la preuve.
+- Le serveur n'accepte d'elle que deux adresses : `POST /api/proofs`, pour cette preuve, et `POST /api/pages`. Il refuse toute autre origine, et contrôle le jeton avant de lire la page.
+- Limite : un programme installé sur l'ordinateur peut imiter toute une page de Scout. Si l'utilisateur y clique sur l'icône, l'extension se relie à lui.
+
+Chrome limite depuis la version 142 [l'accès des pages aux adresses locales](https://developer.chrome.com/blog/local-network-access). Essayé le 26 décembre 2026 avec Chrome 159 : la même adresse est fermée à une page d'un site public, et ouverte à l'extension, sans question ni réglage.
 
 ## Claude et le garde-fou des 80 %
 
@@ -192,7 +216,7 @@ La réponse décrit aussi l'activité de l'utilisateur, noms de dossiers compris
 
 La jauge porte sur tout le compte, usage personnel compris. Si l'utilisateur travaille beaucoup avec Claude, Scout lui laisse la place.
 
-Le relevé des annonces ne consomme rien sur l'abonnement. Seules les questions posées à Claude en utilisent : lire une annonce, en comparer deux, juger un bien, comprendre une recherche écrite en une phrase. L'arrêt complet à 80 %, relevé compris, est une décision du projet (D3).
+Le relevé des annonces ne consomme rien sur l'abonnement. Seules les questions posées à Claude en utilisent : lire une annonce, en comparer deux, juger un bien, comprendre une recherche écrite en une phrase, lire une alerte ou une page envoyée que les règles n'ont pas comprise. L'arrêt complet à 80 %, relevé compris, est une décision du projet (D3).
 
 ### Appeler Claude
 
@@ -219,7 +243,10 @@ La documentation annonce que `--bare`, qui ignore la connexion Claude.ai, devien
 | `town_pages` | Recherches par commune, pour les sites dont les adresses ne disent pas la ville |
 | `switches` | Ce que l'utilisateur éteint d'un bloc, comme les agences locales |
 | `listings` | Une ligne par annonce et par site : adresse, titre, description, adresses des photos, première et dernière vue, retrait |
-| `captures` | Annonces envoyées par l'extension ou collées, en attente de lecture |
+| `captures` | Pages envoyées par l'extension et textes collés, en attente de lecture. Leur contenu est effacé une fois lu ; reste ce qu'ils sont devenus |
+| `browsers` | Navigateurs reliés à Scout : nom, date, nom tiré au hasard par l'extension et empreinte de son jeton |
+| `mailbox` | La boîte des alertes : adresse, serveur, état, dernier message regardé. Son mot de passe est dans le trousseau |
+| `alerts`, `alert_cards` | Alertes reçues : portail, date, nombre d'annonces. Et, le temps que Claude les lise, les quelques lignes qu'aucune règle n'a comprises |
 | `properties` | Un bien. Chaque annonce en reçoit un dès son enregistrement ; le regroupement en réunit plusieurs. L'adresse d'une ancienne fiche mène toujours au bon bien |
 | `pairs` | Deux annonces qui se ressemblent : même bien ou non, pourquoi, et qui l'a dit (règles, Claude ou utilisateur) |
 | `listing_towns` | Communes où une annonce peut être : seules celles d'une même commune sont comparées |
@@ -234,9 +261,9 @@ La documentation annonce que `--bare`, qui ignore la connexion Claude.ai, devien
 | `requests` | Une ligne par requête : heure, site, adresse, réponse. Sert au rythme, au plafond quotidien et à la preuve |
 | `brain_calls` | Appels à Claude : tâche, modèle, tokens |
 
-`sources` et `requests` sont créées au jalon 2, `opinions` au jalon 4, `captures` au jalon 5, `agencies`, `town_pages`, `switches`, `pairs` et `listing_towns` au jalon 6, les autres au jalon 1.
+`sources` et `requests` sont créées au jalon 2, `opinions` au jalon 4, `captures`, `browsers`, `mailbox`, `alerts` et `alert_cards` au jalon 5, `agencies`, `town_pages`, `switches`, `pairs` et `listing_towns` au jalon 6, les autres au jalon 1.
 
-Verdicts possibles : **retenue**, **à vérifier** (une information obligatoire manque), **écartée** avec son motif. Les annonces écartées restent consultables, pour repérer un critère trop strict.
+Verdicts possibles : **retenue**, **à vérifier** (une information obligatoire manque), **écartée** avec son motif. Les annonces écartées restent consultables, pour repérer un critère trop strict. Un bien qu'aucune recherche ne vise n'a pas de verdict.
 
 Quand les critères changent, Scout recalcule les verdicts à partir des faits enregistrés. Il n'ouvre une page que si l'annonce avait été écartée sur sa seule adresse. Il ne rappelle Claude que pour ce qui est nouveau : un souhait libre ajouté, une annonce écartée avant d'avoir été lue, ou la phrase d'un bien auquel manque un critère souhaité qui vient de changer. Si la recherche regarde ailleurs ou plus loin, un passage part aussitôt.
 
@@ -249,7 +276,7 @@ Quand les critères changent, Scout recalcule les verdicts à partir des faits e
 | Ma recherche | Critères et niveaux, saisie par formulaire, puis par phrase | 3 et 4 |
 | Sources | Réseaux et agences locales : activer, voir les pannes et les clauses, brancher les alertes e-mail | 3, 5 et 6 |
 | État | Jauge Claude, ce que Scout en a pris, pause, dernier passage, journal | 3 et 4 |
-| Ajouter | Coller une annonce, relier l'extension | 5 |
+| Ajouter une annonce | Coller une annonce, installer et relier l'extension, voir ce que sont devenus les derniers envois | 5 |
 | Carte | Les annonces sur un fond de carte | 7 |
 
 Pages en HTML, CSS et JavaScript sans étape de compilation : on modifie un fichier, on recharge. Une page est un cadre vide que son script remplit en interrogeant l'API. Les parts communes (couleurs, boutons, ligne d'un bien, textes) sont dans `base.css`, `base.js` et `estate.js`. Règles et vérifications : [design](design.md).
@@ -269,7 +296,7 @@ claude:
   sentence_model: sonnet             # comprend la phrase écrite dans « Ma recherche »
 search:
   interval_minutes: 120
-  mailbox_minutes: 10                # sert au jalon 5
+  mailbox_minutes: 10                # boîte des alertes
   seconds_between_requests: 3        # par site
   max_pages_per_source_per_day: 300
 dashboard:
@@ -278,14 +305,15 @@ dashboard:
 
 ## Sécurité et vie privée
 
-- **Tableau de bord fermé.** Il n'écoute que sur `127.0.0.1` et exige une clé, gardée dans un fichier que seul l'utilisateur peut lire. `scout dashboard` ouvre le navigateur avec un ticket valable une fois, cinq minutes, que la page échange contre la clé. Pas de cookie : un navigateur l'enverrait à tout programme de l'ordinateur. Une requête venue d'un autre site est refusée.
+- **Tableau de bord fermé.** Il n'écoute que sur `127.0.0.1` et exige une clé, gardée dans un fichier que seul l'utilisateur peut lire. `scout dashboard` ouvre le navigateur avec un ticket valable une fois, cinq minutes, que la page échange contre la clé. Pas de cookie : un navigateur l'enverrait à tout programme de l'ordinateur. Une requête venue d'un autre site est refusée. Seule une extension reliée peut déposer une page, et rien d'autre : ni lire une annonce, ni changer un réglage. Un envoi trop gros est refusé, et un envoi trop lent est coupé au bout de trente secondes.
 - **Pages sans code étranger.** Rien n'est chargé d'ailleurs, sauf les photos. Une annonce ne peut pas glisser de code : ses textes sont affichés comme des textes, et le navigateur refuse tout le reste.
 - **Textes non fiables.** Une annonce ou un e-mail peut contenir des consignes destinées à l'IA. Claude n'a aucun outil, et sa réponse ne déclenche aucune action.
 - **Réseau surveillé.** Une seule porte vers les sites, `scout/search/fetch.py`, qui applique toutes les [règles de collecte](sources.md#règles-que-le-code-impose-à-toutes-les-sources). Elle ne sort jamais du site demandé et ne mène jamais au réseau local de l'utilisateur.
 - **Pages piégées.** Le site d'une agence inconnue peut envoyer une page faite pour bloquer Scout. Sa taille, sa profondeur et le nombre de ses liens sont bornés, bien au-dessus de ce que montrent les vraies pages.
-- **Boîte mail dédiée** (jalon 5). Scout ne lira qu'une adresse réservée aux alertes, sans rien modifier ni supprimer. Le mot de passe ira dans le trousseau du système, jamais en base ni dans les journaux ([détails](sources.md#alertes-e-mail-et-accès-à-la-messagerie)).
-- **Coordonnées retirées.** Téléphones et e-mails sont effacés avant tout enregistrement, dans les descriptions, dans ce que l'extension envoie et jusque dans les journaux de Scout. Un nom cité dans une description peut y rester.
-- **Ce qui sort de la machine.** Une adresse tapée dans « Ma recherche » va à l'IGN, sur un clic. Les sites consultés voient quelles annonces Scout ouvre, donc la zone recherchée. Les textes des annonces, vos souhaits, vos critères et la phrase que vous écrivez vont à Claude, avec votre abonnement. De vos critères de lieu et de budget, il apprend seulement si un bien les remplit : ni l'endroit, ni un montant. Pour comparer deux annonces, il en lit les deux textes. Plus tard, l'adresse d'un trajet ira à l'IGN (jalon 7).
+- **Boîte mail dédiée.** Scout ne lit qu'une adresse réservée aux alertes, sans rien modifier ni supprimer. S'il y trouve surtout d'autres messages, il ne les ouvre pas et prévient. S'il n'y reconnaît aucune alerte, il dit de quels sites viennent ceux qu'il a trouvés. Le mot de passe va dans le trousseau du système, jamais en base ni dans les journaux ([détails](sources.md#alertes-e-mail-et-accès-à-la-messagerie)). Si l'ordinateur n'a pas de trousseau sûr, Scout refuse de le garder et le dit.
+- **Fausses alertes.** N'importe qui peut écrire à cette adresse. Un message qui imite un portail peut montrer une annonce inventée. S'il porte le numéro d'une annonce que Scout a déjà, il peut aussi changer son prix, la dire vendue, ou lui donner une photo si elle n'en a pas et que Scout n'a jamais vu sa page. Il ne peut rien de plus : ses liens ne sont gardés que s'ils mènent à ce portail, aucun n'est suivi, et son texte est traité comme celui d'une annonce. Sa photo, elle, s'affiche depuis l'adresse qu'il donne : celui qui l'a envoyé peut savoir qu'elle a été regardée.
+- **Coordonnées retirées.** Téléphones et e-mails sont effacés avant tout enregistrement, dans les descriptions, dans ce que l'extension envoie, dans ce qui suit « ? » dans l'adresse d'une page, et jusque dans les journaux de Scout, même écrits en code HTML. Un nom cité dans une description peut y rester, comme un numéro écrit d'une façon inhabituelle. Dans une page qui attend d'être lue, un numéro coupé en morceaux par la mise en page reste aussi, jusqu'à ce qu'elle soit effacée. Ce qui est effacé l'est vraiment : la base écrase la place au lieu de la dire libre (`secure_delete`).
+- **Ce qui sort de la machine.** Une adresse tapée dans « Ma recherche » va à l'IGN, sur un clic. Les sites consultés voient quelles annonces Scout ouvre, donc la zone recherchée. Les textes des annonces, vos souhaits, vos critères et la phrase que vous écrivez vont à Claude, avec votre abonnement. De vos critères de lieu et de budget, il apprend seulement si un bien les remplit : ni l'endroit, ni un montant. Mais une alerte rappelle parfois la recherche qui l'a fait partir, lieu et budget compris : il la voit quand il lit cette alerte. Pour comparer deux annonces, il en lit les deux textes. Il lit aussi les lignes d'une alerte que les règles ne comprennent pas, et les pages envoyées dans le même cas, si elles ont tout d'une annonce de vente. Plus tard, l'adresse d'un trajet ira à l'IGN (jalon 7).
 - **Photos à distance.** Affichées depuis le site d'origine, sans lui indiquer d'où vient la visite. Scout n'accepte qu'une adresse en `https://` qui porte un nom public : ni `localhost`, ni un appareil du réseau de l'utilisateur. Limite : un nom public peut mener à une adresse locale, et rien ne le dit à la page.
 
 ## Ce que Scout doit à Sellbird
@@ -313,19 +341,20 @@ Scout/
 │   ├── search/           moitié « recherche »
 │   │   ├── steps/        étapes d'un passage
 │   │   ├── sources/      un fichier par site
-│   │   ├── mail/         un lecteur d'alerte par portail (jalon 5)
+│   │   ├── mail/         alertes e-mail : la boîte, le découpage, la lecture
 │   │   ├── local/        agences locales : annuaire, conditions, lecteurs
 │   │   └── enrich/       données publiques (jalon 7)
 │   ├── dashboard/        moitié « présentation »
 │   │   ├── api/          routes locales
 │   │   └── static/       HTML, CSS, JavaScript
+│   ├── extension/        extension du navigateur, donnée par le tableau de bord
 │   └── prompts/          consignes envoyées à Claude
-├── extension/            extension de navigateur (jalon 5)
 ├── packaging/            installeurs (jalon 8)
 ├── tests/
 │   ├── eval/             mesurer comment Claude lit, sur de vraies annonces gardées chez soi
 │   └── fixtures/         annonces inventées
 ├── tools/                outils du projet : mise à jour des communes et de l'annuaire des agences
 ├── docs/                 installation, cadrage, critères, sources, repères, architecture, design, jalons
+│   └── guides/           pas à pas pour l'utilisateur : ses alertes e-mail, l'extension
 └── data/                 base, copies des plans de site et journaux (ignoré par git)
 ```

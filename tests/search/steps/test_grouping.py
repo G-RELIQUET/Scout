@@ -258,6 +258,16 @@ def test_two_homes_of_one_site_are_not_put_together_by_a_listing_of_another(town
     assert homes(town) == (["A1 B1", "B2"] if order[first] == "B1" else ["A1 B2", "B1"])
 
 
+def test_two_listings_of_a_big_site_may_be_of_one_home(tmp_path):
+    """Two agencies sell it there. A third site shows that they are the same."""
+    world = World.open(tmp_path / "scout.db", *map(Site, ("un", "leboncoin")))
+    say(world, A1_B1=SAME, A1_B2=SAME, B1_B2=UNLIKELY)
+    for site, name in ((1, "B1"), (1, "B2"), (0, "A1")):
+        sell(world, site, name)
+        world.collect(after=HOUR)
+    assert homes(world) == ["A1 B1 B2"]
+
+
 def test_of_two_homes_of_one_site_a_listing_joins_the_one_it_looks_like_the_most(town):
     say(town, A1_B1=replace(SAME, odds=6.0), A1_B2=replace(SAME, odds=9.0), B1_B2=UNLIKELY)
     sell(town, 1, "B1")

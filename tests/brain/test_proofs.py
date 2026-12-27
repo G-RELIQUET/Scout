@@ -364,6 +364,7 @@ def test_not_every_no_is_a_refusal(name, value, quote):
         ("transaction", "rent", "loyer de 800 € par mois"),
         ("transaction", "sale", "215 000 €"),
         ("kind", "house", "longère en pierre"),
+        ("kind", "house", "bâtisse de caractère"),
         ("kind", "apartment", "T3 dans un petit immeuble"),
         ("kind", "building", "immeuble de rapport"),
         ("kind", "other", "local commercial"),

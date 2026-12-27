@@ -14,7 +14,7 @@ from scout.dashboard.api import install
 from scout.dashboard.api.tools import Tools, Unable
 from scout.dashboard.schemas import SearchReceived
 from scout.store import Store
-from tests.fakes import START, FakeBrain, FakeClock
+from tests.fakes import START, FakeBrain, FakeClock, FakeVault
 
 
 @pytest.fixture
@@ -28,6 +28,7 @@ def app(tmp_path) -> FastAPI:
         loop_is_running=lambda: False,
         web=httpx2.Client(transport=httpx2.MockTransport(lambda request: httpx2.Response(500))),
         brain=FakeBrain(),
+        vault=FakeVault(),
     )
     install(app, tools)
     return app
@@ -83,6 +84,16 @@ def test_a_misshapen_search_is_refused_without_being_logged(app, caplog):
     assert (response.status_code, response.json()["problems"]) == (422, [])
     assert "colour" in caplog.text
     assert "Paul" not in caplog.text
+
+
+def test_a_long_mistake_does_not_push_the_other_lines_out_of_the_log(app, caplog):
+    """Any program of the computer may send this. The log holds a few megabytes."""
+    body = {f"{number}{'x' * 500}": 1 for number in range(500)}
+    assert TestClient(app).post("/api/proofs", json=body).status_code == 422
+    lines = [one.getMessage() for one in caplog.records if one.name.startswith("scout")]
+    assert len(lines) == 1
+    assert len(lines[0]) < 1_000
+    assert "extra_forbidden" in lines[0] or "missing" in lines[0]
 
 
 def test_what_is_wrong_in_a_search_is_said_to_the_user_and_not_to_the_log(app, caplog):

@@ -2,7 +2,7 @@
 
 **Un agent open source qui cherche votre logement à votre place, avec votre abonnement Claude.**
 
-> **Projet en construction.** Scout relève déjà les annonces de dix-sept réseaux d'agences et de notaires, et celles d'une partie des agences indépendantes de votre secteur. Il les compare à vos critères, fait lire leurs descriptions à Claude, réunit celles d'un même bien et les présente dans son tableau de bord. Il ne reçoit pas encore celles de Leboncoin et de SeLoger.
+> **Projet en construction.** Scout relève déjà les annonces de dix-sept réseaux d'agences et de notaires, et celles d'une partie des agences indépendantes de votre secteur. Il reçoit celles de Leboncoin, SeLoger, PAP et Bien'ici par leurs alertes e-mail, ou quand vous les lui envoyez. Il les compare toutes à vos critères, fait lire leurs descriptions à Claude, réunit celles d'un même bien et les présente dans son tableau de bord.
 
 Vous décrivez votre recherche une fois. Tant qu'il tourne sur votre ordinateur, Scout relève les nouvelles annonces plusieurs fois par jour, écarte celles qui ne correspondent pas, dit pourquoi il garde les autres, et les range dans un tableau de bord.
 
@@ -31,7 +31,7 @@ Pour voir Scout à l'œuvre sans rien chercher : `scout demo` ouvre le tableau d
 
 ## Ses principes
 
-- **Chez vous.** Scout tourne sur votre machine et y enregistre ses données. Pas de compte Scout, pas de serveur Scout, aucun accès à votre boîte mail personnelle. Claude, chez Anthropic, reçoit le texte des annonces qui peuvent vous convenir, vos souhaits, vos critères (sans votre budget ni le lieu cherché) et la phrase où vous décrivez votre recherche.
+- **Chez vous.** Scout tourne sur votre machine et y enregistre ses données. Pas de compte Scout, pas de serveur Scout, aucun accès à votre boîte mail personnelle. Claude, chez Anthropic, reçoit le texte des annonces qui peuvent vous convenir, les alertes et les pages envoyées que Scout ne sait pas lire seul, vos souhaits, vos critères (sans votre budget ni le lieu cherché) et la phrase où vous décrivez votre recherche.
 - **Sans facture en plus.** Scout utilise votre abonnement Claude. Claude limite ce qu'un abonné peut consommer par tranche de 5 heures : Scout s'arrête à 80 % de cette limite, pour vous en laisser.
 - **Correct avec les sites.** Il se présente, respecte `robots.txt` (le fichier où un site indique ce qu'un robot peut lire), va lentement et s'arrête au premier refus. Il écarte les sites dont les conditions interdisent les robots ou l'extraction. Il ne contourne aucune protection.
 - **Honnête.** Une information absente est affichée comme absente.
@@ -41,6 +41,8 @@ Pour voir Scout à l'œuvre sans rien chercher : `scout demo` ouvre le tableau d
 | Document | Contenu |
 |---|---|
 | [Installation](docs/installation.md) | Installer Scout, le mettre à jour, l'enlever |
+| [Recevoir les alertes](docs/guides/alertes.md) | Leboncoin, SeLoger, PAP et Bien'ici : une adresse réservée, à brancher une fois |
+| [Envoyer une annonce](docs/guides/extension.md) | L'extension du navigateur : un clic, et l'annonce affichée arrive dans Scout |
 | [Cadrage](docs/cadrage.md) | Le projet, les décisions, les questions ouvertes, les risques |
 | [Critères](docs/criteres.md) | Tout ce que l'on pourra demander à Scout |
 | [Sources](docs/sources.md) | Les sites étudiés, le cadre légal, les règles de collecte |

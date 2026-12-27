@@ -1,5 +1,6 @@
 /** « Sources »: where Scout looks. The networks, then the local agencies: how the site of each one
- *  is doing, what was asked of it, or why Scout does not read it.
+ *  is doing, what was asked of it, or why Scout does not read it. Last, the big sites, which Scout
+ *  never opens: the mailbox that their alerts come to, and what they give.
  *
  * Those in trouble come first when a list opens. After that, a line never changes place: what is
  * new is written where it stands, and what has not changed is left alone. In an open group, an
@@ -7,14 +8,18 @@
  */
 import {
   Refusal,
+  answerTo,
   api,
+  ask,
   attempt,
   button,
   clock,
+  confirmed,
   count,
   dated,
   day,
   empty,
+  errorLine,
   fill,
   h,
   icon,
@@ -29,6 +34,7 @@ import {
   say,
   shape,
   start,
+  teller,
   time,
   write,
 } from "/static/base.js";
@@ -36,8 +42,13 @@ import {
 const rows = new Map(); // the networks, by key: `{ site, show }`
 let near = null; // the local agencies, as the API last gave them: `{ enabled, agencies }`
 let showNear = () => {}; // writes them again: `showNear(answer)`
+let box; // the mailbox of the alerts, a `MailboxSent`. null: none. undefined: it did not come
 let searchless = false; // the user has not said what to look for
+let isStopped = false; // the loop does not run
+let isMute = false; // it runs, but gives no more news
+let isPaused = false; // it runs, and opens nothing for now
 const overview = h("p", { class: "text" });
+const tell = teller();
 
 const PATIENCE = 10_000;
 
@@ -48,15 +59,20 @@ function settled(answer) {
   return Promise.race([answer, limit]).then((value) => ({ value }), (error) => ({ error }));
 }
 
+const lists = h("div"); // all but the big sites, which are never made anew: one may be typing there
+
 async function render(main) {
-  const both = [api("/sources"), api("/agencies")].map(settled);
-  const [sites, agencies] = await Promise.all(both);
+  const before = changes;
+  const all = [api("/sources"), api("/agencies"), api("/mailbox")].map(settled);
+  const [sites, agencies, mailbox] = await Promise.all(all);
   if (sites.error && agencies.error) throw sites.error;
   const held = main.contains(document.activeElement) && document.activeElement.id;
   rows.clear();
   near = null;
   const isNew = sites.value?.length === 0 && !agencies.value?.agencies.length;
-  fill(main,
+  if (!main.contains(lists)) fill(main, lists, bigSites.element);
+  if (changes === before) bigSites.show(mailbox);
+  fill(lists,
     h("h1", {}, "Sources"),
     isNew
       ? empty("sign", "Aucun site pour l'instant", [
@@ -66,10 +82,10 @@ async function render(main) {
         ])
       : [
           overview,
+          wayToAlerts,
           part("Réseaux", "/sources", drawNetworks, sites),
           part("Agences locales", "/agencies", drawAgencies, agencies),
         ],
-    portals(),
   );
   sumUp();
   if (held) document.getElementById(held)?.focus(); // its switch was made anew
@@ -93,8 +109,14 @@ function part(name, address, draw, first) {
 const ALL_OFF =
   "Tous les sites sont éteints : Scout n'a nulle part où chercher. Rallumez-en au moins un.";
 
+/** What whoever comes for the first time looks for, and does not see in the lists. */
+const wayToAlerts = h("p", { class: "text", hidden: true },
+  "Et Leboncoin, SeLoger, PAP ou Bien'ici ? Scout lit les alertes que ces sites vous envoient : ",
+  h("a", { href: "#grands-sites", onclick: () => bigSites.guide() }, "brancher mes alertes"), ".");
+
 /** The sentence at the top. True when nothing is read anywhere. */
 function sumUp() {
+  wayToAlerts.hidden = box !== null;
   const agencies = near?.enabled ? near.agencies.filter((one) => one.site.enabled) : [];
   const local = agencies.filter((one) => one.standing === "read").map((one) => one.site);
   const networks = [...rows.values()].map(({ site }) => site).filter((site) => site.enabled);
@@ -104,20 +126,32 @@ function sumUp() {
     words = noneRead(agencies.some((one) => one.standing === "new"));
   } else if (searchless && read.every((site) => !site.surveyed_at && !site.problem)) {
     // Before the first pass, « sans problème » would say more than Scout knows.
-    words = `${count(read.length, "site prêt", "sites prêts")}. Scout les consultera dès que` +
-      " votre recherche sera réglée.";
+    words = [`${count(read.length, "site prêt", "sites prêts")}. Scout les consultera dès que` +
+      " votre recherche sera réglée.", ofAlerts("Il", "lit déjà")];
   }
   redraw(overview, words);
   return words === ALL_OFF;
 }
 
-/** Nothing is read. That everything is off is only said when both lists have come. */
+/** No site is read. That Scout has nowhere to look is only said when all has come. */
 function noneRead(isComing) {
   if (!rows.size) return null;
-  if (!near) return "Tous les réseaux sont éteints.";
-  if (!isComing) return ALL_OFF;
-  return "Tous les réseaux sont éteints. Scout n'a pas encore découvert les agences locales.";
+  if (!near) return ["Tous les réseaux sont éteints.", ofAlerts("Scout", "lit")];
+  if (isComing) {
+    return ["Tous les réseaux sont éteints. Scout n'a pas encore découvert les agences locales.",
+      ofAlerts("Il", "lit")];
+  }
+  if (box === null) return ALL_OFF;
+  return ["Tous les sites sont éteints.", ofAlerts("Scout", "lit seulement")];
 }
+
+/** One more sentence, when a mailbox is connected: « Il lit aussi vos alertes. » */
+const ofAlerts = (who, reads) => box &&
+  [` ${who} ${isWrong(box) ? CANNOT : box.read_at ? reads : "lira bientôt"} `, toAlerts(), "."];
+
+const CANNOT = "n'arrive pas à lire";
+const isWrong = (mailbox) => ["refused", "unreachable"].includes(mailbox?.status);
+const toAlerts = () => h("a", { href: "#grands-sites" }, "vos alertes");
 
 function inTotal(networks, local) {
   const names = [
@@ -126,8 +160,11 @@ function inTotal(networks, local) {
   ];
   const all = local.length ? names.filter(Boolean).join(" et ") : count(networks.length, "site");
   const troubled = [...networks, ...local].filter((site) => site.problem).length;
+  // « Sans problème » would not hold.
+  if (!troubled && isWrong(box)) return [`Scout consulte ${all}, mais ${CANNOT} `, toAlerts(), "."];
   const some = `dont ${troubled} ${troubled < 2 ? "pose" : "posent"} problème`;
-  return `Scout consulte ${all}, ${troubled ? some : "sans problème"} en ce moment.`;
+  return [`Scout consulte ${all}, ${troubled ? some : "sans problème"} en ce moment.`,
+    ofAlerts("Il", "lit aussi")];
 }
 
 // --- Without moving ---------------------------------------------------------------------------
@@ -150,7 +187,7 @@ function still(change, held = pointed()) {
 function pointed() {
   const main = document.getElementById("main");
   const bar = document.querySelector(".top").offsetHeight;
-  const words = "h1, h2, p, li, tr, summary, .tools";
+  const words = "h1, h2, p, li, tr, summary, form, .tools";
   const isSeen = (one) => {
     const { top } = one.getBoundingClientRect();
     return top >= bar && top < innerHeight && one.checkVisibility();
@@ -241,19 +278,20 @@ const inTown = (town) => town && h("span", { class: "town" }, ` ${town}`);
 
 let changes = 0; // made by the user: what was asked before one, or during it, is out of date
 
-async function put(address, enabled) {
+async function change(address, options) {
   changes += 1;
   try {
-    return await api(address, { method: "PUT", body: { enabled } });
+    return await api(address, options);
   } finally {
     changes += 1;
   }
 }
+const put = (address, body) => change(address, { method: "PUT", body });
 
 async function turn(toggle, { key, label }, take) {
   const enabled = toggle.checked;
   const done = await attempt(toggle, async () => {
-    const site = await put(`/sources/${key}`, enabled);
+    const site = await put(`/sources/${key}`, { enabled });
     still(() => take(site), toggle);
     refreshStatus(); // the top bar counts it, or no longer does
     if (sumUp()) say(ALL_OFF);
@@ -580,7 +618,7 @@ function noneOf(enabled) {
 async function turnAll(toggle) {
   const enabled = toggle.checked;
   const done = await attempt(toggle, async () => {
-    const answer = await put("/agencies", enabled);
+    const answer = await put("/agencies", { enabled });
     still(() => showNear(answer), toggle);
     refreshStatus();
     if (sumUp()) say(ALL_OFF);
@@ -833,20 +871,513 @@ function finder(swap) {
   return { field, results, isLooking, show };
 }
 
+// --- The big sites ----------------------------------------------------------------------------
+
+const BY_ALERTS =
+  "Leboncoin, SeLoger, PAP et Bien'ici interdisent les robots : Scout n'ouvre jamais leurs pages." +
+  " Il lit les alertes que ces sites vous envoient, dans une boîte mail réservée à cela.";
+const HERE =
+  "Scout n'ouvre jamais les pages de ces sites. Il lit les alertes qu'ils envoient dans cette" +
+  " boîte, sans rien y changer.";
+const ASK_FOR_THEM =
+  "faites votre recherche, puis créez une alerte vers cette adresse, au rythme le plus rapide" +
+  " proposé. S'il faut un compte, créez-le avec la même adresse.";
+
+/** Those that Scout never opens: their listings come by the alerts that they send to a mailbox,
+ *  or by the user. Made once: a page drawn again leaves alone what is being typed there.
+ *
+ * - `show(answer)` writes what the API says of the mailbox: `{ value }`, or `{ error }`.
+ * - `draw()` writes again what is known, when the loop has just stopped for instance.
+ * - `guide()` opens the steps, for whoever has none.
+ */
+function drawBigSites() {
+  let isGuided = false; // the steps are open
+  let isFixing = false; // the user corrects the address, or the name of the server
+  let trial = null; // the loop signs in at once: `{ answer, isLong, seen }`
+
+  const form = mailForm(connect);
+  let place = false; // where the form is: "steps", the address that it is about, or nowhere
+  const placeOf = (one) => {
+    if (!one) return isGuided && "steps";
+    return (one.status === "refused" || (isFixing && neverReached(one))) && one.address;
+  };
+
+  const title = h("h2", { id: "grands-sites", tabindex: -1 }, "Grands sites");
+  const about = h("p", { class: "text" });
+  const wrong = h("div", { hidden: true });
+  const opener = h("div", { class: "row opener", hidden: true },
+    button(null, "Brancher mes alertes", () => {
+      guide();
+      steps.querySelector("h3").focus();
+    }),
+    h("p", { class: "soft" }, "Quatre étapes, à faire une seule fois."));
+  const steps = h("ol", { class: "steps", hidden: true });
+  const mailbox = drawMailbox({ fix, tryAgain, disconnect });
+  const element = h("section", { class: "stack" }, title,
+    h("div", { class: "stack" },
+      about, wrong, opener, steps, mailbox.element,
+      h("p", {}, h("a", { href: "/ajouter" }, "Ajouter une annonce"),
+        " vous-même, par l'extension du navigateur ou par copier-coller."),
+    ));
+
+  const isHeld = () =>
+    element.contains(document.activeElement) && document.activeElement.checkVisibility();
+
+  function draw() {
+    const next = placeOf(box);
+    if (next && next !== place) form.prepare(box, isFixing);
+    place = next;
+    form.label(box);
+    write(about, box ? HERE : BY_ALERTS);
+    opener.hidden = box !== null || isGuided;
+    steps.hidden = box !== null || !isGuided;
+    if (steps.hidden) fill(steps);
+    else if (!steps.firstChild) fill(steps, stepsTo(form.element));
+    mailbox.show(box, trial, place && form.element);
+  }
+
+  function show({ value, error }) {
+    if (error && box !== undefined) return; // what is known of it stays
+    // Someone is writing in the form, and it would go: this will be shown when they are done.
+    if (form.isUsed() && placeOf(value) !== place) return;
+    const wasHeld = isHeld();
+    box = value;
+    fill(wrong, error && problem(error, retry));
+    wrong.hidden = !error;
+    if (trial?.seen && trial.seen !== stamp(box)) endTrial(); // Scout has come back to it since
+    draw();
+    // Connected in another tab, or read at last: what the keyboard was on may have gone.
+    if (wasHeld && !isHeld()) title.focus({ preventScroll: true });
+  }
+
+  async function retry(event) {
+    await attempt(event.currentTarget, async () => {
+      const answer = await settled(api("/mailbox"));
+      show(answer);
+      sumUp();
+      (answer.error ? wrong.querySelector("button") : title).focus();
+    });
+  }
+
+  function guide() {
+    isGuided = true;
+    draw();
+  }
+
+  function fix() {
+    isFixing = true;
+    draw();
+    form.focus();
+  }
+
+  /** The user has changed the mailbox: what was there goes, and the focus with it. */
+  function changed(now) {
+    box = now;
+    isGuided = isFixing = false;
+    endTrial();
+    form.prepare(null); // nor is anything typed left behind, out of sight
+    draw();
+    for (const one of element.querySelectorAll("[style]")) one.style.minHeight = "";
+    title.focus({ preventScroll: true });
+    title.scrollIntoView({ block: "nearest" }); // the page is much shorter without the steps
+    sumUp();
+    refreshStatus(); // the top bar counts what is wrong with it
+  }
+
+  /** What the form gives. Throws the `Refusal` of the API when it does not take it. */
+  async function connect(wanted) {
+    const before = box?.address;
+    const { mailbox: taken, control_id, warning } = await put("/mailbox", wanted);
+    isStopped = !control_id; // the top bar may not know it yet
+    changed(taken);
+    // The password of the one before is still in the keychain, where only its address tells it
+    // from the others.
+    if (warning) say(before ? `${before} : ${warning}` : warning, { alert: true });
+    if (control_id) tryOut(control_id);
+    else tell(mailbox.said());
+  }
+
+  async function disconnect(event) {
+    const { currentTarget } = event;
+    const sure = await confirmed("Ne plus lire cette boîte ?",
+      `Scout oubliera cette adresse et son mot de passe. ${GONE_OFF}`, "Ne plus la lire");
+    if (!sure) return;
+    await attempt(currentTarget, async () => {
+      const { error } = await change("/mailbox", { method: "DELETE" })
+        .then(() => ({}), (refusal) => ({ error: refusal }));
+      // Refused, it may be gone all the same: only its password could not be erased.
+      const { value } = error ? await settled(api("/mailbox")) : { value: null };
+      if (value === null) changed(null);
+      if (error) throw error;
+      say(`Scout ne lit plus cette boîte. ${GONE_OFF}`);
+    });
+  }
+
+  /** The loop signs in at once. Its answer is a sentence, a few seconds later. */
+  async function tryOut(id) {
+    const mine = { answer: null, isLong: false };
+    trial = mine;
+    draw();
+    tell(TRYING);
+    while (!mine.answer) {
+      try {
+        mine.answer = await answerTo(id);
+      } catch (error) {
+        if (error.status) break; // nobody will answer. Else the dashboard is silent for a while
+      }
+      if (trial !== mine) return;
+      if (mine.answer || mine.isLong) continue;
+      mine.isLong = true;
+      still(draw);
+      tell(mailbox.said());
+    }
+    const { value = box } = await settled(api("/mailbox"));
+    if (trial !== mine) return;
+    if (mine.answer) mine.seen = stamp(value);
+    else endTrial();
+    still(() => {
+      show({ value });
+      sumUp();
+    });
+    tell(mine.answer ?? mailbox.said());
+  }
+
+  /** The loop has failed to try it. A pass reads it at once, or Scout says why there is none. */
+  async function tryAgain({ currentTarget }) {
+    const mine = trial;
+    await attempt(currentTarget, async () => {
+      const words = await ask("run_now");
+      if (words) say(words);
+      if (trial !== mine) return; // it has been read meanwhile
+      endTrial();
+      show({ value: box });
+    });
+  }
+
+  function endTrial() {
+    if (trial) tell(null);
+    trial = null;
+  }
+  const stamp = (one) => JSON.stringify(one && [one.status, one.problem, one.read_at]);
+
+  return { element, show, draw, guide };
+}
+
+const TRYING = "Scout essaie d'ouvrir cette boîte. Comptez quelques secondes.";
+const TRIES_AGAIN = "Scout réessaiera tout seul.";
+const NOT_DONE = "Scout n'a pas pu traiter cette demande."; // as `loop.py` begins its answer
+
+const hasFailed = (trial) => Boolean(trial?.answer?.startsWith(NOT_DONE));
+
+/** Its address may be wrong, or its server. Read once, it was well written. */
+const neverReached = ({ status, read_at }) => status === "unreachable" && read_at === null;
+
+/** The mailbox that is connected: its address, how it is doing, and what each site has sent to it.
+ *  `show(mailbox, trial, form)` writes it again: `form` goes under what is wrong. `said()` is how
+ *  it is doing, in the words that are shown. */
+function drawMailbox({ fix, tryAgain, disconnect }) {
+  const address = h("strong", { class: "address" });
+  const state = h("div", { class: "state" });
+  const lost = h("div", { class: "lost", hidden: true });
+  const fixer = button("small", "Corriger l'adresse ou le serveur", fix, { hidden: true });
+  const again = button("small", "Réessayer", tryAgain, { hidden: true });
+  const pages = h("div", { class: "row" }, forPrograms(), twoSteps());
+  const place = h("div", { class: "stack again", hidden: true }, pages);
+  const todo = h("p", { class: "text" }, `Sur chaque site, ${ASK_FOR_THEM}`);
+  const list = h("ul", { class: "sites" });
+  const notes = h("p", { class: "small soft" },
+    "Une alerte n'arrive pas ? Regardez dans les indésirables de cette boîte. Et si un site vous" +
+    " demande de la confirmer, faites-le vous-même : Scout n'ouvre aucun lien.");
+  const where = h("p", { class: "small soft" },
+    "Ces annonces rejoignent les autres dans « Nouveautés », sauf celles que votre recherche ne" +
+    " vise pas : autre commune, autre type de bien.");
+  const shown = new Map(); // by key: the line of a site, `{ element, show }`
+
+  const show = (mailbox, trial, form) => {
+    element.hidden = !mailbox;
+    if (!mailbox) return;
+    // An address is copied as it is: `fill` would curve its apostrophes.
+    if (address.textContent !== mailbox.address) {
+      address.replaceChildren(document.createTextNode(mailbox.address));
+    }
+    redraw(state, signed(...stateOfMailbox(mailbox, trial)));
+    lost.hidden = !mailbox.lost;
+    redraw(lost, mailbox.lost > 0 && signed(["unknown", "unknown"],
+      `Scout n'a pas réussi à ouvrir ${count(mailbox.lost, "message")} de ces 30 derniers jours.`,
+      "Une alerte s'y trouve peut-être : regardez dans cette boîte."));
+    fixer.hidden = !neverReached(mailbox) || Boolean(form);
+    again.hidden = !hasFailed(trial);
+    if (form && !place.contains(form)) place.append(form);
+    pages.hidden = mailbox.server !== GMAIL;
+    place.hidden = !form;
+
+    const isRead = mailbox.read_at !== null;
+    for (const [key, line] of shown) {
+      if (mailbox.alerts.some((site) => site.key === key)) continue;
+      line.element.remove(); // it wrote to another mailbox, or too long ago
+      shown.delete(key);
+    }
+    for (const site of mailbox.alerts) {
+      if (!shown.has(site.key)) {
+        const line = sender(site);
+        shown.set(site.key, line);
+        list.append(line.element);
+      }
+      shown.get(site.key).show(site, isRead);
+    }
+    const isMissing = mailbox.alerts.some((site) => !site.received);
+    todo.hidden = !isMissing;
+    notes.hidden = !isMissing || !isRead;
+    where.hidden = !mailbox.alerts.some((site) => site.found);
+  };
+
+  const element = h("div", { class: "stack", hidden: true },
+    h("div", { class: "stack mail" },
+      h("div", { class: "tools" },
+        address,
+        button("small", ["Copier", h("span", { class: "hidden-text" }, " l'adresse")],
+          () => copy(address)),
+        button("small", "Ne plus lire cette boîte", disconnect)),
+      state, lost,
+      h("div", {}, fixer, again)),
+    place, todo, list, where, notes);
+  return { element, show, said: () => state.innerText };
+}
+
+/** Its sign, what matters, then the rest: see `signed`. Scout promises nothing that it can't do
+ *  before the user has started it again, for instance. */
+function stateOfMailbox({ status, problem, read_at, reading, alerts, server }, trial) {
+  const isNew = status === "new";
+  const isBegun = alerts.some((site) => site.received); // a large mailbox takes several passes
+  const notYet = isBegun ? "Pas encore lue en entier." : "Pas encore lue.";
+  const noNews = isMute && ["Scout ne donne plus de nouvelles : la page ",
+    h("a", { href: "/etat" }, "« État »"), " vous dira quoi faire."];
+  const [held, until] = isStopped ? ["Scout est arrêté", "dès que vous le relancerez"]
+    : isPaused ? ["Scout est en pause", "dès qu'il reprendra"] : [];
+  if (isNew && noNews) return [["unknown", "unknown"], notYet, noNews];
+  // During a pause, it answers a trial all the same.
+  if (isNew && held && (isStopped || !trial)) {
+    return [["pause", "pause"], `${held}.`, `Il ouvrira cette boîte ${until}.`];
+  }
+  if (trial && !trial.answer) {
+    const long = "C'est plus long que d'habitude.";
+    return [["trying", "again"], "Scout essaie d'ouvrir cette boîte.",
+      trial.isLong ? long : "Comptez quelques secondes."];
+  }
+  if (isWrong({ status })) {
+    const isAlone = !held && !noNews; // nobody has to help it
+    const what = isAlone ? problem : problem.replace(` ${TRIES_AGAIN}`, "");
+    const next = held ? `${held} : il réessaiera ${until}.` : noNews || TRIES_AGAIN;
+    const again = status === "unreachable" && !what.includes(TRIES_AGAIN) && [next, " "];
+    const last = read_at && (status === "refused" && server === GMAIL
+      ? ["Cette boîte s'ouvrait encore ", time(read_at), ". Si vous avez changé le mot de passe du" +
+        " compte, Google a annulé celui de Scout."]
+      : ["Dernière lecture réussie ", time(read_at), "."]);
+    return [["trouble", "alert"], what, (again || last) && [again, last]];
+  }
+  if (trial) return [hasFailed(trial) ? ["trouble", "alert"] : ["met", "met"], trial.answer];
+  if (read_at) return [["met", "met"], ["Lue ", time(read_at), "."]];
+  if (reading) {
+    return [["trying", "again"], "Scout lit cette boîte.",
+      "La première fois, comptez quelques minutes."];
+  }
+  return [["unknown", "unknown"], notYet,
+    `Scout ${isBegun ? "lira la suite" : "la lira"} à son prochain passage.`];
+}
+
+/** The line of a big site, which stays where it is: `show(site, isRead)`. */
+function sender({ label }) {
+  const state = h("div", { class: "state" });
+  return {
+    element: h("li", { class: "away", tabindex: -1 }, h("p", { class: "name" }, label), state),
+    show: (site, isRead) => redraw(state, signed(...whatItSent(site, isRead))),
+  };
+}
+
+/** What came of its alerts. `isRead`: Scout has looked, else it can't say that there is none. */
+function whatItSent({ label, home, received, last_at, found, unread, waiting }, isRead) {
+  if (!received) {
+    const create = toSite(home, `Créer une alerte sur ${label}`);
+    if (!isRead) return [[], create];
+    return [["unknown", "unknown"], ["Aucune alerte reçue en 30 jours. ", create]];
+  }
+  if (!found && !unread && !waiting) {
+    return [["unknown", "unknown"], `${count(received, "message")}, mais aucune annonce.`,
+      `${label} attend peut-être que vous confirmiez l'alerte : ouvrez cette boîte.`];
+  }
+  const some = (many) => (many === 1 ? "une" : number(many));
+  return [
+    found ? ["met", "met"] : ["unknown", "unknown"],
+    // Not « trouvées »: the same one often comes in several alerts.
+    found ? `${count(found, "annonce lue", "annonces lues")}.` : "Aucune annonce lue.",
+    [
+      waiting > 0 && `Claude doit encore en lire ${some(waiting)}. `,
+      unread > 0 && `Scout n'a pas su en lire ${some(unread)}. `,
+      `${count(received, "alerte")} en 30 jours, la dernière `, time(last_at), ".",
+    ],
+  ];
+}
+
+/** A page of Scout may not write to the clipboard (`Permissions-Policy`, in auth.py). It may copy
+ *  what is selected, when the user asks for it. */
+function copy(element) {
+  const selection = getSelection();
+  selection.selectAllChildren(element);
+  const isDone = document.execCommand("copy");
+  if (isDone) selection.removeAllRanges();
+  say(isDone ? "Adresse copiée."
+    : "Votre navigateur ne l'a pas copiée. Elle est sélectionnée : copiez-la au clavier.");
+}
+
+// --- To connect a mailbox --------------------------------------------------------------------
+
+const GMAIL = "imap.gmail.com";
+
+/** Two pages of Google: it only offers the second one once the first one is done. */
+const twoSteps = () =>
+  toSite("https://myaccount.google.com/signinoptions/two-step-verification",
+    "Activer la validation en deux étapes", "button small");
+const forPrograms = () =>
+  toSite("https://myaccount.google.com/apppasswords",
+    "Créer un mot de passe d'application", "button small");
+
+/** What there is to do, once. The form is in the third step. */
+const stepsTo = (form) =>
+  [
+    ["Créez une adresse pour vos alertes",
+      h("p", {}, "Une adresse Gmail neuve, gratuite, qui ne servira qu'à cela. Pas votre boîte" +
+        " personnelle : le mot de passe de l'étape 2 ouvre une boîte entière."),
+      h("div", { class: "row" },
+        toSite("https://accounts.google.com/signup", "Créer une adresse Gmail", "button small")),
+      h("p", { class: "small soft" }, "D'autres messageries conviennent aussi, mais ni Outlook," +
+        " ni Hotmail, ni Proton."),
+    ],
+    ["Préparez un mot de passe pour Scout",
+      h("p", {}, "Google donne à chaque programme un mot de passe à lui : Scout ne connaîtra" +
+        " jamais celui de votre compte. Ouvrez ces deux pages dans l'ordre. Sur chacune, le rond" +
+        " en haut à droite doit montrer la nouvelle adresse, pas la vôtre : cliquez dessus pour" +
+        " en changer."),
+      h("div", { class: "row" }, twoSteps(), forPrograms()),
+      h("p", {}, "Google demande un nom : écrivez « Scout ». Il montre alors le mot de passe," +
+        " 16 lettres, une seule fois : gardez la page ouverte pour l'étape 3."),
+      h("p", { class: "small soft" }, "La seconde page est introuvable ? La validation en deux" +
+        " étapes n'est pas encore active."),
+    ],
+    ["Donnez-les à Scout", form],
+    ["Créez une alerte sur chaque site",
+      h("p", {}, `Sur Leboncoin, SeLoger, PAP et Bien'ici, ${ASK_FOR_THEM} Une fois la boîte` +
+        " branchée, les liens vers ces sites seront ici."),
+    ],
+  ].map(([title, ...content], index) =>
+    h("li", {},
+      h("span", { class: "number", "aria-hidden": "true" }, String(index + 1)),
+      h("h3", { class: "name", tabindex: -1 },
+        h("span", { class: "hidden-text" }, `Étape ${index + 1} : `), title),
+      h("div", { class: "stack" }, content),
+    ));
+
+/** The address of the mailbox, its password, then its server when the API asks for it.
+ *
+ * - `connect(wanted)` sends them, and throws a `Refusal` when they won't do: it is shown at the
+ *   right field, and what was typed stays. The password goes as soon as it has been taken.
+ * - `prepare(mailbox, isWhole)` fills it for this one, or for a first one. `isWhole`: with the name
+ *   of its server.
+ * - `label(mailbox)` says what is asked for, and leaves alone what is typed.
+ * - `isUsed()`: someone is typing in it, or has begun to.
+ */
+function mailForm(connect) {
+  const plain = { autocomplete: "off", spellcheck: "false", autocapitalize: "none" };
+  const field = (id, name, more, advice = null) => {
+    const hint = h("p", { class: "hint", id: `${id}-hint`, hidden: !advice }, advice);
+    const input = h("input", { id, "aria-describedby": hint.id, ...plain, ...more });
+    const wrong = errorLine(input);
+    const label = h("label", { for: id }, name);
+    const element = h("div", { class: "field" }, label, input, hint, wrong.element);
+    const advise = (text) => {
+      fill(hint, text);
+      hint.hidden = !text;
+    };
+    return { element, input, label, advise, blame: wrong.mend, clear: () => wrong.blame(null) };
+  };
+  const address = field("mail-address", "Adresse de cette boîte",
+    { type: "email", maxlength: 254 });
+  const password = field("mail-password", null, { type: "password", maxlength: 200 },
+    "Avec Gmail : les 16 lettres, avec ou sans leurs espaces, pas le mot de passe du compte." +
+    " Ailleurs, celui de la boîte suffit parfois.");
+  const server = field("mail-server", "Serveur de réception (IMAP)", { maxlength: 253 });
+  const send = button("main", null, null, { type: "submit" });
+  const element = h("form", { class: "stack", novalidate: true, onsubmit: submit },
+    address.element, password.element, server.element,
+    h("p", { class: "small soft" }, "Le mot de passe est rangé dans le trousseau de votre" +
+      " ordinateur, et nulle part ailleurs. Scout lit cette boîte sans rien y changer."),
+    h("div", { class: "row" }, send));
+
+  let given = ""; // the address that Scout has filled in
+  let known = null; // the domain that the name of the server goes with
+  const typed = ({ input }) => input.value.trim();
+  const domain = () => typed(address).split("@").at(-1).toLowerCase();
+  address.input.addEventListener("input", () => {
+    if (domain() !== known) server.element.hidden = true;
+  });
+
+  function prepare(mailbox, isWhole = false) {
+    given = mailbox?.address ?? "";
+    address.input.value = given;
+    password.input.value = "";
+    server.input.value = mailbox?.server ?? "";
+    server.element.hidden = !isWhole;
+    server.advise(null);
+    known = mailbox && domain();
+    for (const one of [address, password, server]) one.clear();
+  }
+
+  function label(mailbox) {
+    const isRefused = mailbox?.status === "refused";
+    write(password.label, isRefused ? "Nouveau mot de passe" : "Mot de passe d'application");
+    write(send, isRefused ? "Essayer ce mot de passe" : "Brancher cette boîte");
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    for (const one of [address, password, server]) one.clear();
+    if (!typed(address)) return address.blame("Indiquez l'adresse de cette boîte.");
+    if (!typed(password)) return password.blame("Indiquez le mot de passe donné pour Scout.");
+    if (!server.element.hidden && !typed(server)) return server.blame("Indiquez ce serveur.");
+    const wanted = { address: typed(address), password: typed(password) };
+    if (domain() === known) wanted.server = typed(server);
+    await attempt(send, async () => {
+      try {
+        await connect(wanted);
+      } catch (error) {
+        if (![400, 422].includes(error.status)) throw error;
+        refuse(error.message, error.problems[0]?.key);
+      }
+    });
+  }
+
+  /** What the API says of it, at the field that it names. None: the keychain wants no password. */
+  function refuse(message, key) {
+    if (key !== "server") return (key === "address" ? address : password).blame(message);
+    if (!server.element.hidden) return server.blame(message);
+    // It does not know where this mailbox is: its words say how to find out.
+    known = domain();
+    server.element.hidden = false;
+    server.advise(message);
+    server.input.focus();
+  }
+
+  const isUsed = () =>
+    element.contains(document.activeElement) || Boolean(password.input.value) ||
+    address.input.value !== given;
+  const focus = () => address.input.focus();
+  return { element, prepare, label, isUsed, focus };
+}
+
 // --- The rest of the page ------------------------------------------------------------------
 
-const toSite = (url, words) =>
-  h("a", { class: "out", ...outside(url) },
+const toSite = (url, words, kind = "out") =>
+  h("a", { class: kind, ...outside(url) },
     words, icon("out"), h("span", { class: "hidden-text" }, " dans un nouvel onglet"));
-
-const portals = () =>
-  h("section", { class: "stack" },
-    h("h2", {}, "Pourquoi Leboncoin et SeLoger n'y sont pas"),
-    h("p", { class: "text" },
-      "Ces sites interdisent les robots : Scout ne les ouvre donc jamais. Dans une prochaine" +
-      " version, il lira les alertes qu'ils vous envoient par e-mail, et une extension de" +
-      " navigateur lui transmettra l'annonce que vous regardez."),
-  );
 
 /** What it waits for: a sentence, then a list. */
 const shapes = () => [
@@ -856,6 +1387,13 @@ const shapes = () => [
 
 /** Every ten seconds. */
 function follow(status) {
+  const rests = status.status === "paused";
+  if (isStopped === status.alive || isMute !== status.mute || isPaused !== rests) {
+    isStopped = !status.alive;
+    isMute = status.mute;
+    isPaused = rests;
+    still(bigSites.draw);
+  }
   if (searchless !== (status.lacks === "search")) {
     searchless = !searchless;
     still(() => {
@@ -866,6 +1404,7 @@ function follow(status) {
   if (status.silent) return;
   followNetworks(status);
   followAgencies(status);
+  followMailbox();
 }
 
 let last = null;
@@ -918,5 +1457,21 @@ async function followAgencies({ status }) {
   });
 }
 
+let looked = Date.now();
+
+/** As long as Scout has not read it. Else once a minute: it may be connected in another tab. */
+async function followMailbox() {
+  if (box?.status !== "new" && Date.now() - looked < A_MINUTE) return;
+  const before = changes;
+  const { value, error } = await settled(api("/mailbox"));
+  if (error || changes !== before) return; // again in ten seconds
+  looked = Date.now();
+  still(() => {
+    bigSites.show({ value });
+    sumUp();
+  });
+}
+
+const bigSites = drawBigSites();
 start(render, shapes);
 onStatus(follow);

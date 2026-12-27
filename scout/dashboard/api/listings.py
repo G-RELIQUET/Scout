@@ -10,8 +10,11 @@ from scout.core.criteria import CRITERIA, Search
 from scout.core.decision import Choice
 from scout.core.french import bare
 from scout.core.geo import Towns
+from scout.core.home import as_one
 from scout.core.listing import LABELS, Facts, Kind, Listing, strongest
 from scout.core.mentions import mention
+from scout.core.portals import BY_KEY, PASTED
+from scout.core.scope import Scope, zone_of
 from scout.core.state import Texts
 from scout.core.verdict import Judgment, Outcome, wish_of
 from scout.dashboard.api import wording
@@ -111,6 +114,9 @@ def estate(tools: Using, estate_id: Id, search_id: Chosen = None) -> EstatePage:
     bedrooms, energy class, year, floor and lift for a flat, land for a house. When a
     description speaks of it, its sentence is there: Claude has not read it yet.
 
+    ``outside``: a listing that the user sent, or that came by an alert, may be of no concern to
+    their searches. It is then in none of the drawers, and this page says why.
+
     What a site asks not to show of its text is nowhere on the page, not even in a quote.
     """
     found = tools.store.board.estate(estate_id)
@@ -134,6 +140,7 @@ def estate(tools: Using, estate_id: Id, search_id: Chosen = None) -> EstatePage:
         facts=wording.facts(found.listings, names, sites.quotable(found.listings)),
         missing=_missing(found, sites),
         verdicts=list(verdicts.values()),
+        outside=None if verdicts else _outside(found, searches, tools.towns),
         apart=[
             Apart(
                 id=other.home,
@@ -173,8 +180,14 @@ class _Sites:
         self._known = known
 
     def label(self, key: str) -> str:
-        """« Safti » for « safti », the name of an agency for the address of its site."""
-        return self._known[key][0] if key in self._known else key.capitalize()
+        """« Safti » for « safti », the name of an agency for the address of its site. A site
+        that Scout doesn't read is called as the user knows it, by its address if need be."""
+        if key in self._known:
+            return self._known[key][0]
+        if key == PASTED:
+            return "Texte collé"
+        portal = BY_KEY.get(key)
+        return portal.label if portal else key if "." in key else key.capitalize()
 
     def names(self, listings: Sequence[Listing]) -> dict[int, str]:
         """Of the site of each listing. Two agents of a network may sell the same home:
@@ -221,6 +234,17 @@ def _tidy(estate: Estate, towns: Towns) -> Estate:
     return replace(estate, listings=tuple(map(rename, estate.listings)))
 
 
+def _outside(estate: Estate, searches: Sequence[Search], towns: Towns) -> str | None:
+    """None too when its verdict is yet to come: the zone may have changed a moment ago."""
+    online = [listing for listing in estate.listings if listing.withdrawn_at is None]
+    if not online:
+        return None
+    known, zones = as_one(online).known, [zone_of(search, towns) for search in searches]
+    if any(Scope((zone,)).concerns(known, towns) for zone in zones):
+        return None
+    return wording.outside([known.kind is None or known.kind in zone.kinds for zone in zones])
+
+
 def _drawer(estate: Estate, searches: Iterable[Search]) -> Place | None:
     """The best of its drawers, when several searches look at it."""
     places = [
@@ -265,6 +289,7 @@ def _card(
         ],
         online=bool(online),
         lost=_is_lost(first),
+        channel=first.channel,
         opened=first.opened_at is not None,
         unreadable=_unreadable(first),
         first_seen_at=whole.first_seen_at,
@@ -276,9 +301,11 @@ def _card(
 
 
 def _is_lost(listing: Listing) -> bool:
-    """Whether it went out of sight, rather than out of the list of its site."""
+    """Whether it went out of sight, rather than out of the list of its site, or sold."""
     gone_at = listing.withdrawn_at
-    return gone_at is not None and gone_at - listing.last_seen_at >= OUT_OF_SIGHT
+    if gone_at is None or listing.closed_at is not None:
+        return False
+    return gone_at - listing.last_seen_at >= OUT_OF_SIGHT
 
 
 def _price_per_m2(known: Facts) -> int | None:
@@ -300,6 +327,7 @@ def _listing(
         reserve=wording.UNDER_THE_TEXT.get(texts),
         online=listing.withdrawn_at is None,
         lost=_is_lost(listing),
+        channel=listing.channel,
         opened=listing.opened_at is not None,
         unreadable=_unreadable(listing),
         published_at=listing.published_at,

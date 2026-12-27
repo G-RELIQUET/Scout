@@ -12,7 +12,7 @@ _POINTS = {Finding.MET: 1.0, Finding.UNKNOWN: 0.5, Finding.NOT_MET: 0.0}
 _REASONS = {
     Finding.MET: "« {} » : oui, d'après l'annonce",
     Finding.NOT_MET: "« {} » : non, d'après l'annonce",
-    Finding.UNKNOWN: "« {} » : rien trouvé dans l'annonce",
+    Finding.UNKNOWN: "« {} » : rien trouvé dans son texte",
 }
 
 
@@ -23,6 +23,7 @@ class Silence(StrEnum):
     IN_VAIN = "« {} » : Claude n'a pas réussi à se prononcer"
     NO_TEXT = "« {} » : cette annonce n'a pas de description"
     NO_PAGE = "« {} » : Scout n'a pas pu lire cette annonce"
+    ONLY_AN_ALERT = "« {} » : une alerte n'en dit rien"
     NOT_BY_AI = "« {} » : à vous de voir, ce site ne veut pas que Claude lise ses textes"
     NO_NEED = "« {} » : pas examiné, car vos critères écartent ce bien"
 

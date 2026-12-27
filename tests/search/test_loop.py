@@ -42,6 +42,7 @@ from scout.search.loop import (
     GAUGE_WHILE_WAITING,
     GAUGE_WHILE_WORKING,
     KEEP_JOURNAL,
+    NOT_DONE,
     REST_AFTER_A_FAILURE,
     STOP_WITHIN,
     TICK,
@@ -66,7 +67,7 @@ class FakeStore:
         self.controls = FakeControls(self)
         self.loop = FakeLoopState(self)
         self.runs = FakeRuns(self)
-        self.requests = FakeRequests(self)
+        self.requests, self.captures, self.mailbox = (Shelf(self) for _ in range(3))
 
     def reach(self):
         if self.failure is not None:
@@ -169,8 +170,9 @@ class FakeRuns:
         return len(old)
 
 
-class FakeRequests:
-    """The loop never asks a site for anything itself: it only tidies this journal."""
+class Shelf:
+    """What was asked of the sites, sent by the user, or read in the mailbox. The loop does
+    nothing of it itself: it only tidies it."""
 
     def __init__(self, store):
         self._store = store
@@ -1133,7 +1135,10 @@ async def test_a_slow_answer_delays_nothing_else(world):
 
 @pytest.mark.parametrize(
     ("failure", "sentence"),
-    [(ScoutError("Mot de passe refusé."), "Mot de passe refusé."), (KeyError("x"), "Réessayez")],
+    [
+        (ScoutError("Votre disque est plein."), "Votre disque est plein."),
+        (KeyError("x"), "Réessayez dans quelques minutes."),
+    ],
 )
 @simulated
 async def test_a_handler_that_fails_gives_an_answer(world, errors, failure, sentence):
@@ -1141,9 +1146,22 @@ async def test_a_handler_that_fails_gives_an_answer(world, errors, failure, sent
         raise failure
 
     async with world.running(handlers={ControlKind.TEST_MAILBOX: handler}):
-        assert sentence in await world.answer(ControlKind.TEST_MAILBOX)
+        assert await world.answer(ControlKind.TEST_MAILBOX) == f"{NOT_DONE} {sentence}"
         (error,) = errors()
         assert error.exc_info[1] is failure
+
+
+@simulated
+async def test_a_handler_that_never_ends_gives_an_answer_too(world, errors):
+    async def handler(control):
+        await world.clock.sleep(24 * 3600)
+
+    async with world.running(handlers={ControlKind.TEST_MAILBOX: handler}):
+        assert await world.answer(ControlKind.TEST_MAILBOX) is None
+        await world.clock.advance(5 * MINUTE)
+        said = world.store.controls.get(1).answer
+        assert said == f"{NOT_DONE} Réessayez dans quelques minutes."
+        assert len(errors()) == 1
 
 
 @simulated
@@ -1289,17 +1307,17 @@ async def test_a_loop_whose_folder_is_gone_ends_and_writes_nothing(world, asked_
 async def test_the_journal_is_closed_at_start_and_tidied_once_a_day(world, monkeypatch):
     world.store.runs.start("sites", START - HOUR)
     forgotten = []
-    for shelf in (world.store.controls, world.store.runs, world.store.requests):
-        monkeypatch.setattr(shelf, "forget_before", forgotten.append)
+    for shelf in ("controls", "runs", "requests", "captures", "mailbox"):
+        monkeypatch.setattr(getattr(world.store, shelf), "forget_before", forgotten.append)
     async with world.running():
         assert world.outcomes == [RunOutcome.INTERRUPTED]
         await world.clock.advance(HOUR)
-        assert forgotten == [START - KEEP_JOURNAL] * 3
+        assert forgotten == [START - KEEP_JOURNAL] * 5
         world.clock.computer_sleeps(23 * HOUR - TICK)
         await world.clock.advance()
-        assert len(forgotten) == 3
+        assert len(forgotten) == 5
         await world.clock.advance(TICK)
-        assert forgotten[3:] == [START + 24 * HOUR - KEEP_JOURNAL] * 3
+        assert forgotten[5:] == [START + 24 * HOUR - KEEP_JOURNAL] * 5
 
 
 # The end

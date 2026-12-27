@@ -412,6 +412,14 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
+  /* A link to a site: its name, then the sign of another tab. */
+  .out .icon {
+    display: inline;
+    width: 0.9em;
+    height: 0.9em;
+    margin-left: 0.25em;
+    vertical-align: -0.08em;
+  }
 
   .drawing {
     fill: none;
@@ -1332,6 +1340,10 @@
     & .pill:not(:has(.button)) {
       padding: 0.875rem 1.5rem;
     }
+    & p {
+      min-width: 0;
+      overflow-wrap: anywhere; /* a long word would push the button out of a small screen */
+    }
   }
   kbd {
     display: inline-grid;
@@ -1472,6 +1484,21 @@
     .top nav a {
       padding-inline: 0.25rem;
       font-size: 0.75rem; /* a small phone, or a page enlarged four times */
+    }
+  }
+
+  /* A small phone, with letters twice as large: what Scout is doing takes a line of its own. */
+  @media (width < 16rem) {
+    :root {
+      --bar: 9rem;
+    }
+    .top {
+      grid-template: "home" 3.25rem "state" 2.5rem "pages" 3.25rem / minmax(0, 1fr);
+
+      & .state {
+        justify-self: start;
+        margin-left: -0.875rem;
+      }
     }
   }
 

@@ -5,7 +5,7 @@ from time import process_time
 
 import pytest
 
-from scout.core.listing import FACT_NAMES, Fact, Listing, Origin
+from scout.core.listing import FACT_NAMES, Channel, Fact, Listing, Origin
 from scout.core.pairs import Judge
 from scout.dashboard.api import wording
 from scout.dashboard.schemas import FactLine
@@ -193,6 +193,15 @@ def test_what_only_another_listing_says_is_said_to_be_its_own(origin, withdrawn_
     )
     line = together(a_listing(), other)["land_area"]
     assert (line.text, line.origin, line.quote) == (f"480{NBSP}m²", text, quote)
+
+
+def test_what_an_alert_says_is_not_said_to_come_from_the_list_of_its_site():
+    fact = Fact("land_area", 480, Origin.ADDRESS)
+    seen = {"source": "leboncoin", "channel": Channel.MAIL}
+    (line,) = [line for line in alone(fact, options=seen) if line.name == "land_area"]
+    assert line.origin == "alerte du site"
+    beside = together(a_listing(), a_listing(fact, options=seen))["land_area"].origin
+    assert beside == "alerte du site, annonce sur IAD n°\u00a01"
 
 
 def test_a_listing_no_longer_online_contradicts_no_one():

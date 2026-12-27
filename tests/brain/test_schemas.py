@@ -11,11 +11,14 @@ import pytest
 from scout.brain.schemas import (
     PAGE_FACTS,
     READ_FACTS,
+    PageRead,
     Reading,
     Sheet,
     Weighing,
+    cards_format,
     page_format,
     presentable,
+    read_cards_answer,
     read_page_answer,
     read_readings,
     read_weighings,
@@ -52,7 +55,14 @@ def test_every_fact_asked_for_exists():
 
 
 @pytest.mark.parametrize(
-    "make", [reading_format, page_format, partial(weighing_format, wishes=True), search_format]
+    "make",
+    [
+        reading_format,
+        page_format,
+        cards_format,
+        partial(weighing_format, wishes=True),
+        search_format,
+    ],
 )
 def test_a_format_is_strict_and_fits_a_command_line(make):
     """Windows accepts 32 767 characters, instructions included, where each « " » takes two."""
@@ -279,6 +289,7 @@ def test_a_title_that_the_page_does_not_hold_is_not_invented():
         ("postcode", said("Anjou", "(49999)")),
         ("price", said(0, "Prix : 215 000 €")),
         ("price", said(890, "Prix : 215 000 €")),
+        ("price", said(215, "Prix : 215 000 €")),
     ],
 )
 def test_a_town_or_a_price_has_to_be_written(name, fact):
@@ -292,6 +303,132 @@ def test_a_town_or_a_price_has_to_be_written(name, fact):
 def test_a_page_that_shows_no_listing():
     assert read_page_answer(page(facts={}), PAGE) is None
     assert read_page_answer(page(facts={"bedrooms": said(2, "Deux chambres")}), PAGE) is None
+
+
+# --- The listings of an alert ---
+
+CARDS = (
+    "Maison 5 pièces 112 m²\n279 500 €\nExemple-sur-Loir 49999",
+    "Appartement 3 pièces\n180 000 €\nVillage-Inventé 49998",
+)
+
+
+def cards(*answers: tuple[int, str, dict[str, Any]], homes: int = 1) -> dict[str, Any]:
+    """What Claude says of some of them: their number, a title, facts."""
+    said = [{"number": n, "homes": homes, "title": t, "facts": facts} for n, t, facts in answers]
+    return {"listings": said}
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "VENDU LOUÉ",
+        "Vendue meublée",
+        "Vendu clés en main",
+        "vendu avec son bail",
+        "vendue en l'état",
+        "Vendu\nloué 450 € par mois",
+    ],
+)
+def test_a_home_sold_with_something_is_never_lost_in_silence(words):
+    """« Vendu » is all that Claude sees at times. The user is told of a listing left unread."""
+    texts = (f"{words} : studio 19 m²\nAngers (49000)\n74 500 €", f"{words}\nStudio 19 m²")
+    answer = cards((1, "", {}), (2, "", {}), homes=0)
+    assert read_cards_answer(answer, texts) == {0: PageRead("", "", ()), 1: None}
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "Vendu 215 000 €",
+        "Vendue à 215 000 €",
+        "vendu au prix de 215 000 €",
+        "Vendu près de chez vous",
+        "Vendu par votre voisin",
+        "Vendu dans votre rue",
+        "Vendu en 12 jours",
+        "Vendue en moins d'un mois",
+        "vendu en quelques jours",
+        "Vendue le 3 novembre",
+        "vendu en août",
+        "Vendu récemment",
+        "Vendu ce mois-ci",
+    ],
+)
+def test_what_others_have_sold_is_nothing_that_is_missing(words):
+    """An advertisement for an agency, in the middle of the listings."""
+    answer = cards((1, "", {}), homes=0)
+    assert read_cards_answer(answer, (f"{words} : maison 5 pièces\n298 000 €",)) == {0: None}
+
+
+def test_each_card_of_an_alert_finds_its_own_answer():
+    house = {
+        "kind": said("house", "Maison 5 pièces"),
+        "price": said(279_500, "279 500 €"),
+        "city": said("Exemple-sur-Loir", "Exemple-sur-Loir 49999"),
+        "living_area": said(112, "112 m²"),
+    }
+    answer = cards((2, "Appartement 3 pièces", {}), (1, "Maison 5 pièces 112 m²", house))
+    found = read_cards_answer(answer, CARDS)
+    assert found[0].title == "Maison 5 pièces 112 m²"
+    assert {fact.name: fact.value for fact in found[0].facts} == {
+        "kind": "house",
+        "price": 279_500,
+        "city": "Exemple-sur-Loir",
+        "living_area": 112,
+    }
+    assert found[1] == PageRead("Appartement 3 pièces", "", ())
+
+
+def test_a_card_that_claude_left_out_was_not_read():
+    answer = cards((2, "Appartement 3 pièces", {}), (0, "", {}), (3, "", {}))
+    assert set(read_cards_answer(answer, CARDS)) == {1}
+    assert read_cards_answer(cards(), CARDS) == {}
+
+
+def test_a_card_shows_a_home_none_or_several():
+    price = {"price": said(279_500, "279 500 €")}
+    read = {n: read_cards_answer(cards((1, "Maison", price), homes=n), CARDS)[0] for n in range(3)}
+    assert [len(one.facts) for one in read.values()] == [0, 1, 0]
+    assert read_cards_answer(cards((1, "", {}), homes=0), CARDS) == {0: None}
+    assert read_cards_answer(cards((1, "", {}), homes=2), CARDS) == {0: PageRead("", "", ())}
+
+
+def test_a_card_borrows_nothing_from_the_one_beside_it():
+    neighbour = {"price": said(180_000, "180 000 €"), "rooms": said(3, "3 pièces")}
+    answer = cards((1, "Appartement 3 pièces", neighbour))
+    assert read_cards_answer(answer, CARDS) == {0: PageRead("", "", (), 2)}
+
+
+def test_two_answers_about_one_card_complete_each_other():
+    first = {"price": said(279_500, "279 500 €")}
+    second = {"price": said(279, "279 500 €"), "living_area": said(112, "112 m²")}
+    answer = cards((1, "", first), (1, "Maison 5 pièces 112 m²", second))
+    found = read_cards_answer(answer, CARDS)[0]
+    assert found.title == "Maison 5 pièces 112 m²"
+    assert [(fact.name, fact.value) for fact in found.facts] == [
+        ("price", 279_500),
+        ("living_area", 112),
+    ]
+    assert found.dropped == 1
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        None,
+        {},
+        {"listings": [None]},
+        cards(("1", "", {})),
+        cards((1, "", [])),
+        cards((1, 3, {})),
+        cards((1, "", {}), homes="1"),
+        cards((1, "", {}), homes=True),
+    ],
+)
+def test_an_answer_about_cards_outside_the_format_is_refused(answer):
+    with pytest.raises(BrainReplyError, match="utilisable"):
+        read_cards_answer(answer, CARDS)
 
 
 # --- Wishes, and the sentence shown to the user ---

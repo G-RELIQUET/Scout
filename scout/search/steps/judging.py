@@ -7,7 +7,7 @@ from types import MappingProxyType
 
 from scout.core.criteria import Level, Search
 from scout.core.home import as_one
-from scout.core.listing import Listing
+from scout.core.listing import Channel, Listing
 from scout.core.verdict import Finding, Judgment, Opinion, Outcome, Verdict
 from scout.search.rules import highest_price, scope_of
 from scout.search.scoring import Silence, scored
@@ -116,6 +116,8 @@ def _silence(
     home: Sequence[Listing], in_vain: Collection[int], reserved: Collection[str]
 ) -> Silence:
     texts = [one for one in home if one.description]
+    if not texts and all(one.channel is Channel.MAIL for one in home):  # never to be opened
+        return Silence.ONLY_AN_ALERT
     if not texts and home[0].opened_at is not None:
         return Silence.NO_TEXT if home[0].page_read else Silence.NO_PAGE
     if all(one.source in reserved for one in texts or home):
@@ -131,10 +133,7 @@ def _verdict(
     opinions: Mapping[str, Opinion] = MappingProxyType({}),
     silence: Silence = Silence.NOT_YET,
 ) -> Verdict | None:
-    # A page may name a place that Scout doesn't know. It has been looked for all the same:
-    # the user is told so, rather than nothing.
-    towns = [town.insee for town in kit.towns.of(listing.known)]
-    if towns and not target.scope.may_hold(listing.known.kind, towns):
+    if not target.scope.concerns(listing.known, kit.towns):
         return None
     try:
         verdict = kit.judge(search, listing, kit.towns, kit.clock.now())

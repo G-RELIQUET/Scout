@@ -27,6 +27,7 @@ from scout.core.geo import load_towns
 from scout.core.listing import Facts, Kind, Listing, ListingDraft, Newness, SaleForm
 from scout.core.mentions import OUTRIGHT, mention
 from scout.core.pairs import Comparison, Likeness
+from scout.core.portals import has_one_seller
 
 # --- The odds, in bits: at 0, as likely as not ------------------------------------------------
 
@@ -97,6 +98,8 @@ for make up to half of it: 52 % at most, in 5 700 real texts. Within one site th
 from one home to another: there, sentences prove nothing."""
 _FEW_RUNS = 30
 """Under which such a share means nothing."""
+_NEARLY_ALL, _FEW_LINES = 0.9, 10
+"""The same two, for a listing seen twice on its own site."""
 _LONGEST = 20_000
 """Characters: three times the longest real one."""
 _TOO_MANY = 40
@@ -211,12 +214,13 @@ def compare(one: ListingDraft, other: ListingDraft) -> Comparison:
     - Two agencies round an area, set their own fees and count rooms their own way: a small gap
       is no difference.
     - Two listings of the same site are two homes, short of a stronger proof: an agent who lists
-      a home twice is rarer than one who copies a text from one flat to the next.
+      a home twice is rarer than one who copies a text from one flat to the next. Not on a big
+      site, where several agencies sell the same one.
     - Quick: called for hundreds of pairs at each pass.
     """
     a, b = one.known, other.known
     text_a, text_b = _text(one), _text(other)
-    one_site = one.source == other.source
+    one_site = one.source == other.source and has_one_seller(one.source)
     if apart := _set_apart(a, b, text_a, text_b):
         return Comparison(Likeness.DIFFERENT, (apart,))
 
@@ -520,6 +524,25 @@ def _words(text_a: _Text, text_b: _Text, one_site: bool) -> Iterator[_Clue]:
         yield _Clue(12.0, "mêmes phrases dans les deux annonces", _LOOKALIKES)
 
 
+def says_the_same(one: str, other: str) -> bool:
+    """Whether one listing was seen twice: its figures may have changed, and one of these
+    descriptions may be a part of the other.
+
+    Within one site, and only when nothing sets the two homes apart: then one pair in 7 000 of
+    different ones gets here, measured on 260 000.
+    """
+    words = (
+        [word for word in bare(text[:_LONGEST]).split() if word.isalpha()] for text in (one, other)
+    )
+    runs_a, runs_b = map(_runs, words)
+    fewest = min(len(runs_a), len(runs_b))
+    return fewest >= _FEW_LINES and len(runs_a & runs_b) >= _NEARLY_ALL * fewest
+
+
+def _runs(words: list[str]) -> frozenset[str]:
+    return frozenset(" ".join(words[i : i + _RUN]) for i in range(len(words) - _RUN + 1))
+
+
 def _same_sentences(text_a: _Text, text_b: _Text) -> bool:
     fewest = min(len(text_a.runs), len(text_b.runs))
     return fewest >= _FEW_RUNS and len(text_a.runs & text_b.runs) >= _COPIED * fewest
@@ -585,7 +608,7 @@ def _read(title: str, description: str) -> _Text:
         written=written,
         plain=plain,
         description=alone,
-        runs=frozenset(" ".join(words[i : i + _RUN]) for i in range(len(words) - _RUN + 1)),
+        runs=_runs(words),
         areas=frozenset(areas if len(areas) <= _TOO_MANY else ()),
         energy=_energy(written),
         details=frozenset(

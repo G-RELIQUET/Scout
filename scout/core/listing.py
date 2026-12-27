@@ -419,6 +419,7 @@ class Listing(ListingDraft):
     opened_at: datetime | None = None  # its page was read
     read_at: datetime | None = None  # its description was read by Claude
     withdrawn_at: datetime | None = None
+    closed_at: datetime | None = None  # it was said to be sold then: it is withdrawn too
     starting_stock: bool = False  # already online on the first pass: not news
     prices: tuple[PricePoint, ...] = ()  # one per change, oldest first
 

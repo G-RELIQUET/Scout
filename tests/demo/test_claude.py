@@ -7,7 +7,7 @@ from itertools import combinations, pairwise
 
 import pytest
 
-from scout.brain import read_listing, score_listing, understand_search
+from scout.brain import read_alert, read_listing, read_page, score_listing, understand_search
 from scout.brain.compare_listings import Pair
 from scout.brain.proofs import quoted
 from scout.brain.schemas import Sheet, presentable, search_format
@@ -173,6 +173,57 @@ def test_the_user_finds_everything_read(store, towns):
     assert {judgment.finding for judgment in on_wishes} == set(Finding)
     for judgment in on_wishes:
         assert (judgment.quote is not None) == (judgment.finding is not Finding.UNKNOWN)
+
+
+# --- What the user sends, and the alerts ------------------------------------------
+
+PASTED = """Belle maison familiale
+Maison 5 pièces de 112 m² à Exemple-sur-Loir (49999), 279 500 €
+Trois chambres au calme, 4 chambres possibles, un garage et un jardin clos."""
+
+
+def told(read) -> dict:
+    """What it found, each with words of the text that prove it."""
+    assert all(quoted(fact.quote, PASTED) for fact in read.facts)
+    return {fact.name: fact.value for fact in read.facts}
+
+
+def test_a_text_that_the_user_pastes_is_read(store, reader):
+    read = asyncio.run(reader.page(PASTED))
+    assert (read.title, read.description) == ("Belle maison familiale", PASTED)
+    assert told(read) == {
+        "kind": Kind.HOUSE,
+        "price": 279_500,
+        "living_area": 112,
+        "rooms": 5,
+        "bedrooms": 4,
+        "city": "Exemple-sur-Loir",
+        "postcode": "49999",
+        "garden": True,
+        "parking_spaces": 1,
+    }
+    (call,) = store.brain_calls.since(OPENING)
+    assert (call.task, call.succeeded) == (read_page.TASK, True)
+
+
+@pytest.mark.parametrize("text", ["", "Bonjour", "Une maison à la mer, avec un jardin clos"])
+def test_a_text_without_a_price_nor_an_area_is_no_home(reader, text):
+    assert asyncio.run(reader.page(text)) is None
+
+
+def test_the_listings_of_an_alert_are_read_one_by_one(store, reader):
+    read = asyncio.run(reader.cards([PASTED, "Bonjour"]))
+    assert told(read[0])["price"] == 279_500
+    assert (read[1].title, read[1].facts) == ("Bonjour", ())
+    (call,) = store.brain_calls.since(OPENING)
+    assert call.task == read_alert.TASK
+
+
+def test_any_text_is_read_at_once(reader):
+    began = time.process_time()
+    for text in ("A" * 20_000, "1 " * 10_000, "Aa-" * 7_000, "Maison " * 3_000, "9" * 20_000):
+        asyncio.run(reader.page(text))
+    assert time.process_time() - began < 5
 
 
 # --- A sentence turned into a search ----------------------------------------------

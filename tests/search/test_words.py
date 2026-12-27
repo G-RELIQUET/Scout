@@ -14,7 +14,7 @@ from scout.core.listing import (
     SaleForm,
     strongest,
 )
-from scout.search.words import first_bid, says_sold, with_words
+from scout.search.words import first_bid, may_be_an_offer, says_sold, with_words
 
 
 def said(
@@ -469,3 +469,134 @@ def test_marks_by_the_thousand_do_not_slow_scout_down():
     started = process_time()
     assert not announced(text, text)
     assert process_time() - started < 2
+
+
+@pytest.mark.parametrize(
+    "price",
+    [
+        "300 000 €",
+        "300\u202f000\u00a0€",
+        "300.000 euros",
+        "1 250 000,00 €",
+        "99500€",
+        "300 000\n€",
+        "€ 300,000",
+        "EUR 300 000",
+        "300 k€",
+        "1,2 M€",
+        "prix : 300 000 FAI",
+        "Prix sur demande",
+        "nous consulter",
+        "viager occupé",
+        "mise à prix en ligne",
+    ],
+)
+def test_a_home_for_sale_with_its_price_and_its_size_may_be_an_offer(price):
+    assert may_be_an_offer(f"À vendre, 112 m² au calme. {price}")
+    assert not may_be_an_offer(f"À vendre, belle maison au calme. {price}")
+
+
+@pytest.mark.parametrize("price", ["300 000 €", "5 000 €", "Prix sur demande", "viager occupé"])
+def test_less_is_enough_when_an_offer_is_expected(price):
+    """A text pasted by hand, or the address of a listing: nobody sends them by a slip."""
+    assert may_be_an_offer(f"Belle maison au calme. {price}", expected=True)
+    assert may_be_an_offer(f"112 m² au calme. {price}", expected=True)
+    assert not may_be_an_offer(f"112 m² au calme. {price}")
+    assert not may_be_an_offer(f"À vendre, au calme. {price}", expected=True)
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "À vendre",
+        "En vente",
+        "Ventes",
+        "Je vends",
+        "Vendue louée",
+        "Honoraires à la charge du vendeur",
+        "Honoraires d’agence inclus",
+        "Frais d'agence compris",
+        "Prix FAI",
+        "5 % à la charge de l'acquéreur",
+        "DPE : C",
+        "Classe énergie C",
+        "Consommation énergétique : 120 kWh",
+        "Les risques sont décrits sur Géorisques",
+    ],
+)
+def test_a_sale_is_told_in_many_ways(words):
+    assert may_be_an_offer(f"{words}. 112 m² au calme, 300 000 €")
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "Votre agence",
+        "Conditions générales de vente",
+        "Honoraires du médecin",
+        "Mandat de prélèvement",
+        "Prêt immobilier",
+        "À louer",
+    ],
+)
+def test_what_a_bank_or_a_doctor_writes_tells_of_no_sale(words):
+    assert not may_be_an_offer(f"{words}. 112 m² au calme, 300 000 €")
+
+
+@pytest.mark.parametrize(
+    "size",
+    [
+        "112 m²",
+        "112m2",
+        "112,5 M²",
+        "112 mètres carrés",
+        "1,2 hectare",
+        "12 ares 40",
+        "5 pièces",
+        "5 pièce(s)",
+        "cinq belles pièces",
+        "deux chambres",
+        "un T3 lumineux",
+        "F4",
+        "un studio",
+    ],
+)
+def test_a_size_is_said_in_many_ways(size):
+    assert may_be_an_offer(f"À vendre, {size}, 300 000 €")
+    assert not may_be_an_offer(f"À vendre, {size}, au calme")
+
+
+@pytest.mark.parametrize(
+    "private",
+    [
+        "2 pièces jointes. Votre facture de 1 250 € est prête.",
+        "Apportez deux pièces d'identité et 1 250 €.",
+        "Joignez 3 pièces justificatives. Montant dû : 12 204,17 €.",
+        "Solde du compte : 12 204,17 €. Virement de 1 500 euros reçu.",
+        "112 m² à louer 780 € par mois",
+        "La tumeur est au stade T2. Le traitement coûte 1 250 €.",
+        "Vente de votre studio : il vous reste 4 999 € à payer.",  # no home is sold for so little
+        "TVA sur les ventes, T4 2026 : 12 500 € à payer.",
+        "Solde : 12 204,17 €. CB STUDIO PILATES 45,00 €.",
+        "Contrat habitation. Appartement 3 pièces, 68 m². Capital mobilier : 15 000 €.",
+        "Votre réservation : 2 chambres, 12 500 €. Conditions générales de vente.",
+        "",
+    ],
+)
+def test_what_a_slip_sends_is_no_offer(private):
+    assert not may_be_an_offer(private)
+
+
+def test_figures_by_the_thousand_do_not_slow_scout_down():
+    started = process_time()
+    figures = ("1 234 ", "123", "1 000 000 000 ", "prix ", "deux belles ", "12 m ", "€ 1", "5 ")
+    for words in (
+        *figures,
+        "classe ",
+        "honoraires à la ",
+        "générales de vente ",
+        "300 000 € 5 m² ",
+    ):
+        may_be_an_offer(words * 40_000)
+        may_be_an_offer(words * 40_000, expected=True)
+    assert process_time() - started < 6

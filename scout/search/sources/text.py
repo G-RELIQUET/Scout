@@ -8,8 +8,8 @@ from html import unescape
 from itertools import islice
 from typing import Any
 from unicodedata import category, normalize
-from urllib.parse import urlsplit
 
+from scout.core.addresses import is_on_a_site
 from scout.core.listing import FACT_NAMES, Fact, Kind, Origin, fact_type
 
 _SPACE = re.compile(r"[^\S\n]")  # of any width. A line break parts two numbers
@@ -34,10 +34,6 @@ _SURE_TAG = re.compile(r"<(?:[/?!].*|[^\s<>/]+(?:\s*/?|\s.*[\w-]=\S.*))>", re.S)
 _ENTITY = re.compile(r"&#?\w{1,32};")
 _INVISIBLE = {"Cc", "Cf", "Co", "Cs"}  # controls, zero widths, private uses, halves of emoji
 _ACCENT_APART = re.compile(r"[a-z][\u0300-\u036f]", re.I)
-
-_PUBLIC_NAME = re.compile(r"(?:[\w-]{1,63}\.)+([^\W\d_]{2,63}|xn--[a-z0-9-]{1,59})", re.I)
-# How the names end that a box or a company gives at home: « nas.local », « localhost ».
-_AT_HOME = re.compile(r"arpa|corp|home|internal|intranet|lan|local\w*|private", re.I)
 
 _FRENCH_DATE = re.compile(r"(\d\d)/(\d\d)/(\d{4})")
 _OLDEST = datetime(1990, 1, 1, tzinfo=UTC)  # programs write « no date » as 1970, or as the year 1
@@ -130,21 +126,7 @@ def web_addresses(values: Iterable[Any], limit: int = 40) -> tuple[str, ...]:
     if isinstance(values, str) or not isinstance(values, Iterable):
         values = (values,)  # a site with a single photo gives it without a list, or None without
     texts = (value.strip() for value in values if isinstance(value, str))
-    return tuple(islice(dict.fromkeys(filter(_is_on_a_site, texts)), limit))
-
-
-def _is_on_a_site(address: str) -> bool:
-    """« https://photos.agence.example/1.jpg », by its public name and nothing else."""
-    if not address.startswith("https://"):
-        return False
-    try:
-        there = urlsplit(address)
-        if there.port not in (None, 443) or "@" in there.netloc:
-            return False
-    except ValueError:
-        return False
-    name = _PUBLIC_NAME.fullmatch((there.hostname or "").removesuffix("."))
-    return name is not None and not _AT_HOME.fullmatch(name[1])
+    return tuple(islice(dict.fromkeys(filter(is_on_a_site, texts)), limit))
 
 
 def facts(origin: Origin, **found: Any) -> tuple[Fact, ...]:

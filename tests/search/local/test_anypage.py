@@ -29,7 +29,7 @@ from scout.core.listing import (
     StorageRoom,
     Transaction,
 )
-from scout.search.local.anypage import read_any
+from scout.search.local.anypage import left_to_read, read_any
 from scout.search.sources.base import CHANGED, GONE, Page
 
 PAGES = Path(__file__).parents[2] / "fixtures" / "anypage"
@@ -53,6 +53,27 @@ def page(*pieces: str, title: str = TITLE, head: str = "", url: str = HERE) -> L
 
 def data(home: str) -> str:
     return f'<script type="application/ld+json">{home}</script>'
+
+
+LABELS = [
+    ("Superficie habitable", "112 m²", "living_area", 112),
+    ("Surface du logement", "112 m²", "living_area", 112),
+    ("Surface totale du terrain", "640 m²", "land_area", 640),
+    ("Taille du terrain", "640 m²", "land_area", 640),
+    ("Superficie cadastrale", "640 m²", "land_area", 640),
+    ("Surface jardin", "79 m²", "garden_area", 79),
+    ("Pièces principales", "5", "rooms", 5),
+    ("Chambres", "4 ch.", "bedrooms", 4),
+    ("Montant annuel des charges", "1 200 €", "condo_fees", 1_200),
+    ("Charges prévisionnelles annuelles", "1 200 €", "condo_fees", 1_200),
+    ("Étiquette énergie", "D", "energy_class", EnergyClass.D),
+    ("Bilan carbone", "B", "ghg_class", EnergyClass.B),
+    ("État du logement", "À rénover", "condition", Condition.MAJOR_WORKS),
+    ("Système de chauffage", "Gaz", "heating", {Heating.GAS}),
+    ("Exposition principale", "Sud", "orientations", {Orientation.SOUTH}),
+    ("Présence d'un ascenseur", "Oui", "lift", True),
+]
+"""How sites name the same thing. Leboncoin and SeLoger have their own words too."""
 
 
 # --- Whole pages ----------------------------------------------------------------
@@ -241,7 +262,14 @@ def test_a_link_to_the_next_listing_beside_the_title_hides_nothing():
         "Ces maisons pourraient vous plaire",
         "Ces maisons pourraient aussi vous plaire",
         "Ces biens pourraient également vous intéresser",
+        "Ces annonces peuvent vous intéresser",
         "En découvrir plus",
+        "Nos derniers biens vendus",
+        "Les biens récemment vendus",
+        "Biens déjà vendus",
+        "Nos dernières ventes",
+        "Nos coups de cœur",
+        "Nos coups de coeur",
     ],
 )
 def test_all_that_follows_the_title_of_other_homes_is_left_out(title):
@@ -259,6 +287,7 @@ def test_what_there_is_to_discover_may_be_this_very_home(about):
 def test_a_tab_or_a_sentence_is_not_the_title_of_other_homes():
     tab = (
         '<a href="#autres">Biens similaires</a><p>Cette maison pourrait vous plaire ?</p>'
+        "<p>Cette annonce peut vous intéresser</p>"
         "<p>En découvrir plus sur cette maison</p>"
     )
     text = (
@@ -496,6 +525,76 @@ def test_a_table_of_the_rooms_gives_their_sizes_and_counts_none():
         assert (known.bathrooms, known.parking_spaces) == (None, None)
 
 
+@pytest.mark.parametrize(("label", "value", "name", "meant"), LABELS)
+@pytest.mark.parametrize(
+    "written",
+    [
+        "<p>{label} : {value}</p>",
+        "<ul><li><span>{label}</span><span>{value}</span></li></ul>",
+        "<table><tr><th>{label}</th><td>{value}</td></tr></table>",
+    ],
+)
+def test_the_other_words_of_a_label_mean_the_same(written, label, value, name, meant):
+    row = written.format(label=label, value=value)
+    known = page(PRICE, row, title="Maison à Rezé (44400)").known
+    assert getattr(known, name) == meant
+
+
+def test_the_floor_of_a_flat_has_several_names_too():
+    row = "<p>Étage de votre bien : 3</p>"
+    assert page(PRICE, row, title="Appartement à Rezé (44400)").known.floor == 3
+
+
+@pytest.mark.parametrize(
+    ("written", "name", "meant"),
+    [
+        ("Classe énergie D", "energy_class", EnergyClass.D),
+        ("DPE classé B", "energy_class", EnergyClass.B),
+        ("GES A", "ghg_class", EnergyClass.A),
+        ("Exposition plein sud", "orientations", {Orientation.SOUTH}),
+        ("DPE A VENIR", "energy_class", None),
+        ("DPE en cours", "energy_class", None),
+        ("Exposition au bruit", "orientations", None),
+        ("Énergie : A, B, C", "energy_class", None),
+    ],
+)
+def test_a_value_may_follow_its_label_without_a_sign(written, name, meant):
+    assert getattr(page(PRICE, SIZE, f"<li>{written}</li>").known, name) == meant
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        ("5 pièces", "4 chambres", "118 m²", "Terrain 640 m²"),
+        ("118 m²", "5 pièces", "4 chambres", "640 m²", "Terrain"),
+        ("5 pièces", "118 m²", "4 chambres", "Terrain", "640 m²"),
+    ],
+)
+def test_the_area_stands_beside_the_rooms_in_any_order(row):
+    figures = "".join(f"<li>{one}</li>" for one in row)
+    known = page(PRICE, f"<ul>{figures}</ul>", title="Maison à vendre à Rezé (44400)").known
+    assert (known.living_area, known.land_area) == (118, 640)
+    assert (known.rooms, known.bedrooms) == (5, 4)
+
+
+def test_in_a_list_of_homes_the_area_after_the_rooms_is_that_of_none():
+    homes = "".join(f"<li>{n} pièces</li><li>{n * 20} m²</li>" for n in (3, 4, 5))
+    known = page(PRICE, f"<ul>{homes}</ul>", title="Vente à Rezé (44400)").known
+    assert known.living_area is None
+
+
+def test_where_the_living_room_faces_is_not_where_the_home_does():
+    """The text of such a home said « triple exposition »."""
+    row = "<p>Exposition séjour : Nord</p>"
+    assert page(PRICE, SIZE, row).known.orientations is None
+
+
+def test_a_page_says_in_a_row_that_it_sells_a_life_annuity():
+    known = page(PRICE, SIZE, "<p>Type de vente : Viager</p>").known
+    assert known.sale_forms == {SaleForm.LIFE_ANNUITY}
+    assert page(PRICE, SIZE, "<p>Type de vente : Ancien</p>").known.sale_forms is None
+
+
 @pytest.mark.parametrize(
     ("written", "spaces", "parking"),
     [
@@ -531,6 +630,24 @@ def test_a_list_under_its_title_ticks_each_box(written):
     assert known.lift is True
     assert known.outdoor_spaces == {OutdoorSpace.TERRACE}
     assert known.storage_rooms == {StorageRoom.CELLAR}
+
+
+@pytest.mark.parametrize(
+    "written", ["Extérieurs : jardin clos, terrasse, store", "Annexe : Terrasse"]
+)
+def test_what_is_outside_or_beside_the_home_is_such_a_list(written):
+    assert page(PRICE, f"<p>{written}</p>").known.outdoor_spaces == {OutdoorSpace.TERRACE}
+
+
+def test_the_rows_after_an_empty_one_are_not_the_items_of_its_list():
+    """« Annexe » without a word, last of its column, then « Stationnement : — » in the next one."""
+    left = "<div><p><b>Ascenseur</b><i>Oui</i></p><p><b>Annexe</b></p></div>"
+    rows = (("Année de construction", "1967"), ("Stationnement", "—"), ("Cave", "Oui"))
+    right = "".join(f"<p><b>{label}</b><i>{value}</i></p>" for label, value in rows)
+    known = page(PRICE, SIZE, f"<section>{left}<div>{right}</div></section>").known
+    assert (known.lift, known.year_built) == (True, 1967)
+    assert (known.parking, known.parking_spaces) == (None, None)
+    assert known.storage_rooms == {StorageRoom.CELLAR}  # its own row says so
 
 
 def test_a_garage_or_a_parking_is_a_place_in_a_list_and_no_count_elsewhere():
@@ -958,12 +1075,20 @@ def test_a_lease_that_goes_on_with_the_sale_makes_no_rental():
         "Compromis en cours",
         "Offre acceptée",
         "Réservé",
+        "RÉSERVÉ",
+        "RESERVE",
+        "Réservée !",
         "Sold",
         "Cette maison a été vendue par notre agence.",
         "Il a été vendu en huit jours.",
         "Elle a déjà été vendue.",
         "Cet appartement n'est plus disponible.",
         "Ce bien n'est plus disponible.",
+        "Oups, cette annonce n'est plus disponible !",
+        "L'annonce a été supprimée par son auteur",
+        "Annonce désactivée ? Cette annonce est désactivée.",
+        "Cette annonce n'existe plus.",
+        "Cette annonce a expiré",
     ],
 )
 def test_a_banner_says_that_this_home_is_sold(banner):
@@ -986,15 +1111,63 @@ def test_its_text_may_begin_with_the_banner(begun):
         "<p>Biens vendus</p>",
         "<p>Vendus</p>",
         "<p>Maison vendue</p><p>Appartement vendu</p>",  # how an agency shows what it sold
+        "<p>Réserve</p><p>Buanderie</p>",  # one of its rooms
         '<a href="/references">Vendu</a>',
         "<i>Vendu</i><i>Sous offre</i><i>Sous compromis</i>",  # all the banners of the site
         '<div><p>Vendu</p><a href="/bien/8">Voir</a></div>',
         '<a href="/compromis">Sous compromis : que faire ?</a>',
         "<p>Une maison sous compromis, puis libérée</p>",
+        "<p>Signaler : cette annonce n'existe plus, le prix est faux</p>",
+        "<p>Cette annonce n'est plus disponible ? Signalez-le.</p>",
     ],
 )
 def test_a_home_is_not_sold_on_a_doubt(written):
     assert page(PRICE, written).known.price == 250_000
+
+
+OVER = "Cette annonce n'est plus disponible."
+
+
+@pytest.mark.parametrize("banner", [OVER, "Vendu", "Sous offre : trop tard !"])
+@pytest.mark.parametrize(
+    "window",
+    [
+        "<div hidden><p>{}</p></div>",
+        '<div class="modal" aria-hidden="true"><div><p>{}</p></div></div>',
+        "<dialog><p>{}</p></dialog>",
+        '<div style="display: none"><p>{}</p></div>',
+        "<p data-scout-unseen>{}</p>",
+    ],
+)
+def test_a_window_that_waits_for_the_day_of_the_sale_says_nothing(window, banner):
+    """Claude would believe it too."""
+    waits = window.format(banner)
+    assert page(PRICE, SIZE, waits).known.price == 250_000
+    for times in (1, 9):  # of a short page, nothing else is left out
+        text = f"<h1>{TITLE}</h1>{PRICE}{SIZE}{f'<p>{TEXT}</p>' * times}{waits}"
+        left = left_to_read(Page(HERE, text)).text
+        assert banner not in left
+        assert left.count(TEXT) == times
+
+
+@pytest.mark.parametrize(
+    "shown",
+    [
+        "<dialog open><p>{}</p></dialog>",
+        '<div aria-hidden="false"><p>{}</p></div>',
+        "<p>{}</p><p data-scout-unseen>{}</p>",
+    ],
+)
+def test_a_window_that_is_open_says_that_the_home_is_sold(shown):
+    with pytest.raises(SoldError, match=GONE):
+        page(PRICE, SIZE, shown.format(OVER, OVER))
+
+
+def test_what_a_click_unfolds_is_about_the_home_all_the_same():
+    fold = f"<div hidden><p>{TEXT} {MORE}</p><p>Année de construction : 1987</p></div>"
+    found = page(PRICE, SIZE, fold)
+    assert (found.known.year_built, MORE in found.description) == (1987, True)
+    assert MORE in left_to_read(Page(HERE, f"<h1>{TITLE}</h1>{PRICE}{fold}")).text
 
 
 # --- What is no listing ---------------------------------------------------------
@@ -1015,6 +1188,32 @@ def test_a_home_is_not_sold_on_a_doubt(written):
 def test_a_page_without_a_home_is_none(text):
     with pytest.raises(SiteChangedError, match=CHANGED):
         read_any(Page(f"{SITE}/page/7", text), source="agence.example", external_id="7")
+
+
+def test_a_list_whose_homes_are_left_out_is_no_home():
+    """All that remains of it: a filter, or the figures of a card without a link."""
+    rest = "<p>5 pièces</p><p>118 m²</p><p>4 chambres</p>"
+    with pytest.raises(SiteChangedError, match=CHANGED):
+        page(rest, title="Nos biens en vente")
+    assert page(rest, PRICE, title="Nos biens en vente").known.price == 250_000
+    assert page(rest, title="Maison en vente").known.kind is Kind.HOUSE
+    assert page(rest, title="En vente à Rezé (44400)").known.city == "Rezé"
+
+
+def test_a_house_that_its_builder_shows_is_not_for_sale():
+    built = ("<p>Réalisations</p>", SIZE, "<p>Chambres : 4</p>")
+    with pytest.raises(SiteChangedError, match=CHANGED):
+        page(*built)
+    for word in ("<p>Prix : nous consulter</p>", "<p>À vendre</p>", "<p>Mandat n° 12</p>"):
+        assert page(*built, word).known.living_area == 112
+    assert page(*built, url=f"{SITE}/vente/7").known.living_area == 112
+
+
+@pytest.mark.parametrize("seller", [None, *Seller])
+def test_who_sells_is_what_scout_knows_of_the_site_and_nothing_else(seller):
+    text = f"<h1>{TITLE}</h1>{PRICE}{SIZE}<p>Annonce de particulier</p>"
+    draft = read_any(Page(HERE, text), source="agence.example", external_id="7", seller=seller)
+    assert draft.known.seller is seller
 
 
 def test_a_home_with_a_price_and_a_town_needs_no_size():
@@ -1710,3 +1909,65 @@ def test_a_huge_page_is_soon_read(piece, monkeypatch):
     started = process_time()
     assert page().known.price == 250_000
     assert process_time() - started < 5  # half a second on a recent computer
+
+
+# --- What is left to Claude ------------------------------------------------------
+
+
+def test_what_no_rule_can_read_is_left_as_a_person_sees_it():
+    text = (PAGES / "rows.html").read_text(encoding="utf-8")
+    left = left_to_read(Page(f"{SITE}/bien/maison-5-pieces-reze-7/", text))
+    lines = left.text.splitlines()
+    assert "À deux pas du tramway" in left.text
+    assert "249 900 €" in lines  # its figure and its unit were in two elements
+    assert not [line for line in lines if "<" in line or not line.strip()]
+    uploads = f"{SITE}/wp-content/uploads/2026/10"
+    assert left.photos == (f"{uploads}/facade.jpg", f"{uploads}/sejour.jpg")
+    whole = read(f"{SITE}/bien/maison-5-pieces-reze-7/", "rows.html")
+    assert left.photos == whole.photos
+
+
+def test_neither_the_menus_nor_the_other_homes_are_left_to_claude():
+    other = '<div><a href="/annonces/maison-8">Maison à Vertou</a><p>99 000 €</p></div>'
+    words = "<p>Une maison claire, au calme, avec son jardin et ses deux terrasses.</p>" * 6
+    text = f"<body><nav>Acheter Louer</nav><h1>{TITLE}</h1>{words}{other}</body>"
+    left = left_to_read(Page(HERE, text)).text
+    assert left.startswith(TITLE)
+    assert "Une maison claire" in left
+    for unwanted in ("Acheter", "Vertou", "99 000"):
+        assert unwanted not in left
+
+
+@pytest.mark.parametrize("words", ["<p>Une maison claire, au calme.</p>" * 20, ""])
+@pytest.mark.parametrize("top", ["<header>{}</header>", "<div role='banner'><p>{}</p></div>"])
+def test_who_is_signed_in_is_not_told_to_claude(top, words):
+    """Not even when all the words of the page are left, for want of enough of them."""
+    signed_in = top.format("Bonjour Camille Exemple <b>Ma recherche : 350 000 € maximum</b>")
+    left = left_to_read(Page(HERE, f"<body>{signed_in}<h1>{TITLE}</h1>{PRICE}{words}</body>")).text
+    assert TITLE in left
+    assert "250 000 €" in left
+    assert "Camille" not in left
+    assert "350 000" not in left
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        f"<main><header><h2>{TITLE}</h2>{PRICE}</header></main>",
+        f"<article><header><p>{TITLE}</p>{PRICE}</header></article>",
+        f"<header><h1>{TITLE}</h1>{PRICE}</header>",
+    ],
+)
+def test_the_top_of_the_listing_itself_is_left_to_claude(page):
+    left = left_to_read(Page(HERE, f"<body>{page}<p>{'Une maison claire. ' * 20}</p></body>")).text
+    assert TITLE in left
+    assert "250 000 €" in left
+
+
+def test_a_page_that_would_be_left_without_words_is_left_whole():
+    """Its home is where nobody would look for it: in a form, in a menu."""
+    text = f"<body><h1>Annonce</h1><form><p>{TITLE}</p>{PRICE}{SIZE}</form></body>"
+    left = left_to_read(Page(HERE, f"{text}<script>var a = 1</script>")).text
+    assert "250 000 €" in left
+    assert "Surface habitable : 112 m²" in left
+    assert "var a" not in left

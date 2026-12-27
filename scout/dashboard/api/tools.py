@@ -3,6 +3,7 @@
 from asyncio import Lock
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Annotated
 
 import httpx2
@@ -11,8 +12,38 @@ from fastapi import Depends, HTTPException, Path, Query, Request
 from scout.brain.calls import Asks
 from scout.core.clock import Clock
 from scout.core.geo import Towns
+from scout.core.secrets import Vault
 from scout.core.settings import Settings
+from scout.core.state import LoopSnapshot, LoopStatus
 from scout.store import Store
+
+
+@dataclass(frozen=True, slots=True)
+class LoopSeen:
+    """Its lock never lies. What it last said of itself may no longer be true."""
+
+    now: datetime
+    runs: bool
+    last: LoopSnapshot | None
+
+    @property
+    def news(self) -> LoopSnapshot | None:
+        """What it said, as long as it holds."""
+        return self.last if self.runs and self.last and self.last.is_alive(self.now) else None
+
+    @property
+    def is_silent(self) -> bool:
+        """A goodbye is no silence: a new loop has just started, and has yet to speak."""
+        said_goodbye = self.last is None or self.last.status is LoopStatus.STOPPED
+        return self.runs and self.news is None and not said_goodbye
+
+    @property
+    def status(self) -> LoopStatus | None:
+        if self.news:
+            return self.news.status
+        if self.runs:
+            return LoopStatus.RUNNING
+        return LoopStatus.STOPPED if self.last else None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -26,8 +57,12 @@ class Tools:
     loop_is_running: Callable[[], bool]
     web: httpx2.Client  # for one public service, the addresses of the IGN, and nothing else
     brain: Asks  # to turn a sentence into a search. The loop has its own
+    vault: Vault  # where the password of the mailbox goes, and is read again by the loop alone
     demo: Callable[[str], str] | None = None  # see ``serve``
     turn: Lock = field(default_factory=Lock)  # of what the user decides, one at a time
+
+    def loop(self) -> LoopSeen:
+        return LoopSeen(self.clock.now(), self.loop_is_running(), self.store.loop.read())
 
     def photo(self, address: str) -> str:
         """Where the page finds a photo: at its site, or in the drawings of the demonstration."""

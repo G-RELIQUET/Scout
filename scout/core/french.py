@@ -10,10 +10,14 @@ import re
 import unicodedata
 from datetime import datetime, timedelta, tzinfo
 
+from scout.core.errors import TRIES_AGAIN
+
 _NARROW = "\u202f"
 _WIDE = "\u00a0"
 _LIGATURES = {"œ": "oe", "Œ": "OE", "æ": "ae", "Æ": "AE"}
 _BETWEEN_WORDS = re.compile(r"[\W_]+")
+_NAMES = ("Scout ", "Gmail ", "GMX ", "La Poste ", "Orange ", "Yahoo ")
+"""A problem may begin with one of these: it keeps its capital."""
 _NEAR = {-1: "hier", 0: "aujourd'hui", 1: "demain"}
 _DAYS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 _MONTHS = (
@@ -90,8 +94,13 @@ def euros(value: float) -> str:
 
 def about(name: str, sentence: str) -> str:
     """« Safti : ce site ne répond pas. » Only a name keeps its capital after a colon."""
-    is_named = sentence.startswith("Scout ")
+    is_named = sentence.startswith(_NAMES)
     return f"{name} : {sentence if is_named else sentence[:1].lower() + sentence[1:]}"
+
+
+def without_promise(text: str) -> str:
+    """What to say of a Scout that is stopped, or on a pause: it tries nothing by itself."""
+    return text.replace(f" {TRIES_AGAIN}", "")
 
 
 def bare(text: str) -> str:

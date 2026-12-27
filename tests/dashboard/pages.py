@@ -23,7 +23,7 @@ from scout.dashboard.api.tools import Tools
 from scout.dashboard.app import create_app
 from scout.dashboard.auth import Keys
 from scout.store import Store
-from tests.fakes import START, FakeBrain, FakeClock, a_listing
+from tests.fakes import START, FakeBrain, FakeClock, FakeVault, a_listing
 
 DEMO = (
     "from scout import demo;"
@@ -78,6 +78,7 @@ def served(store: Store, brain: FakeBrain | None = None) -> Iterator[str]:
             loop_is_running=lambda: True,
             web=nowhere,
             brain=brain or FakeBrain(),
+            vault=FakeVault(),
         )
         app = create_app(tools, keys, port)
         server = uvicorn.Server(uvicorn.Config(app, lifespan="off", ws="none", log_config=None))

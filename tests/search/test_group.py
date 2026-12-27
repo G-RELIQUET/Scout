@@ -4,6 +4,7 @@ A home taken for another one disappears behind it: most of these pairs are traps
 matters is that none of them comes out as ``SAME``.
 """
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from itertools import combinations
 from random import Random
@@ -14,7 +15,8 @@ import pytest
 
 from scout.core.listing import Channel, Fact, Listing, ListingDraft, Origin, PricePoint
 from scout.core.pairs import Comparison, Likeness
-from scout.search.group import compare
+from scout.core.portals import PASTED
+from scout.search.group import compare, says_the_same
 
 SAME, UNSURE, UNLIKELY, DIFFERENT = Likeness
 NOW = datetime(2026, 12, 23, 9, 0, tzinfo=UTC)
@@ -422,6 +424,28 @@ def test_a_hamlet_counts_as_a_village():
 FEW = {"description": "Maison à voir."}
 
 
+SEEN_TWICE = (
+    "Maison de ville rénovée avec soin. Prix : 300 000 €. Elle offre un séjour traversant de"
+    " 32 m², une cuisine ouverte, quatre chambres et une cour pavée sans vis-à-vis."
+)
+
+
+@pytest.mark.parametrize(
+    ("other", "same"),
+    [
+        (SEEN_TWICE.replace("300 000", "280 000").upper(), True),
+        (f"Baisse de prix ! {SEEN_TWICE} Voir le numéro. Signaler cette annonce.", True),
+        (SEEN_TWICE.partition("€. ")[2], True),
+        (SEEN_TWICE.replace("quatre", "deux"), False),  # copied from one home to the next
+        ("Maison de ville rénovée avec soin. Prix : 300 000 €.", False),  # too few
+        ("", False),
+    ],
+)
+def test_a_listing_seen_twice_on_its_site_is_told_by_its_words(other, same):
+    assert says_the_same(SEEN_TWICE, other) is same
+    assert says_the_same(other, SEEN_TWICE) is same
+
+
 def test_a_few_words_are_not_worth_a_question():
     old = {"year_built": 1987}
     assert compared(FEW, old, land_area=812) == Comparison(UNLIKELY)
@@ -443,6 +467,16 @@ def test_two_offices_of_a_network_may_list_one_recent_house():
     prices = {"price": 499_200}, {"price": 466_500}
     assert compared(*prices, **house, land_area=1_102).likeness is SAME
     assert compared(*prices, **house, land_area=412).likeness is UNLIKELY
+
+
+@pytest.mark.parametrize("source", ["leboncoin", "bienici", PASTED])
+def test_several_agencies_sell_the_same_home_on_a_big_site(source):
+    """Nor does the user paste the listings of a single one."""
+    one = a_listing("agence-a", **OLD, land_area=812, **LETTERS)
+    other = a_listing("agence-b", land_area=812, **LETTERS, description=OTHER_TEXT)
+    there = compare(replace(one, source=source), replace(other, source=source))
+    assert there == compare(one, other)
+    assert there.likeness is SAME
 
 
 @pytest.mark.parametrize("both", [{"land_area": 812, **LETTERS}, {"living_area": 104, **PRICE}])

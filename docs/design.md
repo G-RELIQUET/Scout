@@ -73,7 +73,7 @@ Claude se trompe parfois, met quelques secondes à répondre et peut manquer.
 - **Avant** : la page dit ce qui part chez Claude, à côté du bouton qui l'envoie.
 - **Pendant** : elle dit combien de temps compter. Le reste de la page marche toujours, et ce que la personne y change n'est pas remplacé sans lui demander.
 - **Après** : ce que Claude a compris se relit et se corrige. Rien n'est enregistré avant l'accord de la personne. Ce qu'il a laissé de côté est affiché, avec la raison.
-- **Preuve** : un avis porte les mots de l'annonce. Sans eux, c'est « rien trouvé dans l'annonce » : Claude a pu passer à côté.
+- **Preuve** : un avis porte les mots de l'annonce. Sans eux, c'est « rien trouvé dans son texte » : Claude a pu passer à côté.
 - **Signature** : la page d'un bien dit que son résumé est écrit par Claude.
 - **Sans Claude** : la page dit ce qui manque, et comment faire sans lui.
 

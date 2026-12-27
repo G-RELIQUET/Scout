@@ -5,7 +5,7 @@ from datetime import timedelta
 import pytest
 
 from scout.core.home import as_one, in_order
-from scout.core.listing import Fact, Origin, OutdoorSpace, SaleForm
+from scout.core.listing import Channel, Fact, Origin, OutdoorSpace, SaleForm
 from tests.fakes import START, a_listing
 
 DAY = timedelta(days=1)
@@ -14,6 +14,14 @@ DAY = timedelta(days=1)
 def listing(number, **more):
     options = {"id": number, "external_id": f"A{number}"} | more.pop("options", {})
     return a_listing(options=options, **more)
+
+
+def alert(number, said=None, **options):
+    """A listing that Scout only knows by an e-mail, which says that."""
+    values = {"kind": "house", "city": "Nantes"} | (said or {})
+    facts = tuple(Fact(name, value, Origin.ADDRESS) for name, value in values.items())
+    known = {"channel": Channel.MAIL, "opened_at": None, "facts": facts}
+    return listing(number, options=known | options)
 
 
 def test_the_cheapest_speaks_for_the_home():
@@ -130,6 +138,69 @@ def test_a_home_is_as_old_as_its_first_listing():
     assert (whole.published_at, whole.starting_stock) == (START - DAY, True)
 
 
+FORGED = {"price": 90_000, "living_area": 60, "rooms": 2, "land_area": 5_000, "pool": True}
+
+
+def test_an_alert_proves_nothing_against_a_page():
+    """Anyone may have written it."""
+    page = listing(1, price=300_000, living_area=112)
+    fake = alert(2, said=FORGED, title="Ruine", description="À démolir.", first_seen_at=START - DAY)
+    whole = as_one([page, fake])
+    assert whole.known == page.known
+    assert (whole.title, whole.description) == (page.title, page.description)
+    assert whole.first_seen_at == START - DAY, "but for how long it has been for sale"
+
+
+def test_an_alert_says_more_than_another_alert():
+    """Neither page was read: Scout has nothing better, and says where it comes from."""
+    first = alert(1, said={"price": 299_000})
+    other = alert(2, said={"price": 310_000, "land_area": 640}, description="Avec véranda.")
+    whole = as_one([first, other])
+    assert (whole.known.price, whole.known.land_area) == (299_000, 640)
+    assert "Avec véranda." in whole.description
+
+
+def test_an_alert_does_not_stop_the_other_listings_from_completing_the_first():
+    first, other = listing(1, price=299_000), listing(3, price=310_000, land_area=640)
+    whole = as_one([first, other, alert(2, said=FORGED)])
+    assert (whole.known.land_area, whole.known.pool) == (640, None)
+
+
+def test_an_alert_gives_its_photos_when_there_is_none():
+    seen = {"photos": ("https://a.example/1.jpg",)}
+    page, bare = listing(1, options={"photos": ("https://b.example/2.jpg",)}), listing(1)
+    assert as_one([page, alert(2, **seen)]).photos == page.photos
+    assert as_one([bare, alert(2, **seen)]).photos == seen["photos"]
+
+
+@pytest.mark.parametrize("name", ["sale_forms", "sale_unsure"])
+@pytest.mark.parametrize(
+    ("page", "sure", "unsure"),
+    [
+        ({}, None, {"life_annuity", "tenanted"}),
+        ({"sale_forms": frozenset()}, frozenset(), {"life_annuity", "tenanted"}),
+        ({"sale_forms": frozenset({SaleForm.TENANTED})}, {"tenanted"}, {"life_annuity"}),
+        (
+            {"sale_unsure": frozenset({SaleForm.AUCTION})},
+            None,
+            {"auction", "life_annuity", "tenanted"},
+        ),
+    ],
+)
+def test_the_kind_of_sale_that_an_alert_tells_of_is_to_be_checked(name, page, sure, unsure):
+    """It neither discards the home, nor is it hidden: it may well be true."""
+    told = alert(2, said={name: frozenset({SaleForm.LIFE_ANNUITY, SaleForm.TENANTED})})
+    known = as_one([listing(1, price=300_000, **page), told]).known
+    assert (known.price, known.sale_forms, known.sale_unsure) == (300_000, sure, unsure)
+
+
+def test_an_alert_that_says_nothing_new_of_the_sale_changes_nothing():
+    forms = {"sale_forms": frozenset({SaleForm.TENANTED})}
+    page = listing(1, price=300_000, **forms)
+    assert as_one([page, alert(2, said=forms)]).known == page.known
+    assert as_one([listing(1), alert(2)]).known.sale_unsure is None
+
+
 def test_what_is_no_longer_online_no_longer_counts():
     gone = {"withdrawn_at": START, "title": "Viager", "starting_stock": True}
     forms = {"sale_forms": frozenset({SaleForm.LIFE_ANNUITY})}
@@ -154,3 +225,8 @@ def test_a_home_is_read_once_all_its_texts_are(first, second, whole):
     text = {"description": "Belle maison."}
     both = [listing(n, options=text | more) for n, more in ((1, first), (2, second))]
     assert as_one(both).read_at == whole
+
+
+def test_the_words_of_an_alert_keep_no_page_waiting():
+    read = listing(1, options={"read_at": START})
+    assert as_one([read, alert(2, description="Avec véranda.")]).read_at == START

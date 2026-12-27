@@ -38,9 +38,10 @@ from scout.core.criteria import (
     WorstClass,
 )
 from scout.core.errors import TRIES_AGAIN, BrainReplyError
+from scout.core.french import bare
 from scout.core.geo import load_towns
 from scout.core.listing import READ_FACTS, Fact, SaleForm, fact_type
-from scout.core.mentions import mention
+from scout.core.mentions import mention, prices_in
 from scout.core.pairs import Likeness
 from scout.core.privacy import scrub
 from scout.core.verdict import Finding, Opinion
@@ -135,6 +136,17 @@ def page_format() -> Format:
     again: it would cost much more, and could no longer be trusted.
     """
     return _object(title=_TEXT, starts=_TEXT, ends=_TEXT, facts=_facts_format(PAGE_FACTS))
+
+
+def cards_format() -> Format:
+    """``{"listings": [{"number": 1, "homes": 1, "title": "…", "facts": {…}}]}``, for the cards of
+    an alert.
+
+    The same facts as for a whole page: a card says them all in a few lines. How many homes it
+    shows comes first, since Claude writes in this order: an advertisement has none.
+    """
+    card = _object(number=_WHOLE, homes=_WHOLE, title=_TEXT, facts=_facts_format(PAGE_FACTS))
+    return _object(listings=_list(card))
 
 
 def weighing_format(*, wishes: bool) -> Format:
@@ -279,6 +291,56 @@ def read_page_answer(answer: Any, text: str) -> PageRead | None:
     description = written.between(_words(answer, "starts"), _words(answer, "ends"))
     description = _with_its_sale(description, text)
     return PageRead(written.quoted(_words(answer, "title")) or "", description, facts, dropped)
+
+
+_SOLD_SOMEHOW = re.compile(
+    r"\bvendue?\b(?! (?:(?:a|au prix de|en)? ?[0-9]|en moins|en quelques|(?:pres|par|dans|chez|le"
+    r"|ces?|cette|hier|recemment|depuis|en (?:janvier|fevrier|mars|avril|mai|juin|juillet|aout"
+    r"|septembre|octobre|novembre|decembre))\b))"
+)
+"""« Vendu loué », « vendue meublée », « vendu clés en main »: for sale, and nobody can list all
+that may follow. Not « vendu 215 000 € » nor « vendu près de chez vous », in an advertisement.
+What is over never comes to Claude: see ``steps.mailbox``. For a text without accents."""
+
+
+def read_cards_answer(answer: Any, texts: Sequence[str]) -> dict[int, PageRead | None]:
+    """By place in ``texts``, without any description: an alert shows none.
+
+    None: this card shows no home at all, and nothing is missing. One that shows several comes
+    back empty: their facts would make a home that isn't there. So does one of which Claude says
+    that it shows none, and yet tells facts, or that has a price and « vendu loué »: Claude may
+    take it for sold, while it is for sale with its tenant. A card that it left out is missing
+    here: it has not been read.
+
+    Each fact is proven by the words of its own card, so that Claude can't lend it those of its
+    neighbours. Two answers about the same one complete each other: see ``read_readings``.
+    """
+    cards: dict[int, PageRead | None] = {}
+    several = set()
+    for item in _items(_part(answer, "listings")):
+        place, homes = _place(item, len(texts)), _part(item, "homes")
+        if type(homes) is not int:
+            raise BrainReplyError(UNUSABLE)
+        if place is None:
+            continue
+        written, before = Written.of(texts[place]), cards.get(place) or PageRead("", "", ())
+        title = written.quoted(_words(item, "title")) or ""
+        facts, dropped = _proven(_part(item, "facts"), written, PAGE_FACTS)
+        if homes != 1:
+            title, facts, dropped = "", (), dropped + len(facts)
+        if homes < 1 and not dropped:
+            to_see = _SOLD_SOMEHOW.search(bare(texts[place])) and prices_in(texts[place])
+            cards.setdefault(place, PageRead("", "", ()) if to_see else None)
+            continue
+        several |= {place} if homes > 1 else set()
+        known = {fact.name for fact in before.facts}
+        cards[place] = PageRead(
+            before.title or title,
+            "",
+            before.facts + tuple(fact for fact in facts if fact.name not in known),
+            before.dropped + dropped,
+        )
+    return cards | {place: PageRead("", "", (), cards[place].dropped) for place in several}
 
 
 _AROUND = 5_000

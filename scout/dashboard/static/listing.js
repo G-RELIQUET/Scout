@@ -21,10 +21,11 @@ const USUAL = "champ de l'annonce"; // where most facts come from
 
 const id = Number(asked("id"));
 const list = cameFrom();
+const BACK = { "/suivi": "Retour au suivi", "/ajouter": "Retour à vos envois" };
 
 function goBack(kind) {
   const href = list ?? (decision ? "/suivi" : "/");
-  const words = href.startsWith("/suivi") ? "Retour au suivi" : "Retour aux nouveautés";
+  const words = BACK[href.split("?")[0]] ?? "Retour aux nouveautés";
   return link(href, [icon("left"), words], kind);
 }
 
@@ -65,6 +66,8 @@ async function render(main) {
           figures(card),
           h("div", { class: "small soft" }, listings.map(moves), h("p", {}, origin(card))),
           first && inShort(first, page.verdicts.length > 1),
+          page.outside && h("div", { class: "verdict" },
+            h("p", {}, "Hors de votre recherche"), h("p", {}, page.outside)),
         ),
         choice,
         place,
@@ -193,11 +196,17 @@ const inWords = ({ score, summary }) => [
   summary && h("p", { class: "small soft" }, "Résumé écrit par Claude d'après l'annonce."),
 ];
 
-const wayOut = ({ source, url }) =>
-  url && h("a", { class: "button", ...outside(url) },
-    icon("out"),
-    h("span", {}, `Voir l'annonce sur ${source}`, h("small", {}, " dans un nouvel onglet")),
-  );
+const wayOut = ({ source, url, channel }) =>
+  !url ? h("p", { class: "small soft" }, WITHOUT_A_LINK[channel])
+    : h("a", { class: "button", ...outside(url) },
+      icon("out"),
+      h("span", {}, `Voir l'annonce sur ${source}`, h("small", {}, " dans un nouvel onglet")),
+    );
+/** An alert or a pasted text may come so. A site and the extension always give the address. */
+const WITHOUT_A_LINK = {
+  mail: "Pour voir l'annonce, ouvrez l'e-mail de l'alerte : Scout n'en a pas le lien.",
+  paste: "Pour voir l'annonce, retrouvez-la sur son site : vous l'avez collée sans son lien.",
+};
 
 /** The first one is where the home costs the least. */
 const toTheOthers = ({ length }) =>
@@ -412,7 +421,7 @@ function together(listings, apart) {
       ),
       // Even of two: what was decided stays with the one that is left.
       button("small", "Séparer", ({ currentTarget }) => separate(currentTarget, one),
-        { "aria-label": `Séparer l'annonce vue sur ${one.source}` }),
+        { "aria-label": `Séparer ${seenOn([one.source])}` }),
     );
   return (several || apart.length > 0) && h("section", { class: "stack" },
     several && [
@@ -425,10 +434,21 @@ function together(listings, apart) {
   );
 }
 
+const LIST = new Intl.ListFormat("fr");
+const isPasted = (source) => source.startsWith("Texte collé"); // the API names it like a site
+
+/** « l'annonce vue sur Safti », « les annonces vues sur Safti et Orpi », « le texte collé ». */
+function seenOn(sources) {
+  const sites = sources.filter((one) => !isPasted(one));
+  const seen = `${sites.length > 1 ? "les annonces vues" : "l'annonce vue"} sur `;
+  const texts = sources.filter(isPasted).map((one) => `le ${lowered(one)}`);
+  const all = [sites.length > 0 && seen + LIST.format(new Set(sites)), ...texts];
+  return LIST.format(new Set(all.filter(Boolean)));
+}
+
 /** Another home, that the user has separated from this one, just now or long ago. */
 function takenApart({ id: home, listing_id, sources }) {
-  const sites = new Intl.ListFormat("fr").format(new Set(sources));
-  const those = `${sources.length > 1 ? "les annonces vues" : "l'annonce vue"} sur ${sites}`;
+  const those = seenOn(sources);
   return h("li", { id: `apart-${home}`, class: "apart", tabindex: -1 },
     h("p", {},
       h("span", {}, `Vous avez séparé de ce bien ${those}.`),
@@ -480,12 +500,17 @@ function allFacts(facts, listings) {
 }
 
 /** In whole sentences, what `troubles` says in a few words. */
-function inTrouble({ opened, unreadable, lost, last_seen_at, withdrawn_at }) {
+function inTrouble({ channel, opened, unreadable, lost, last_seen_at, withdrawn_at }) {
   const gone = withdrawn_at && `Elle n'est plus en ligne depuis ${since(withdrawn_at)}.`;
+  const why = channel === "site" ? "\u00a0: son site n'est plus lu" : "";
   return [
-    gone && h("p", {}, !lost ? gone : `Scout ne l'a pas revue depuis ${since(last_seen_at)}\u00a0:` +
-      " son site n'est plus lu. Ouvrez l'annonce pour savoir si elle est encore en ligne."),
-    !opened && h("p", {}, "Scout n'a pas encore lu sa page. Il ne connaît que son adresse."),
+    gone && h("p", {}, !lost ? gone : `Scout ne l'a pas revue depuis ${since(last_seen_at)}${why}.` +
+      " Ouvrez l'annonce pour savoir si elle est encore en ligne."),
+    !opened && channel === "mail" && h("p", {}, "Scout ne la connaît que par une alerte : il" +
+      " n'ouvre jamais les pages de ce site. Ouvrez l'annonce, puis envoyez-la-lui d'un clic pour" +
+      " qu'il la lise en entier. ", h("a", { href: "/ajouter" }, "Comment faire")),
+    !opened && channel !== "mail"
+      && h("p", {}, "Scout n'a pas encore lu sa page. Il ne connaît que son adresse."),
     unreadable && h("p", {}, "Scout n'a pas pu lire sa page. Il ne connaît que son adresse :" +
       " ouvrez l'annonce pour en savoir plus."),
   ];

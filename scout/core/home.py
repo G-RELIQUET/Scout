@@ -4,10 +4,10 @@ Both halves of Scout need it: the loop judges a home on all that its listings sa
 dashboard shows the same.
 """
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 
-from scout.core.listing import Listing, strongest
+from scout.core.listing import Channel, Fact, Listing, Origin, SaleForm, merge, strongest
 
 OF_THE_LISTING = ("price", "photo_count", "seller")
 """Facts of one listing, not of the home: the next agency has its own."""
@@ -37,13 +37,18 @@ def as_one(listings: Sequence[Listing]) -> Listing:
     - Read by Claude only once all of them are: what one text doesn't say, another one may.
     - The dates of the first time that it was seen for sale, wherever that was: a home that
       waits for months is no news because one more agency sells it.
+    - Nothing proves who has written an alert. Beside a page that was read, it gives its dates,
+      and its photos when there is none. If it alone speaks of a life annuity, of a tenant or of
+      an auction, that is for the user to check: it neither sets the home aside nor is hidden.
     """
     first, *others = [one for one in listings if one.withdrawn_at is None] or listings
     if not others:
         return first
     together = (first, *others)
+    heard = [one for one in others if one.channel is Channel.MAIL] if first.page_read else []
+    proven = [one for one in together if one.channel is not Channel.MAIL or not heard]
     # Not a count of rooms that makes no sense by itself: it would hide the one of the others.
-    facts, *more = [strongest(one.facts) for one in together]
+    facts, *more = [strongest(one.facts) for one in proven]
     for told in more:
         for name, fact in told.items():
             if name not in OF_THE_LISTING:
@@ -52,9 +57,10 @@ def as_one(listings: Sequence[Listing]) -> Listing:
     if rooms and bedrooms and rooms.value <= bedrooms.value:
         counts = (told["rooms"] for told in more if "rooms" in told)
         facts["rooms"] = next((one for one in counts if one.value > bedrooms.value), rooms)
-    texts = [first.description, *(f"{one.title}\n{one.description}" for one in others)]
+    facts |= _sales_to_check(facts, heard)
+    texts = [first.description, *(f"{one.title}\n{one.description}" for one in proven[1:])]
     published = [one.published_at for one in together if one.published_at is not None]
-    read = [one.read_at for one in together if one.description]
+    read = [one.read_at for one in proven if one.description]
     return replace(
         first,
         description="\n\n".join(filter(None, map(str.strip, texts))),
@@ -66,6 +72,19 @@ def as_one(listings: Sequence[Listing]) -> Listing:
         last_seen_at=max(one.last_seen_at for one in together),
         starting_stock=any(one.starting_stock for one in together),
     )
+
+
+def _sales_to_check(facts: Mapping[str, Fact], heard: Iterable[Listing]) -> dict[str, Fact]:
+    """The kinds of sale that only alerts speak of: a doubt, beside those that there were."""
+    named: set[SaleForm] = set()
+    for told in (merge(one.facts) for one in heard):
+        named |= (told.sale_forms or frozenset()) | (told.sale_unsure or frozenset())
+    if sure := facts.get("sale_forms"):
+        named -= sure.value
+    if not named:
+        return {}
+    doubt = facts.get("sale_unsure") or Fact("sale_unsure", frozenset(), Origin.ADDRESS)
+    return {"sale_unsure": replace(doubt, value=doubt.value | named)}
 
 
 def _rank(listing: Listing) -> tuple[bool, bool, bool, int, int]:

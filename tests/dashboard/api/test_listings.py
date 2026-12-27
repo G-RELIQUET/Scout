@@ -10,11 +10,12 @@ from datetime import timedelta
 import pytest
 
 from scout.core.agency import Agency
-from scout.core.criteria import Level
+from scout.core.criteria import Commune, Communes, Criterion, Level, OneOf
 from scout.core.decision import Choice, Decision
-from scout.core.listing import Fact, Kind, Origin
+from scout.core.listing import Channel, Fact, Kind, Origin
 from scout.core.mentions import SAID
 from scout.core.pairs import Judge
+from scout.core.portals import PASTED
 from scout.core.scope import Scope
 from scout.core.state import SourceInfo, Texts
 from scout.core.verdict import Finding, Judgment, Verdict, decide, wish_key
@@ -184,6 +185,7 @@ def test_a_card_shows_what_its_listing_says(card, search_id, store):
         "links": [{"source": "Safti", "url": "https://agence.example/annonces/A1", "online": True}],
         "online": True,
         "lost": False,
+        "channel": "site",
         "opened": True,
         "unreadable": False,
         "first_seen_at": "2026-12-23T09:00:00Z",
@@ -430,6 +432,7 @@ def test_the_page_of_a_property_says_all_that_is_known(add, page, clock, store):
         "reserve": None,
         "online": True,
         "lost": False,
+        "channel": "site",
         "opened": True,
         "unreadable": False,
         "published_at": None,
@@ -594,6 +597,61 @@ def test_a_stopped_search_no_longer_has_an_opinion(add, page, store, search_id):
 def test_a_property_that_no_search_concerns_has_no_verdict(add, page):
     answer = page(add(verdict=None))
     assert (answer["card"]["verdict"], answer["verdicts"]) == (None, [])
+
+
+ANGERS = {"city": "Angers", "postcode": "49000", "insee": "49007"}
+NOWHERE_KNOWN = {"city": "Trifouillis", "postcode": None, "insee": None}
+OUT_OF_THE_ZONE = "Cette commune n'est pas dans votre zone."
+NOT_THIS_KIND = "Vous ne cherchez pas ce type de bien."
+
+
+@pytest.mark.parametrize(
+    ("facts", "why"),
+    [
+        (ANGERS, OUT_OF_THE_ZONE),
+        (ANGERS | {"kind": None}, OUT_OF_THE_ZONE),
+        ({"kind": "apartment"}, NOT_THIS_KIND),
+        ({"kind": "apartment"} | ANGERS, NOT_THIS_KIND),
+        # What the search is about to judge
+        ({}, None),
+        ({"kind": None}, None),
+        (NOWHERE_KNOWN, None),
+    ],
+)
+def test_a_home_that_the_search_does_not_look_at_says_why(add, page, facts, why):
+    """Sent by hand, or come with an alert, it is in none of the lists."""
+    assert page(add(verdict=None, **facts))["outside"] == why
+
+
+def test_a_home_says_so_only_when_no_search_looks_at_it(add, page, store, search_id):
+    flats = Criterion("kind", Level.REQUIRED, OneOf(frozenset({"apartment"})))
+    town = Commune("49007", "Angers", "49000")
+    angers = Criterion("cities", Level.REQUIRED, Communes((town,)))
+    flat, house = add(verdict=None, kind="apartment"), add(verdict=None, **ANGERS)
+    second = store.searches.save(a_search(flats, angers, name="Studio"), START)
+    neither = "Aucune de vos recherches ne vise ce type de bien à cet endroit."
+    assert (page(flat)["outside"], page(house)["outside"]) == (neither, neither)
+    store.searches.save(replace(second, criteria=a_search(angers).criteria), START)
+    assert page(flat)["outside"] == NOT_THIS_KIND
+    assert page(house)["outside"] is None, "the second one now looks at it"
+    store.matches.save(second.id, {house: TOO_DEAR}, START)
+    assert page(house)["outside"] is None, "discarded, and its verdict says why"
+    far = add(verdict=None, city="Pornic", postcode="44210", insee="44131")
+    assert page(far)["outside"] == "Cette commune n'est pas dans les zones de vos recherches."
+    for search in store.searches.all():
+        store.searches.save(replace(search, active=False), START)
+    assert page(flat)["outside"] == "Aucune de vos recherches n'est active."
+
+
+def test_a_home_no_longer_for_sale_is_not_said_to_be_out_of_the_search(add, join, page, store):
+    """What its last listings say is no longer looked at."""
+    sold = add(verdict=None, **ANGERS)
+    store.listings.withdraw([store.board.estate(sold).listings[0].id], START)
+    assert page(sold)["outside"] is None
+    here, away = add(verdict=None), add(verdict=None, **ANGERS)
+    store.listings.withdraw([store.board.estate(here).listings[0].id], START)
+    join(here, away)
+    assert page(here)["outside"] == OUT_OF_THE_ZONE, "the one still online speaks for it"
 
 
 HOME = ["Pièces", "Chambres"]
@@ -771,6 +829,15 @@ def test_a_property_out_of_sight_is_not_said_to_be_gone(add, store, tracked, cli
     assert (listing["online"], listing["lost"]) == (False, True)
 
 
+def test_a_home_said_sold_is_not_lost_however_old_its_last_alert(add, store, tracked):
+    """« Pas revue depuis un mois » would tell to go and see: it is sold."""
+    home = add()
+    store.decisions.save(home, Decision(choice=Choice.VISITED, decided_at=START))
+    store.listings.close(store.board.estate(home).listings[0].id, START + timedelta(days=31))
+    (card,) = tracked()["estates"]
+    assert (card["online"], card["lost"]) == (False, False)
+
+
 def test_a_listing_bears_the_name_of_its_agency(add, store, client):
     """An agency is not one of the networks, and its key is the address of its site."""
     site = "agence-exemple.example"
@@ -780,6 +847,31 @@ def test_a_listing_bears_the_name_of_its_agency(add, store, client):
     answer = client.get(f"/api/estates/{home}").json()
     assert answer["listings"][0]["source"] == "Agence Exemple"
     assert answer["card"]["links"][0]["source"] == "Agence Exemple"
+
+
+@pytest.mark.parametrize(
+    ("source", "name"),
+    [
+        ("leboncoin", "Leboncoin"),
+        ("bienici", "Bien’ici"),
+        ("agence-exemple.example", "agence-exemple.example"),
+        (PASTED, "Texte collé"),
+        ("ancien", "Ancien"),
+    ],
+)
+def test_a_site_that_scout_does_not_read_has_a_name_too(add, client, source, name):
+    home = add(options={"source": source, "channel": Channel.EXTENSION})
+    answer = client.get(f"/api/estates/{home}").json()
+    assert answer["listings"][0]["source"] == answer["card"]["links"][0]["source"] == name
+
+
+def test_a_home_known_by_an_alert_is_told_from_one_whose_page_will_be_read(add, inbox, page):
+    alert = add(opened=False, options={"source": "pap", "channel": Channel.MAIL})
+    add(opened=False)
+    shown = {card["id"]: (card["channel"], card["opened"]) for card in inbox()["estates"]}
+    assert sorted(shown.values()) == [("mail", False), ("site", False)]
+    assert shown[alert] == ("mail", False)
+    assert page(alert)["listings"][0]["channel"] == "mail"
 
 
 def test_an_unknown_choice_is_refused(client):

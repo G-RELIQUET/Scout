@@ -50,6 +50,8 @@ _UNCHECKED = (
     "Scout n'arrive pas à vérifier votre limite Claude, et ne commence aucun passage en"
     " attendant. Il réessaie sans arrêt. Si cela dure, relancez-le."
 )
+NOT_DONE = "Scout n'a pas pu traiter cette demande."
+"""How the answer begins when Scout fails: « Sources » knows it by these words."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -240,7 +242,8 @@ class Loop:
         - A kind without a handler is answered too, so that it never waits forever.
 
         Housekeeping: rows a crash left open are closed at start; answered requests,
-        passes and what was asked of the sites are deleted after ``KEEP_JOURNAL``.
+        passes, what was asked of the sites, what the user has sent and the alerts read are
+        deleted after ``KEEP_JOURNAL``. Their listings stay.
 
         A database that stays locked, or a failed reading, is logged and tried
         again at the next tick; when it lasts, the user is told. Only
@@ -385,6 +388,8 @@ class Loop:
         self._store.controls.forget_before(now - KEEP_JOURNAL)
         self._store.runs.forget_before(now - KEEP_JOURNAL)
         self._store.requests.forget_before(now - KEEP_JOURNAL)
+        self._store.captures.forget_before(now - KEEP_JOURNAL)
+        self._store.mailbox.forget_before(now - KEEP_JOURNAL)
         self._tidied_at = now
 
     # What has ended.
@@ -441,8 +446,7 @@ class Loop:
             if job.cut is RunOutcome.INTERRUPTED:  # the request waits for the next start
                 return
             log.error("request %d failed", job.row, exc_info=error)
-            sentence = "Scout n'a pas pu traiter cette demande. Réessayez dans quelques minutes."
-            answer = _shown(error, sentence)
+            answer = f"{NOT_DONE} {_shown(error, 'Réessayez dans quelques minutes.')}"
         self._unsaved.append((self._store.controls.answer, job.row, answer, now))
 
     def _note_reading(self, job: _Job, now: datetime) -> bool:

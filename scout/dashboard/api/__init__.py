@@ -14,6 +14,7 @@ from starlette.exceptions import HTTPException
 
 from scout.core.errors import (
     CriteriaError,
+    MailboxError,
     ScoutError,
     SortedAlreadyError,
     StoreError,
@@ -21,8 +22,10 @@ from scout.core.errors import (
 )
 from scout.dashboard.api import (
     agencies,
+    captures,
     decisions,
     listings,
+    mailbox,
     places,
     properties,
     searches,
@@ -48,8 +51,9 @@ def install(app: FastAPI, tools: Tools) -> None:
     comes from a page that is out of date, or from a bug.
     """
     app.state.tools = tools
-    parts = (listings, decisions, properties, searches, places, sources, agencies, status)
-    for module in parts:
+    homes = (listings, decisions, properties, searches, places)
+    where_from = (sources, agencies, captures, mailbox)
+    for module in (*homes, *where_from, status):
         app.include_router(module.router, prefix="/api")
     app.add_exception_handler(ScoutError, _expected)
     app.add_exception_handler(HTTPException, _refused)
@@ -68,6 +72,8 @@ async def _expected(request: Request, error: ScoutError) -> JSONResponse:
     if isinstance(error, SortedAlreadyError):  # an old page, and nothing went wrong
         return _answer(409, str(error))
     log.warning("%s: %s", type(error).__name__, error, exc_info=error.__cause__)
+    if isinstance(error, MailboxError) and error.field:
+        return _answer(400, str(error), [ToFix(error.field, str(error))])
     return _answer(503 if isinstance(error, StoreError) else 400, str(error))
 
 
@@ -76,8 +82,10 @@ async def _refused(request: Request, error: HTTPException) -> JSONResponse:
 
 
 async def _misread(request: Request, error: RequestValidationError) -> JSONResponse:
-    # Where, not what: a search is the user's own business.
-    log.warning("%s: %s", request.url.path, [(e["loc"], e["type"]) for e in error.errors()])
+    # Where, not what: a search is the user's own business. And not all of it: what a stranger
+    # sends would take the place of the lines that matter.
+    where = [([str(name)[:40] for name in e["loc"][:6]], e["type"]) for e in error.errors()[:5]]
+    log.warning("%s: %s", request.url.path, where)
     return _answer(422, _MISREAD)
 
 

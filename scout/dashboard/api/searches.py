@@ -29,13 +29,12 @@ from scout.core.criteria import (
     WorstClass,
 )
 from scout.core.errors import (
-    TRIES_AGAIN,
     BrainError,
     BudgetReachedError,
     CriteriaError,
     ToFix,
 )
-from scout.core.french import duration, euros, measure, number
+from scout.core.french import duration, euros, measure, number, without_promise
 from scout.core.geo import Towns
 from scout.core.listing import LABELS, Kind
 from scout.core.state import ControlKind
@@ -103,7 +102,7 @@ async def understand(tools: Using, wanted: SentenceReceived) -> UnderstoodSent:
     except BudgetReachedError as error:
         raise BudgetReachedError(_LIMIT_REACHED) from error
     except BrainError as error:
-        raise BrainError(str(error).replace(f" {TRIES_AGAIN}", "")) from error
+        raise BrainError(without_promise(str(error))) from error
     return UnderstoodSent(search=found.search.to_plain(), unclear=list(found.unclear))
 
 

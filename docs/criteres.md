@@ -165,7 +165,7 @@ Beaucoup de maisons annoncent leur terrain sans chiffrer leur jardin. Scout reti
 
 | Critère | Réglage | Origine | Version |
 |---|---|---|---|
-| Vendeur | Particulier ou professionnel | Champ | 1.0 |
+| Vendeur | Particulier ou professionnel. Sur les sites où les deux publient, il reste « non précisé » si l'annonce ne le dit pas | Champ | 1.0 |
 | Mots obligatoires ou interdits | Liste libre | Texte | 1.0 |
 | Avec photos seulement | Oui | Champ | 1.0 |
 | Ancienneté de l'annonce | En ligne depuis x jours au plus | Calcul | 1.0 |

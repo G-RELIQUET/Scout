@@ -51,29 +51,47 @@ _PERHAPS = {"ferme", "chateau", "propriete", "demeure"}
 nothing else says what it is."""
 
 _LABELS = {
-    "living_area": "surface habitable, habitable, surface habitable carrez, surf hab, surface hab",
+    "living_area": "surface habitable, habitable, surface habitable carrez, surf hab, surface hab"
+    ", superficie habitable, surface totale habitable",
     "carrez": "loi carrez, surface carrez, surf carrez",
-    "area": "surface, surface totale, superficie",  # not « surf totale »: that of the annexes
-    "land_area": "surface terrain, terrain, 1 terrain, 1 parcelle, surface de la parcelle",
-    "garden_area": "1 jardin",
-    "rooms": "piece",
-    "bedrooms": "chambre, chambre e",
+    "area": "surface, surface totale, superficie"  # not « surf totale »: that of the annexes
+    ", surface du bien, surface du logement, surface de la maison, surface de l'appartement"
+    ", surface interieure, superficie interieure",
+    "land_area": "surface terrain, terrain, 1 terrain, 1 parcelle, surface de la parcelle"
+    ", surface totale du terrain, superficie du terrain, superficie totale du terrain"
+    ", taille du terrain, parcelle, surface parcelle, superficie de la parcelle, contenance"
+    ", surface cadastrale, superficie cadastrale, contenance cadastrale",
+    "garden_area": "1 jardin, jardin, surface du jardin, superficie du jardin",
+    "rooms": "piece, total pieces, piece principale",
+    "bedrooms": "chambre, chambre e, chambre a coucher",
     "bath": "salle de bain, salle de bain/toilettes",
     "shower": "salle d'eau, salle de douche, salle de douche/toilettes",
     "both": "sdb/sde, salle de bain/eau, salle de bain/d'eau, salle d'eau/de bain",
-    "fees": "charges, charges de copropriete",
-    "kind": "type de bien",
+    "fees": "charges, charges de copropriete, montant des charges, montant annuel des charges"
+    ", montant des charges de copropriete, charge courante, charge previsionnelle, charges alur"
+    ", quote-part charges, quote-part de charges de copropriete",
+    "kind": "type de bien, type de logement, type d'habitation, nature du bien",
     "type": "type",  # of the home, or of its car park, its plot, its heating
-    "energy_class": "dpe, energie, energie dpe, performance energetique",
+    "sale": "type de vente, type de transaction, nature de la vente, nature de la transaction",
+    "energy_class": "dpe, energie, energie dpe, performance energetique, energetique"
+    ", etiquette energie, etiquette dpe, etiquette energetique, bilan energetique"
+    ", consommation energetique",
     "ghg_class": "ges, climat, climat ges, emission de gaz a effet de serre"
-    ", d'emission de gaz a effet de serre",
+    ", d'emission de gaz a effet de serre, emission ges, etiquette ges, etiquette climat"
+    ", bilan carbone",
     "postcode": "code postal",
-    "year_built": "annee de construction, construction, annee d'achevement, date construction",
-    "condition": "etat, etat general, etat interieur, etat du bien",
-    "floor": "etage, numero etage, numero d'etage",
-    "lift": "ascenseur, ascenceur",
-    "heating": "chauffage, type de chauffage, mode de chauffage, energie de chauffage",
-    "orientations": "exposition, orientation",
+    "year_built": "annee de construction, construction, annee d'achevement, date construction"
+    ", construit",
+    "condition": "etat, etat general, etat interieur, etat du bien, etat du logement"
+    ", etat de la maison, etat de l'appartement",
+    "floor": "etage, numero etage, numero d'etage, n d'etage, etage du bien, etage de votre bien"
+    ", etage du logement, etage de l'appartement, situe a l'etage",
+    "lift": "ascenseur, ascenceur, avec ascenseur, presence d'un ascenseur",
+    "heating": "chauffage, type de chauffage, mode de chauffage, energie de chauffage"
+    ", source de chauffage, systeme de chauffage",
+    # Not that of the living room: « triple exposition », says the text of a home on whose page
+    # it faces north. It would be sorted out for someone who looks for the south.
+    "orientations": "exposition, orientation, exposition principale, orientation principale",
     "pool": "piscine",
     "cellar": "cave",
     "attic": "grenier",
@@ -81,7 +99,8 @@ _LABELS = {
     "terrace": "terrasse",
     "parking": "parking, place de parking, stationnement, place de stationnement",
     "garage": "garage, box, boxes",
-    "others": "autre, equipement, prestation",  # not « commodités », often those of the district
+    # Not « commodités », often those of the district.
+    "others": "autre, equipement, prestation, exterieur, espace exterieur, annexe",
 }
 _FILLER = re.compile("nombre|nb|s|de|du|en|m2|annuelles?|mensuelles?|classe|note|diagnostic|indice")
 _AREAS = {"living_area", "carrez", "area", "land_area", "garden_area"}
@@ -89,6 +108,7 @@ _ROOMS = {"rooms", "bedrooms", "bath", "shower", "both"}
 _COUNTS = _ROOMS | {"parking", "garage"}
 _TICKED = {"lift", "pool", "cellar", "attic", "balcony", "terrace", "parking", "garage"}
 _CLASSES = ("energy_class", "ghg_class")
+_BESIDE = {*_CLASSES, "orientations"}  # their value may follow them without a sign
 _CONDITIONS = {
     "neuf": Condition.GOOD,
     "excellent": Condition.GOOD,
@@ -122,6 +142,9 @@ def _key(text: str) -> str:
 _LABEL = {_key(label): name for name, texts in _LABELS.items() for label in texts.split(",")}
 
 _HIDDEN = {"nav", "footer", "form", "select", "del", "s"}  # the last two: an old price
+_PARTS = ["main", "article", "section"]  # the top of one of them is that of the home
+UNSEEN = "data-scout-unseen"
+"""What the extension adds to an element whose words nobody sees: see ``popup.js``."""
 _FIGURE = r"(?:[0-9]{1,3}(?:[ .'’][0-9]{3}){1,3}(?![0-9])|[0-9]{1,9})(?:[.,][0-9]{1,2})?"
 _M2 = r"(?:m²|m2|m\ufffd)(?![0-9])"  # some sites lose « ² » and « € » in their own encoding
 _EURO = r"(?:€|\ufffd|euros?\b)"
@@ -151,14 +174,17 @@ _SIZE = re.compile(
 )
 """« 5 pièces, 112 m² » in a title or in a line."""
 _PLOT = re.compile(rf"\bterrains?\b[^0-9]{{0,40}}({_FIGURE}) ?{_M2}", re.I)
-_COUNT = re.compile(r"([0-9]{1,2})(?: [a-zéè]{1,12}(?:\(s\))?)?", re.I)
+_COUNT = re.compile(r"([0-9]{1,2})(?: [a-zéè]{1,12}(?:\(s\)|\.)?)?", re.I)  # « 4 ch. »
 _BOX = re.compile(r"(oui|[1-9][0-9]?(?:(?: [0-9]{1,2})? m2)?)|non|0")
 _TOGETHER = re.compile(rf"([^0-9]{{0,60}}?)({_FIGURE}(?: ?{_M2})?)([^0-9]{{0,60}})", re.I)
 _OTHERS = re.compile(
     r"\b(?:biens?|annonces?) (?:immobiliers? )?similaires?|\bautres (?:biens|annonces)"
     r"|\b(?:aimerez|apprecierez|pourriez) (?:aussi|egalement)"
-    r"|\bpourraient (?:aussi |egalement )?vous (?:plaire|interesser)"  # « pourrait »: this one
+    # « Peut » and « pourrait » are said of this one.
+    r"|\bp(?:ourraient|euvent) (?:aussi |egalement )?vous (?:plaire|interesser)"
     r"|^en decouvrir plus$"
+    r"|^(?:nos |les )?(?:derniers )?biens (?:deja |recemment )?vendus$"
+    r"|^nos (?:dernieres ventes|coups de c(?:oe|œ)ur)$"
 )
 _SOLD = re.compile(
     r"(?:ancien )?(?:deja )?(?:vendue?|sold|reservee?"
@@ -167,8 +193,15 @@ _SOLD = re.compile(
 )
 _WAS_SOLD = re.compile(
     r"\b(?:il|elle|bien|maison|appartement) (?:a (?:deja )?ete vendu|n est plus disponible)"
+    r"|\bannonce (?:n est plus (?:disponible|en ligne)|n existe plus|a expire|est expiree"
+    r"|(?:est|a ete) (?:desactivee|retiree|supprimee))"
 )
+_REPORT = re.compile(r"\bsignale[rz]\b")
+"""« Signaler : cette annonce n'existe plus »: what a visitor may tell the site."""
 _UNDER_OFFER = re.compile(r"\W{0,5}sous (?:compromis|offre) ?[:!*–—-]", re.I)
+_SALE = re.compile(
+    r"€|\b(?:ventes?|vendre|vendue?s?|achat|acheter|acqu[ée]reurs?|prix|honoraires|mandat)\b", re.I
+)
 _RENTAL = re.compile(r"\b(?:a louer|locations?)\b")
 _FOR_SALE = re.compile(r"\b(?:vente|vendre|achat)\b")
 _LEASE = re.compile(r"\b(?:depot de garantie|a la charge du locataire)\b")
@@ -180,6 +213,7 @@ _HOMES = re.compile(r"annonce|detail|biens?\b|vente|achat", re.I)
 _LEAST = 7  # m² for each room of a home. Of 4,142 homes for sale, the smallest has eight
 _CARD = 24  # pieces of text and pictures. The largest one met has twelve
 _MOST = 10_000  # pieces in a page, letters in a piece. The most met: 3,516 and 4,812
+_TOO_FEW = 300  # letters of a page, menus apart: the home is not there, or its page is odd
 _ELSE = "link to another"
 _LETTERS = {*"ABCDEFG"}
 
@@ -195,8 +229,16 @@ class _Bit(NamedTuple):
     leads: bool = False  # to another listing of the site: neither
 
 
-def read_any(page: Page, *, source: str, external_id: str) -> ListingDraft:
-    """The home that this page is about, and nothing of the others that it shows.
+def read_any(
+    page: Page,
+    *,
+    source: str,
+    external_id: str,
+    seller: Seller | None = Seller.PROFESSIONAL,
+    sold_too: bool = False,
+) -> ListingDraft:
+    """The home that this page is about, and nothing of the others that it shows. ``seller``: who
+    sells on this site, when it is always the same. ``sold_too``: to know which home is over.
 
     The surest first, and a later one never replaces what an earlier one said:
     1. What is written next to a label: a row of a table, « Surface habitable : 112 m² »,
@@ -210,13 +252,13 @@ def read_any(page: Page, *, source: str, external_id: str) -> ListingDraft:
 
     ``NoHomeError`` when the page says that it is no home for sale: a rental, a holiday let, a
     shop, an office, a car park, a whole new building. ``SoldError`` when it says so of this
-    home. ``SiteChangedError`` when it gives neither a price nor an area: whoever asked took it
-    for a listing, and can't tell a page that changed from one that never was a listing.
+    home. ``SiteChangedError`` when it gives neither a price nor an area, or little else: whoever
+    asked took it for a listing, and can't tell a page that changed from one that never was one.
     """
     soup = read_html(page.text)
     seen = _own(list(islice(_bits(soup, page.url), _MOST)))
     bits = _joined(seen)
-    if _is_sold(bits):
+    if not sold_too and _is_sold(bits):
         raise SoldError(GONE)
     scales = _scales(bits)
     every, spent = _told(bits, {at for scale in scales for at in scale})
@@ -228,7 +270,7 @@ def read_any(page: Page, *, source: str, external_id: str) -> ListingDraft:
     shown, *titles = names = _names(soup, head, bits)
     of_what = told.get("type", "")
     of_the_home = of_what if _kind_of(of_what) in (Kind.HOUSE, Kind.APARTMENT) else ""
-    called = [told.get("kind", of_the_home), shown, path, *titles, of_what]
+    called = [told.get("kind", of_the_home), shown, path, *titles, of_what, told.get("sale", "")]
     kind, price = _kind(called), _price(bits)
     if kind is Kind.OTHER or (price is None and _is_rental(bits, called)):
         raise NoHomeError(_NO_HOME)
@@ -245,7 +287,7 @@ def read_any(page: Page, *, source: str, external_id: str) -> ListingDraft:
         land = land or told.get("area") or living or (plot and number(plot[1]))
         living = rooms = bedrooms = None
     else:
-        told_ones = (living, _beside_the_rooms(bits, spent), size and number(size[3]))
+        told_ones = (living, _beside_the_rooms(bits, spent, every), size and number(size[3]))
         # « Surface » among the last: some sites give that of the land there. And « 15 m²
         # habitables » in a house of six rooms is the size of its attic.
         several = (*told_ones, told.get("area"), told.get("carrez"))
@@ -264,8 +306,12 @@ def read_any(page: Page, *, source: str, external_id: str) -> ListingDraft:
     # an amount, as in articles and lists, when nothing tells its size nor its town.
     if signs < 2 or not (living or land or rooms or bedrooms or town):
         raise SiteChangedError(CHANGED) from LookupError("neither a price nor an area")
+    if price is None and not _is_for_sale(bits, called):
+        raise SiteChangedError(CHANGED) from LookupError("no price, nor a word about a sale")
     # No sign: a list of homes begins with « Maison » too.
     kind = kind or _kind_beside(_beside_the_title(bits, names)[1])
+    if not (price or kind or town):  # a list, once the homes that it leads to are left out
+        raise SiteChangedError(CHANGED) from LookupError("neither a price, a kind nor a town")
     return ListingDraft(
         source=source,
         external_id=external_id,
@@ -308,9 +354,35 @@ def read_any(page: Page, *, source: str, external_id: str) -> ListingDraft:
             **town,
             **_classes(every, data, seen, bits, scales),
             year_built=told.get("year_built") or data.get("year_built"),
-            seller=Seller.PROFESSIONAL,
+            seller=seller,
         ),
     )
+
+
+class Left(NamedTuple):
+    """What a page shows of its home, for whoever reads it as a person does."""
+
+    text: str  # one line for each piece of the page
+    photos: tuple[str, ...] = ()
+
+
+def left_to_read(page: Page) -> Left:
+    """The words and the photos of a page that no rule can read, without its menus, the top of its
+    site, where the user may be named, nor the other homes that it shows. All of its words but
+    these when hardly any would be left."""
+    soup, whole = read_html(page.text), page.text
+    words = (one for one in soup.descendants if type(one) is NavigableString)
+    pieces = [(one, _Bit(" ".join(one.split()), 0.0, one.parent)) for one in islice(words, _MOST)]
+    late = [one for one, bit in pieces if _is_kept_for_later(bit)]
+    if away := [*late, *soup.find_all(_is_the_top)]:
+        for one in away:
+            one.extract()
+        whole = str(soup)
+    seen = _own(list(islice(_bits(soup, page.url), _MOST)))
+    text = "\n".join(bit.text for bit in _joined(seen))
+    main = soup.find("meta", property="og:image")
+    photos = _photos(seen, _structured(soup).get("photos"), str((main or {}).get("content") or ""))
+    return Left(text if len(text) >= _TOO_FEW else plain(whole), photos)
 
 
 # ---- What the page shows ----
@@ -352,9 +424,11 @@ def _bits(soup: BeautifulSoup, here: str) -> Iterator[_Bit]:
 
 
 def _is_hidden(element: Tag) -> bool:
-    if element.name in _HIDDEN:
-        return True
-    return bool(re.search(r"display ?: ?none", element.get("style") or ""))
+    return element.name in _HIDDEN or _is_not_drawn(element)
+
+
+def _is_not_drawn(element: Tag) -> bool:
+    return re.search(r"display ?: ?none", element.get("style") or "") is not None
 
 
 def _drawn(element: Tag) -> str:
@@ -496,8 +570,12 @@ def _beside(bits: list[_Bit], at: int, name: str, graded: set[int]) -> _Found | 
         before = 0
     after = bits[at + 1].shared if at + 1 < len(bits) else 0
     if name == "others":  # the title of a list, and not one of its items
-        items = takewhile(lambda bit: bit.shared > after, bits[at + 2 : at + 40])
-        listed = " - ".join(bit.text for bit in (*bits[at + 1 : at + 2], *items))
+        items = list(takewhile(lambda bit: bit.shared > after, bits[at + 2 : at + 40]))
+        level = min((bit.shared for bit in items), default=0)
+        # « Stationnement », then its own « — »: a row of the table that comes after this one.
+        rows = [bit.shared > level for bit in items]
+        alone = zip((*bits[at + 1 : at + 2], *items), (*rows, False), strict=False)
+        listed = " - ".join(bit.text for bit, is_a_label in alone if not is_a_label)
         ticked = _value(name, listed, "") if before < after else None
         return (name, ticked, at + 1) if ticked else None
     found = [
@@ -510,8 +588,15 @@ def _beside(bits: list[_Bit], at: int, name: str, graded: set[int]) -> _Found | 
 
 
 def _said_at_once(text: str, at: int) -> _Found | None:
-    """« Surface habitable : 112 m² », « 5 pièces »."""
+    """« Surface habitable : 112 m² », « 5 pièces », « Classe énergie D », « Exposition sud »."""
     label, _, value = text.partition(":")
+    if not value and len(text) < 40:
+        words = text.split()
+        for cut in range(1, len(words)):
+            name = _LABEL.get(_key(" ".join(words[:cut])))
+            read = _value(name, " ".join(words[cut:]), "") if name in _BESIDE else None
+            if read is not None:
+                return name, read, at
     if _key(label) not in _LABEL:
         found = _TOGETHER.fullmatch(text)
         if not found:
@@ -649,12 +734,19 @@ def _rooms(names: list[str]) -> int | None:
     return int(found[1] or found[2]) if found else None
 
 
-def _beside_the_rooms(bits: list[_Bit], spent: dict[int, str]) -> float | None:
-    """« 112 m² », without a label, just before « 5 pièces » or « 3 chambres »."""
-    for at in range(1, len(bits)):
-        if spent.get(at) in ("rooms", "bedrooms") and at - 1 not in spent:
-            found = _AREA.fullmatch(bits[at - 1].text)
-            return number(found[1]) if found and found[2] else None
+def _beside_the_rooms(
+    bits: list[_Bit], spent: dict[int, str], every: dict[str, list[Any]]
+) -> float | None:
+    """« 112 m² », without a label, just before « 5 pièces » or « 3 chambres », or just after. Not
+    in a list of homes, which gives several numbers of rooms."""
+    if any(len({*every.get(name, ())}) > 1 for name in ("rooms", "bedrooms")):
+        return None
+    counts = [at for at in range(len(bits)) if spent.get(at) in ("rooms", "bedrooms")]
+    for at in (*(at - 1 for at in counts), *(at + 1 for at in counts)):
+        if 0 <= at < len(bits) and at not in spent:
+            found = _AREA.fullmatch(bits[at].text)
+            if found and found[2]:
+                return number(found[1])
     return None
 
 
@@ -697,15 +789,60 @@ def _is_rental(bits: list[_Bit], called: list[str]) -> bool:
     return small or any(_RENTAL.search(_bare(text)) for text in called)
 
 
+def _is_for_sale(bits: list[_Bit], called: list[str]) -> bool:
+    """For a page without a price: a word of it says so, or an amount, were it « 0 € ». A builder
+    shows the houses that he has built, with their area and their bedrooms."""
+    lines = (bit.text for bit in bits if bit.inside != "a")
+    return any(map(_SALE.search, chain(called, lines)))
+
+
 def _is_sold(bits: list[_Bit]) -> bool:
     """A banner of this home says so. When all of them are there, none is shown."""
-    short = [bit.text for bit in bits if len(bit.text) < 90 and bit.inside != "a"]
-    said = {_bare(re.split(r"[!*|(]| [-–—] ", text)[0]) for text in short}
-    if 0 < sum(_SOLD.fullmatch(text) is not None for text in said) < 3:
-        return True
-    if any(_UNDER_OFFER.match(bit.text) for bit in bits if bit.inside != "a"):
+    bits = [bit for bit in bits if not _is_kept_for_later(bit)]
+    banners = {banner for bit in bits if (banner := _banner(bit))}
+    return 0 < len(banners) < 3 or any(map(_says_over, bits))
+
+
+def _is_kept_for_later(bit: _Bit) -> bool:
+    """« Cette annonce n'est plus disponible », in a window that many a page keeps closed until
+    that day. What is unfolded at a click is not seen either, but is about the home."""
+    return bool(_banner(bit) or _says_over(bit)) and _is_unseen(bit.place)
+
+
+def _banner(bit: _Bit) -> str | None:
+    if len(bit.text) >= 90 or bit.inside == "a":
+        return None
+    shown = re.split(r"[!*|(]| [-–—] ", bit.text)[0].strip()
+    words = _bare(shown)
+    if words == "reserve" and shown.endswith("e"):  # « Réserve », a room, and not « Réservé »
+        return None
+    return words if _SOLD.fullmatch(words) else None
+
+
+def _says_over(bit: _Bit) -> bool:
+    if bit.inside != "a" and _UNDER_OFFER.match(bit.text):
         return True  # « Sous compromis : belle maison… », where its text begins
-    return any(_WAS_SOLD.search(_bare(bit.text)) for bit in bits if len(bit.text) < 160)
+    words = _bare(bit.text) if len(bit.text) < 160 else ""
+    return _WAS_SOLD.search(words) is not None and not _REPORT.search(words)
+
+
+def _is_the_top(place: Tag) -> bool:
+    """The same on all the pages of a site: its name, its menus, and who is signed in. Of 2,655
+    pages of agencies, none says there what its home costs."""
+    is_a_top = place.name == "header" or place.get("role") == "banner"
+    return is_a_top and not place.find("h1") and place.find_parent(_PARTS) is None
+
+
+def _is_unseen(place: Tag) -> bool:
+    """The page says it of this element, or of one around it. Or the browser did, of a page that
+    its visitor has sent: only the browser knows its styles."""
+    return place.has_attr(UNSEEN) or any(
+        one.has_attr("hidden")
+        or _is_not_drawn(one)
+        or one.get("aria-hidden") == "true"
+        or (one.name == "dialog" and not one.has_attr("open"))
+        for one in (place, *place.parents)
+    )
 
 
 # ---- Where it is ----

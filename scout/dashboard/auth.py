@@ -4,6 +4,7 @@ It only listens on ``127.0.0.1``. That is not enough: any page open in the brows
 any program of any user of this computer, can knock at that address too.
 """
 
+import asyncio
 import hmac
 import json
 import os
@@ -31,6 +32,8 @@ from scout.dashboard.schemas import Problem
 
 TICKET_LASTS = timedelta(minutes=5)
 MAX_BODY = 1_000_000  # bytes
+MAX_PAGE = 5_000_000  # bytes, for a page that the extension sends
+PATIENCE = 30  # seconds. It all comes from this computer
 
 _DRIFT = timedelta(seconds=5)  # a clock may be set right between two readings
 
@@ -175,6 +178,11 @@ def is_api(path: str) -> bool:
     return path == "/api" or path.startswith("/api/")
 
 
+_SENDS_A_PAGE = ("POST", "/api/pages")
+_ASKS_FOR_PROOFS = ("POST", "/api/proofs")
+_AN_EXTENSION = re.compile(r"chrome-extension://[a-p]{32}|moz-extension://[0-9a-f-]{36}")
+
+
 _PROTECTION = {
     "Content-Security-Policy": "; ".join(
         (
@@ -218,7 +226,11 @@ class Gate:
       turns a ticket into the key.
     - Never what another site sends: 403 when « Origin » or « Sec-Fetch-Site » say so.
       A link followed from elsewhere to a page is fine: a page holds nothing private.
-    - Bodies of 1 MB at most: 413.
+    - ``POST /api/pages`` from an extension of a browser and from nobody else, with a token
+      that lets it do this alone: ``scout.store.captures.Browsers``. The key does not open
+      it, and this token opens nothing else. ``request.state.browser`` says whose it is.
+      ``POST /api/proofs``, from an extension too, needs none: it comes ahead of the token.
+    - Bodies of 1 MB at most, 5 MB for such a page: 413. All there in ``PATIENCE``, else 408.
 
     Adds to every answer
     - ``Content-Security-Policy``: only the files of Scout, plus photos from any
@@ -232,9 +244,12 @@ class Gate:
       update of Scout shows at once.
     """
 
-    def __init__(self, app: ASGIApp, keys: Keys, port: int) -> None:
+    def __init__(
+        self, app: ASGIApp, keys: Keys, port: int, browser_of: Callable[[str], int | None]
+    ) -> None:
         self._app = app
         self._keys = keys
+        self._browser_of = browser_of  # from the token of its extension
         self._port = port
         self._origin = f"http://127.0.0.1:{port}"
 
@@ -253,9 +268,17 @@ class Gate:
 
         if refusal := self._refusal(scope):
             return await refusal(scope, receive, send_protected)
-        messages = await _whole_request(receive)
+        most = MAX_PAGE if _asks(scope) == _SENDS_A_PAGE else MAX_BODY
+        try:
+            async with asyncio.timeout(PATIENCE):
+                messages = await _whole_request(receive, most)
+        except TimeoutError:
+            refusal = _refuse(scope, 408, "Cet envoi a mis trop de temps à arriver. Réessayez.")
+            return await refusal(scope, receive, send_protected)
         if messages is None:
-            refusal = _refuse(scope, 413, "Cet envoi est trop gros pour Scout : 1 Mo au plus.")
+            refusal = _refuse(
+                scope, 413, f"Cet envoi est trop gros pour Scout : {most // 1_000_000} Mo au plus."
+            )
             return await refusal(scope, receive, send_protected)
 
         async def receive_again() -> Message:
@@ -274,9 +297,11 @@ class Gate:
                 return RedirectResponse(self._origin + path + (f"?{query}" if query else ""))
         if host != [f"127.0.0.1:{self._port}"]:
             return _refuse(scope, 421, f"Le tableau de bord est à cette adresse : {self._origin}")
+        if _asks(scope) in (_SENDS_A_PAGE, _ASKS_FOR_PROOFS):
+            return self._refusal_of_an_extension(scope, headers)
         if self._comes_from_a_site(headers, api):
-            return _refuse(scope, 403, "Scout n'accepte rien qui vienne d'un autre site.")
-        gives_a_ticket = (scope["method"], scope["path"]) == ("POST", "/api/session")
+            return _refuse(scope, 403, _FROM_ELSEWHERE)
+        gives_a_ticket = _asks(scope) == ("POST", "/api/session")
         if api and not gives_a_ticket and not self._has_the_key(headers):
             return _refuse(
                 scope,
@@ -284,6 +309,25 @@ class Gate:
                 "Cette page n'est plus reliée à Scout. Dans un terminal, tapez"
                 " « scout dashboard » : elle s'ouvrira à nouveau.",
             )
+        return None
+
+    def _refusal_of_an_extension(self, scope: Scope, headers: Headers) -> Response | None:
+        """Browsers don't agree on what « Sec-Fetch-Site » is for an extension. None lets a site
+        write « Origin » itself."""
+        origins = headers.getlist("origin")
+        if len(origins) != 1 or not _AN_EXTENSION.fullmatch(origins[0]):
+            return _refuse(scope, 403, _FROM_ELSEWHERE)
+        if _asks(scope) == _ASKS_FOR_PROOFS:
+            return None
+        browser = self._browser_of(_bearer(headers))
+        if browser is None:
+            return _refuse(
+                scope,
+                401,
+                "Ce navigateur n'est plus relié à Scout. Ouvrez votre tableau de bord, puis"
+                " cliquez de nouveau sur cette icône.",
+            )
+        scope.setdefault("state", {})["browser"] = browser
         return None
 
     def _comes_from_a_site(self, headers: Headers, api: bool) -> bool:
@@ -295,21 +339,38 @@ class Gate:
         return api or link != ("navigate", "document")
 
     def _has_the_key(self, headers: Headers) -> bool:
-        scheme, _, key = ", ".join(headers.getlist("authorization")).partition(" ")
-        return scheme == "Bearer" and self._keys.fits(key)
+        return self._keys.fits(_bearer(headers))
 
 
-async def _whole_request(receive: Receive) -> list[Message] | None:
-    """All that it holds, counted as it comes: its « Content-Length » may lie. None: too big."""
-    messages, size = [], 0
-    while True:
+_FROM_ELSEWHERE = "Scout n'accepte rien qui vienne d'un autre site."
+
+
+def _asks(scope: Scope) -> tuple[str, str]:
+    return scope["method"], scope["path"]
+
+
+def _bearer(headers: Headers) -> str:
+    """What « Authorization » holds. Empty when there is none, or another kind of it."""
+    scheme, _, held = ", ".join(headers.getlist("authorization")).partition(" ")
+    return held if scheme == "Bearer" else ""
+
+
+async def _whole_request(receive: Receive, most: int) -> list[Message] | None:
+    """All that it holds, counted as it comes: its « Content-Length » may lie. None: too big.
+
+    In one piece, for it may come one letter at a time, each in a message a hundred times bigger.
+    """
+    body, comes = bytearray(), True
+    while comes:
         message = await receive()
-        messages.append(message)
-        size += len(message.get("body", b""))
-        if size > MAX_BODY:
+        body += message.get("body", b"")
+        if len(body) > most:
             return None
-        if not message.get("more_body", False):  # the end, or nobody there any more
-            return messages
+        comes = message.get("more_body", False)
+    whole = {"type": "http.request", "body": bytes(body), "more_body": False}
+    if message["type"] == "http.request":
+        return [whole]
+    return [whole | {"more_body": True}, message]  # nobody there any more
 
 
 def _refuse(scope: Scope, code: int, sentence: str) -> Response:

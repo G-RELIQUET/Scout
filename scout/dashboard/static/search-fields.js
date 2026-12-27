@@ -12,8 +12,10 @@
  */
 
 import {
-  api, attempt, button, count, fill, h, icon, path, say, suggest,
+  api, attempt, button, count, errorLine, fill, h, icon, path, say, suggest, teller,
 } from "/static/base.js";
+
+export const tell = teller();
 
 export function control(criterion) {
   const { key, setting } = criterion;
@@ -79,12 +81,6 @@ export function searchName(kinds, towns, center) {
   const either = [kinds.slice(0, -1).join(", "), ...kinds.slice(-1)].filter(Boolean).join(" ou ");
   return capital([either || "recherche", where].filter(Boolean).join(" ")).slice(0, 80);
 }
-
-const quiet = h("p", { class: "hidden-text", role: "status" });
-document.body.append(quiet); // from the start: a screen reader only says what enters it later
-
-/** Says to a screen reader what the others see at a glance. */
-export const tell = (text) => fill(quiet, text);
 
 /** What a value says, whatever the order it says it in. Nothing, « no » and « » are the same. */
 function essence(value) {
@@ -322,21 +318,6 @@ function chips(name, remove, next) {
     if (at >= 0) (buttons[at] ?? buttons[at - 1] ?? next).focus();
   }
   return { list, show };
-}
-
-/** What is wrong with a field, said under it: `blame(text)`. It goes as soon as the user types,
- *  or with `blame(null)`. */
-export function errorLine(input) {
-  const element = h("p", { class: "error", id: `${input.id}-error`, hidden: true });
-  const known = input.getAttribute("aria-describedby");
-  input.setAttribute("aria-describedby", known ? `${known} ${element.id}` : element.id);
-  const blame = (text) => {
-    element.hidden = !text;
-    fill(element, text);
-    input.ariaInvalid = text ? "true" : null;
-  };
-  input.addEventListener("input", () => blame(null));
-  return { element, blame };
 }
 
 const MOST_WISHES = 20; // as `SearchReceived`, which also takes 300 characters for each

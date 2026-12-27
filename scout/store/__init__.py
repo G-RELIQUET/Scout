@@ -10,12 +10,14 @@ from scout.core.errors import StoreError
 from scout.store.agencies import Agencies
 from scout.store.board import Board
 from scout.store.brain_calls import BrainCalls
+from scout.store.captures import Browsers, Captures
 from scout.store.controls import Controls
 from scout.store.database import Database, is_empty, is_outdated, upgrade
 from scout.store.decisions import Decisions
 from scout.store.homes import Homes
 from scout.store.listings import Listings
 from scout.store.loop_state import LoopState
+from scout.store.mailbox import Mailboxes
 from scout.store.matches import Matches
 from scout.store.opinions import Opinions
 from scout.store.requests import Requests
@@ -34,6 +36,9 @@ class Store:
         self.agencies = Agencies(database)
         self.requests = Requests(database)
         self.town_pages = TownPages(database)
+        self.captures = Captures(database)
+        self.browsers = Browsers(database)
+        self.mailbox = Mailboxes(database)
         self.listings = Listings(database)
         self.homes = Homes(database)
         self.opinions = Opinions(database)
@@ -74,8 +79,13 @@ class Store:
         return cls(Database(path))
 
     def waits_for_claude(self) -> bool:
-        """Whether a listing is still to be read, two of them to be told apart, or a home to be
-        weighed for an active search."""
-        return bool(self.listings.unread(1) or self.homes.doubts(1)) or any(
+        """Whether a page sent by the user, an alert or a listing is still to be read, two
+        listings to be told apart, or a home to be weighed for an active search."""
+        return bool(
+            self.captures.waiting(1, for_claude=True)
+            or self.mailbox.waiting(1)
+            or self.listings.unread(1)
+            or self.homes.doubts(1)
+        ) or any(
             self.matches.unweighed(search.id, 1) for search in self.searches.all(active_only=True)
         )

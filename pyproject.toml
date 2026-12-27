@@ -18,6 +18,8 @@ dependencies = [
     "beautifulsoup4>=4.13",
     "fastapi>=0.115", # the dashboard
     "uvicorn>=0.34",
+    "keyring>=25", # the password of the mailbox, in the keychain of the computer
+    "truststore>=0.10", # the certificates that the computer trusts. httpx2 needs it anyway
 ]
 
 [project.optional-dependencies]
@@ -45,6 +47,7 @@ scout = [
     "search/local/*.csv",
     "store/migrations/*.sql",
     "dashboard/static/*",
+    "extension/*",
     "prompts/*.md",
 ]
 

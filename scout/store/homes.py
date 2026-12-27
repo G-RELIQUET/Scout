@@ -11,7 +11,7 @@ from scout.core.listing import Listing
 from scout.core.pairs import Comparison, Judge, Likeness
 from scout.core.verdict import Outcome
 from scout.store.database import Database
-from scout.store.listings import read_listing
+from scout.store.listings import IS_KNOWN, read_listing
 from scout.store.matches import KEPT, NO_LONGER_WANTED, TRIES, same_text
 from scout.store.sources import GIVEN_TO_CLAUDE
 
@@ -21,7 +21,7 @@ _CLOSE = 0.85
 """The smaller of two prices, or of two areas, is at least this much of the larger one. Else two
 agencies speak of two homes, whatever else they say."""
 
-_ALIKE = """
+_ALIKE = f"""
     SELECT * FROM listings
     WHERE id IN (
             SELECT listing_id FROM listing_towns WHERE insee IN (SELECT value FROM json_each(:here))
@@ -32,7 +32,7 @@ _ALIKE = """
         AND EXISTS (
             SELECT 1 FROM prices WHERE listing_id = listings.id AND price BETWEEN :cheap AND :dear
         )
-        AND opened_at IS NOT NULL AND property_id <> :home
+        AND {IS_KNOWN} AND property_id <> :home
         AND (
             :area IS NULL
             OR NOT EXISTS (SELECT 1 FROM facts WHERE listing_id = listings.id AND name = :area)
@@ -42,7 +42,7 @@ _ALIKE = """
             )
         )
     ORDER BY id
-"""
+"""  # noqa: S608, only names from this program
 
 _FOR_CLAUDE = f"""
     SELECT id FROM listings
@@ -106,11 +106,12 @@ class Homes:
         self._database = database
 
     def to_compare(self, limit: int) -> list[Listing]:
-        """Those to hold against the others: online, their page read, and changed since the
-        last time. The first that Scout knew ahead, for the same home to stay the same."""
+        """Those to hold against the others: online, their page read or known by an alert, and
+        changed since the last time. The first that Scout knew ahead, for the same home to stay
+        the same."""
         with self._database.read() as connection:
             rows = connection.execute(
-                "SELECT * FROM listings WHERE compared_at IS NULL AND opened_at IS NOT NULL"
+                f"SELECT * FROM listings WHERE compared_at IS NULL AND {IS_KNOWN}"  # noqa: S608
                 " AND withdrawn_at IS NULL ORDER BY id LIMIT ?",
                 (limit,),
             ).fetchall()

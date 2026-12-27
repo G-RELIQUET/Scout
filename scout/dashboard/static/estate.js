@@ -175,7 +175,7 @@ export function origin(card) {
 /** Of a property, or of one of its listings: why Scout knows little of it, or no longer. */
 export const troubles = (one) =>
   [
-    !one.opened && "page pas encore lue",
+    !one.opened && (one.channel === "mail" ? "vue dans une alerte" : "page pas encore lue"),
     one.unreadable && "page que Scout n'a pas pu lire",
     !one.online && (one.lost ? "pas revue depuis un mois" : "plus disponible"),
   ].filter(Boolean);
@@ -299,8 +299,11 @@ export async function readOn(read, known, least = 20) {
 
 const PLACE = "scout-place"; // in this tab of the browser only
 
-/** The address of the list that the user comes from. Null when it is not a list. */
+/** The address of the page that the user comes from. Null when nothing was noted there. */
 export const cameFrom = () => JSON.parse(sessionStorage.getItem(PLACE))?.address ?? null;
+
+/** Notes this address before leaving it for a property. A list has more to note: `wayBack`. */
+export const comesFrom = (address) => sessionStorage.setItem(PLACE, JSON.stringify({ address }));
 
 /** Shows a row, and gives it the keyboard. */
 export function reach(line) {

@@ -2,6 +2,7 @@
 
 import asyncio
 import errno
+import io
 import logging
 import mimetypes
 import signal
@@ -10,6 +11,7 @@ import sys
 import threading
 import time
 import webbrowser
+import zipfile
 from collections.abc import Callable, Mapping
 from contextlib import suppress
 from functools import partial
@@ -30,6 +32,7 @@ from scout.core.errors import AlreadyRunningError, DashboardError
 from scout.core.geo import load_towns
 from scout.core.lock import FolderLock, is_held
 from scout.core.paths import Home
+from scout.core.secrets import Keychain
 from scout.core.settings import Settings
 from scout.dashboard.api import install
 from scout.dashboard.api.tools import Tools, Unable
@@ -40,6 +43,8 @@ from scout.store import Store
 log = logging.getLogger(__name__)
 
 STATIC = Path(__file__).parent / "static"
+EXTENSION = Path(__file__).parents[1] / "extension"
+"""What the browser of the user needs to send a page. Given by ``GET /extension.zip``."""
 
 PAGES: Mapping[str, str] = {
     "/": "inbox.html",
@@ -48,6 +53,7 @@ PAGES: Mapping[str, str] = {
     "/recherche": "search.html",
     "/sources": "sources.html",
     "/etat": "status.html",
+    "/ajouter": "add.html",
 }
 """One file per page, in ``STATIC``. They hold no data: ``base.js`` asks the API for it."""
 
@@ -89,6 +95,7 @@ def create_app(tools: Tools, keys: Keys, port: int) -> FastAPI:
     """``PAGES``, ``/static``, the API (``api.install``) and ``Gate`` around it all.
 
     - ``POST /api/session`` with ``{"ticket": "…"}`` answers ``{"key": "…"}``, or 403.
+    - ``GET /extension.zip``, to anybody: as public as the pages, it holds no data either.
     - An unknown address is a 404: a ``Problem`` under ``/api``, else a small French page
       with a link to the first one.
     - No page of documentation, and no list of the routes.
@@ -114,6 +121,11 @@ def create_app(tools: Tools, keys: Keys, port: int) -> FastAPI:
             )
         return _Key(key=key)
 
+    @app.get("/extension.zip")
+    def extension() -> Response:
+        name = 'attachment; filename="extension-scout.zip"'
+        return Response(_zipped(EXTENSION), 200, {"Content-Disposition": name}, "application/zip")
+
     explained = app.exception_handlers[HTTPException]
 
     @app.exception_handler(HTTPException)
@@ -123,8 +135,20 @@ def create_app(tools: Tools, keys: Keys, port: int) -> FastAPI:
         return HTMLResponse(_LOST, error.status_code)
 
     # Not ``add_middleware``: the answer to a crash comes from outside of those.
-    app.middleware_stack = Gate(app.build_middleware_stack(), keys, port)
+    stack = app.build_middleware_stack()
+    app.middleware_stack = Gate(stack, keys, port, tools.store.browsers.holds)
     return app
+
+
+def _zipped(folder: Path) -> bytes:
+    """With a folder around its files: once unzipped, that is what a browser asks for."""
+    held = io.BytesIO()
+    # An installer may give its files no date, that is 1970, which a ZIP can't write.
+    with zipfile.ZipFile(held, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as archive:
+        for file in sorted(folder.iterdir()):
+            if not file.name.startswith("."):  # « .DS_Store »
+                archive.write(file, f"extension-scout/{file.name}")
+    return held.getvalue()
 
 
 async def _page(static: StaticFiles, file: str, request: Request) -> Response:
@@ -215,6 +239,7 @@ def _run(
             loop_is_running=partial(is_held, home.lock),
             web=web,
             brain=asks,
+            vault=Keychain(),
             demo=demo,
         )
         server = uvicorn.Server(

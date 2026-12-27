@@ -46,7 +46,9 @@ class _Line(logging.Formatter):
     converter = time.gmtime
 
     def format(self, record: logging.LogRecord) -> str:
-        return scrub(super().format(record))
+        line = super().format(record)
+        # Some file names are not even text. ``scrub`` would drop their odd signs: show them.
+        return scrub(line.encode(errors="backslashreplace").decode())
 
 
 class _LogFile(RotatingFileHandler):

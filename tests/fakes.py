@@ -4,6 +4,7 @@ import asyncio
 import heapq
 import itertools
 from collections.abc import Mapping
+from copy import copy
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -114,6 +115,28 @@ def misfit(answer: Any, schema: Mapping[str, Any], place: str = "answer") -> str
             (one, schema["properties"][name], f"{place}.{name}") for name, one in answer.items()
         ]
     return next(filter(None, (misfit(*part) for part in parts)), None)
+
+
+class FakeVault(dict[str, str]):
+    """The keychain of the computer. ``locked``: what it says instead of opening."""
+
+    locked: Exception | None = None
+
+    def get(self, name: str) -> str | None:
+        self._open()
+        return super().get(name)
+
+    def put(self, name: str, secret: str) -> None:
+        self._open()
+        self[name] = secret
+
+    def forget(self, name: str) -> None:
+        self._open()
+        self.pop(name, None)
+
+    def _open(self) -> None:
+        if self.locked is not None:
+            raise copy(self.locked)
 
 
 class FakeClock:

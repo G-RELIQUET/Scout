@@ -10,7 +10,7 @@ import pytest
 
 from scout.core.decision import KEPT_CHOICES, Choice, Decision
 from scout.core.errors import SortedAlreadyError
-from scout.core.listing import Fact, Origin
+from scout.core.listing import Channel, Fact, Origin
 from scout.core.pairs import Comparison, Judge, Likeness
 from scout.core.state import SourceInfo, Texts
 from scout.core.verdict import Outcome, Verdict
@@ -890,3 +890,15 @@ def test_a_home_is_not_given_up_while_one_of_its_texts_is_not(store, one, other,
     for _ in range(3):
         store.listings.not_read([other.id])
     assert store.matches.given_up(search_id, [home]) == {home}
+
+
+@pytest.mark.parametrize("channel", Channel)
+def test_a_listing_is_held_against_the_others_once_all_is_known_of_it(store, add, one, channel):
+    """An address says too little, and the page is to come. An alert is all that Scout will have."""
+    store.homes.compared(one, {NANTES}, START)
+    draft = a_listing(options={"channel": channel, "url": None}, price=300_000, living_area=112)
+    bare = store.listings.save(draft, START).listing
+    by_mail = [bare] if channel is Channel.MAIL else []
+    assert store.homes.to_compare(9) == by_mail
+    store.homes.compared(bare, {NANTES}, START)
+    assert store.homes.alike(one, {NANTES}, {NANTES}) == by_mail

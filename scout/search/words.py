@@ -12,7 +12,7 @@ from itertools import pairwise
 
 from scout.core.french import bare
 from scout.core.listing import Fact, Kind, ListingDraft, Origin, SaleForm
-from scout.core.mentions import OUTRIGHT
+from scout.core.mentions import AN_AMOUNT, OUTRIGHT
 from scout.search.sources.text import number
 
 _SPACE = r"[ \u00a0\u202f]++"
@@ -115,6 +115,60 @@ _STARTING_PRICE = re.compile(rf"\bprix{_SPACE}de{_SPACE}d[ée]part\b", re.I)
 """Of an auction. Alone, it may also be the price without the fees of the agency."""
 _WHAT_AN_AGENCY_DOES = re.compile(r"\b(?:ventes|sp[ée]cialis\w{1,9})\b", re.I)
 """« Nos ventes aux enchères », « spécialiste de la vente interactive »."""
+
+
+_ON_REQUEST = re.compile(
+    r"\bprix\b[^\n\d]{0,12}\b(?:demande|consulter|communiqué|précisé|renseigné|nc)\b"
+    r"|\b(?:nous|me)[^\S\n]{1,3}consulter\b",
+    re.I,
+)
+_A_SIZE = re.compile(
+    r"""
+    [0-9] [ ]? (?: m [ ]? (?: ² | 2(?![0-9]) | \ufffd ) | m(?:[èe]tres?)? [ ] carr | hectares? \b
+      | ha \b | ares? \b )
+    | \b (?: [0-9]{1,2} | une | deux | trois | quatre | cinq | six | sept | huit | neuf | dix )
+      [ ] (?: (?: belles? | grandes? | petites? | vraies? ) [ ] )?
+      (?: pi.ces? \b (?! [ ] (?: jointe | justificativ | d.identit ) ) | chambres? \b )
+    | \b [tf] [ ]? [1-9] \b (?! [ ] 20[0-9]{2} ) | \b studio \b  # « T4 2026 » is a quarter
+    """,
+    re.I | re.X,
+)
+_OF_A_SALE = re.compile(
+    r"""
+    \b (?: vendre | vends | vendue?s? | (?<! g[ée]n[ée]rales[ ]de[ ] ) ventes? | acqu[ée]reurs?
+      | dpe | (?: classe | [ée]tiquette | performance | consommation ) s? [ ] [ée]nerg\w{1,9}
+      | g[ée]orisques | fai | frais [ ] d.agence
+      | honoraires? [ ] (?: d.agence | inclus | compris | charge | [àa] [ ] la [ ] charge ) ) \b
+    """,
+    re.I | re.X,
+)
+"""Not « agence », « honoraires » nor « mandat » alone: a bank and a doctor write them too."""
+
+
+def price_on_request(text: str) -> bool:
+    """« Prix sur demande », « nous consulter »: why an offer gives none."""
+    return _ON_REQUEST.search(text) is not None
+
+
+def may_be_an_offer(text: str, *, expected: bool = False) -> bool:
+    """Whether these words may be those of a home for sale: a price, or the reason why there is
+    none, a size, and a word that hardly any other page than that of a sale holds.
+
+    A slip may send the page of a mailbox or of a bank: it lacks one of the three, and nobody
+    reads it. ``expected``: when it is no slip, for a text pasted by hand or the address of a
+    listing, a price and « maison » are enough.
+    """
+    line = " ".join(text.split())
+    has_price = (
+        AN_AMOUNT.search(line)
+        or price_on_request(line)
+        or any(said.search(line) for said in OUTRIGHT.values())
+    )
+    if not has_price:
+        return False
+    if expected:
+        return bool(_A_SIZE.search(line) or _A_HOME.search(line))
+    return bool(_A_SIZE.search(line) and _OF_A_SALE.search(line))
 
 
 def with_words(draft: ListingDraft, kind: Kind | None) -> ListingDraft:

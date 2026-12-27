@@ -16,7 +16,8 @@ from scout.core.criteria import (
 )
 from scout.core.geo import Towns, load_towns
 from scout.core.listing import Channel, Fact, Kind, ListingDraft, Origin
-from scout.search.rules import highest_price, nowhere, scope_of, zone_of
+from scout.core.scope import zone_of
+from scout.search.rules import highest_price, nowhere, scope_of
 from scout.search.sources.base import Target
 from tests.fakes import NANTES, a_search
 

@@ -25,7 +25,7 @@ LIMITS: Mapping[str, tuple[float, float]] = {
     "parking_spaces": (0, 1_000),
     "floor": (-5, 100),
     "year_built": (1000, 2100),
-    "price": (1, 1_000_000_000),
+    "price": (1_000, 1_000_000_000),  # not the « 279 » of « 279 500 € »
 }
 """Beyond, it isn't a home, or not the right figure."""
 

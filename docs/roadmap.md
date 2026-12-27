@@ -9,7 +9,7 @@ Chaque jalon livre quelque chose d'utilisable et se termine par une validation.
 | 2. Collecte | Cinq réseaux d'agences en base, sans IA | Écrit, en essai |
 | 3. Tableau de bord | Régler sa recherche et trier | Écrit, en essai |
 | 4. Lecture par Claude | Descriptions lues, notes expliquées | Écrit, en essai |
-| 5. Grands portails | Leboncoin, SeLoger et autres, par alertes e-mail et par extension | À venir |
+| 5. Grands portails | Leboncoin, SeLoger et autres, par alertes e-mail et par extension | Écrit, en essai |
 | 6. Couverture maximale | Dix-sept réseaux, les agences locales, doublons regroupés | Écrit, en essai |
 | 7. Données publiques | Prix du marché, risques, temps de trajet, carte | À venir |
 | 8. Version 1.0 | Installation sans terminal | À venir |
@@ -24,7 +24,7 @@ Chaque jalon livre quelque chose d'utilisable et se termine par une validation.
 
 Les jalons 2 et 3 avancent en même temps : ils ne se rejoignent que par la base et le vocabulaire commun. Les jalons 5, 6 et 7 aussi. Chacun garde sa propre validation.
 
-À l'intérieur d'un jalon, le travail se divise en lots qui ne touchent pas aux mêmes fichiers. Une source d'annonces, un lecteur d'alerte ou une page du tableau de bord forme un lot : c'est aussi la bonne taille pour une première contribution.
+À l'intérieur d'un jalon, le travail se divise en lots qui ne touchent pas aux mêmes fichiers. Une source d'annonces, un lecteur de sites d'agences ou une page du tableau de bord forme un lot : c'est aussi la bonne taille pour une première contribution.
 
 ## Jalon 0. Cadrage
 
@@ -110,8 +110,8 @@ Safti ouvre la voie : ville et date dans le plan de site, données complètes su
 
 - Lecture d'une [adresse e-mail dédiée](sources.md#alertes-e-mail-et-accès-à-la-messagerie), en lecture seule.
 - Lecture des alertes de Leboncoin, SeLoger, PAP et Bien'ici.
-- Extension pour Chrome et Firefox : un clic envoie l'annonce affichée.
-- Ajout d'une annonce par copier-coller.
+- Extension : un clic envoie l'annonce affichée. Pour Chrome, Edge et les navigateurs qui en dérivent ; pour Firefox, une fois signée ([jalon 8](#jalon-8-version-10)).
+- Ajout d'une annonce par copier-coller, avec n'importe quel navigateur.
 - Guides illustrés : créer ses alertes, installer l'extension.
 
 **Fini quand**

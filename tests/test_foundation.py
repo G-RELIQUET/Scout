@@ -199,8 +199,8 @@ async def deaf():
             await asyncio.sleep(3600)
 
 hour = timedelta(hours=1)
-task = loop.Task(name="sourde", label="Sourde", every=hour, at_most=hour, run=deaf)
-service.tasks = lambda *_: [task]
+task = loop.Task(name="sites", label="Sourde", every=hour, at_most=hour, run=deaf)
+service.tasks = lambda *_, **__: [task]
 loop.STOP_WITHIN = timedelta(seconds=0.2)
 """
 
@@ -214,7 +214,7 @@ async def stuck():
 
 hour = timedelta(hours=1)
 task = loop.Task(name="bloquée", label="Bloquée", every=hour, at_most=hour, run=stuck)
-service.tasks = lambda *_: [task]
+service.tasks = lambda *_, **__: [task]
 """
 
 NOHUP = """

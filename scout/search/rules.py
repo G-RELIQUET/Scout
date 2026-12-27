@@ -7,7 +7,6 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
-from functools import lru_cache
 from typing import Any, NamedTuple
 
 from scout.core.criteria import (
@@ -20,11 +19,8 @@ from scout.core.criteria import (
     Level,
     NoneOf,
     OneOf,
-    Place,
     Present,
     Search,
-    TravelMode,
-    TravelTime,
     WantedOrRefused,
     Within,
     Words,
@@ -46,13 +42,10 @@ from scout.core.listing import (
     strongest,
 )
 from scout.core.mentions import mention
-from scout.core.scope import Scope, Zone
+from scout.core.scope import Scope, town_at, zone_of
 from scout.core.verdict import Finding, Judgment, Verdict, decide
 from scout.search import reasons
 from scout.search.reasons import Choices, Scale, listed, quoted, rank, storey
-
-SPEED = {TravelMode.CAR: 130, TravelMode.WALK: 6}
-"""Kilometres per hour, never exceeded: enough to bound a travel time until milestone 7."""
 
 _PLURAL = re.compile(r"(?<=\w{3})s\b|(?<=[aeo]u)x\b")  # neither « bus » nor « prix »
 
@@ -85,49 +78,6 @@ def _set(search: Search, key: str) -> Any:
     """The setting of this criterion. None when it is ignored, or not there at all."""
     criterion = search.get(key)
     return criterion.setting if criterion and criterion.level is not Level.IGNORED else None
-
-
-def zone_of(search: Search, towns: Towns) -> Zone:
-    """The kinds and the towns that a search looks at. Outside, a listing doesn't concern it.
-
-    Only required criteria draw it. « Villes » and « Rayon » add up: a town of the
-    list, or a town whose centre is in the circle. The town that holds the centre of the
-    circle always counts: from an address, a small circle may not reach any centre.
-    « Temps de trajet » then removes what is too far to be reached in time, and
-    « Communes exclues » what it names.
-    """
-    settings = {c.key: c.setting for c in search.criteria if c.level is Level.REQUIRED}
-    kinds: frozenset[Kind] = frozenset()
-    if isinstance(kind := settings.get("kind"), OneOf):
-        kinds = frozenset(map(Kind, kind.values))
-
-    named: set[str] | None = None
-    if isinstance(cities := settings.get("cities"), Communes):
-        named = set(towns.reachable([commune.insee for commune in cities.communes]))
-    if isinstance(circle := settings.get("radius"), Within):
-        named = (named or set()) | _around(towns, circle)
-    if isinstance(trip := settings.get("travel_time"), TravelTime):
-        reach = _around(towns, Within(trip.to, SPEED[trip.by] * trip.minutes / 60))
-        named = reach if named is None else named & reach
-    if isinstance(excluded := settings.get("excluded_cities"), Communes):
-        named = (named or set()) - towns.covering([c.insee for c in excluded.communes])
-    return Zone(kinds, frozenset(named or ()))
-
-
-@lru_cache(maxsize=64)
-def _around(towns: Towns, circle: Within) -> frozenset[str]:
-    """Kept: every listing asks again where each search looks."""
-    center = circle.center
-    near = towns.within(center.latitude, center.longitude, circle.kilometers)
-    # An address may only name the city that one of these districts belongs to.
-    around = frozenset(town.insee for town in near) | {t.part_of for t in near if t.part_of}
-    home = _home(center, towns)
-    return around | towns.reachable([home.insee]) if home else around
-
-
-def _home(place: Place, towns: Towns) -> Town | None:
-    """The town that holds this point. Without its code, the one whose centre is the closest."""
-    return towns.get(place.insee or "") or towns.nearest(place.latitude, place.longitude)
 
 
 def judge(search: Search, listing: Listing, towns: Towns, now: datetime) -> Verdict:
@@ -436,7 +386,7 @@ def _radius(asked: Within, case: _Case) -> _Answer | None:
         # A listing in one of its districts may only name the city.
         codes = case.towns.covering([town.insee for town in case.places])
         parts = [away(case.towns.get(code)) for code in codes]
-        home = _home(center, case.towns)
+        home = town_at(center, case.towns)
         if home and home.insee in codes:  # some of it is next to the address
             parts.append(0)
     if not spots or max(spots) > limit >= min([*spots, *parts]):

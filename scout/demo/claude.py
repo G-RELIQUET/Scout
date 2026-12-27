@@ -9,9 +9,16 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from scout.brain import compare_listings, read_listing, score_listing, understand_search
+from scout.brain import (
+    compare_listings,
+    read_alert,
+    read_listing,
+    read_page,
+    score_listing,
+    understand_search,
+)
 from scout.brain.compare_listings import Pair
-from scout.brain.schemas import Reading, Sheet, Weighing
+from scout.brain.schemas import PageRead, Reading, Sheet, Weighing
 from scout.brain.score_listing import Home
 from scout.core.clock import Clock
 from scout.core.criteria import Level
@@ -66,7 +73,7 @@ class StandIn:
 
     @property
     def reader(self) -> Reader:
-        return Reader(self._read, self._compare, self._weigh)
+        return Reader(self._read, self._compare, self._weigh, self._page, self._cards)
 
     async def _read(self, sheets: Sequence[Sheet]) -> Mapping[int, Reading]:
         await self._think(read_listing.TASK, self._models.reading_model, len(sheets), 1_500)
@@ -82,6 +89,15 @@ class StandIn:
             place: Weighing(tuple(_opinion(wish, home.sheet) for wish in wishes), _sentence(home))
             for place, home in enumerate(homes)
         }
+
+    async def _page(self, text: str) -> PageRead | None:
+        await self._think(read_page.TASK, self._models.reading_model, 1, 1_500)
+        found = _seen_in(text)
+        return found if {"price", "living_area"} & {fact.name for fact in found.facts} else None
+
+    async def _cards(self, texts: Sequence[str]) -> Mapping[int, PageRead]:
+        await self._think(read_alert.TASK, self._models.reading_model, len(texts), 400)
+        return dict(enumerate(map(_seen_in, texts)))
 
     async def ask(self, task: str, prompt: str, *, model: str, **_: Any) -> Any:
         """As ``Brain.ask``, for the dashboard: the sentence of the user is the question."""
@@ -114,6 +130,36 @@ def _facts(sheet: Sheet) -> list[Fact]:
             figure = int(re.sub(r"\D", "", said[1])) if value is None else value
             found.setdefault(name, Fact(name, figure, Origin.TEXT, said[0]))
     return list(found.values())
+
+
+_FIGURES_OF_A_HOME = {
+    "price": r"(\d{1,3}(?:[\s.]?\d{3}){1,2}) ?(?:€|euros)",
+    "living_area": r"(\d{2,3}) ?m[²2]",
+    "rooms": r"(\d{1,2}) ?pièces?|\b[TF](\d)\b",
+    "bedrooms": r"(\d{1,2}) ?chambres?",
+}
+_TOWN = re.compile(r"((?-i:[A-ZÉÈ])[\w'’ -]{1,40}?) ?\(?(\d{5})\b\)?")
+
+
+def _seen_in(text: str) -> PageRead:
+    """What the listing that the user has pasted says of its home."""
+    found = [Fact("kind", kind, Origin.TEXT, word) for word, kind in _named(text)]
+    for name, words in _FIGURES_OF_A_HOME.items():
+        if said := re.search(words, text, re.I):
+            figure = next(filter(None, said.groups()))
+            found.append(Fact(name, int(re.sub(r"\D", "", figure)), Origin.TEXT, said[0]))
+    if town := _TOWN.search(text):
+        found += [Fact("city", town[1].strip(), Origin.TEXT, town[0])]
+        found += [Fact("postcode", town[2], Origin.TEXT, town[0])]
+    known = frozenset(fact.name for fact in found)
+    title = next(filter(None, map(str.strip, text.splitlines())), "")[:120]
+    return PageRead(title, text, (*found, *_facts(Sheet("", text, known))))
+
+
+def _named(text: str) -> list[tuple[str, Kind]]:
+    """The first kind of home that it speaks of."""
+    said = re.search("|".join(_KINDS), text, re.I)
+    return [(said[0], _KINDS[said[0].lower()])] if said else []
 
 
 def _likeness(pair: Pair) -> Comparison:

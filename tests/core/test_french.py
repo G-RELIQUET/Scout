@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from scout.core.errors import TRIES_AGAIN
 from scout.core.french import (
     about,
     clock_time,
@@ -13,7 +14,9 @@ from scout.core.french import (
     number,
     percent,
     when,
+    without_promise,
 )
+from scout.search.mail import imap
 
 PARIS = ZoneInfo("Europe/Paris")
 
@@ -152,3 +155,20 @@ def test_units():
 )
 def test_what_a_site_says_follows_its_name(sentence, text):
     assert about("Safti", sentence) == text
+
+
+@pytest.mark.parametrize("problem", imap._WRONG_AT.values(), ids=imap._WRONG_AT)
+def test_a_mail_provider_keeps_the_capital_of_its_name(problem):
+    assert about("Boîte aux alertes", problem) == f"Boîte aux alertes : {problem}"
+
+
+@pytest.mark.parametrize(
+    ("problem", "text"),
+    [
+        (f"Ce site ne répond pas. {TRIES_AGAIN}", "Ce site ne répond pas."),
+        (f"Une panne. {TRIES_AGAIN} Si elle dure, écrivez.", "Une panne. Si elle dure, écrivez."),
+        ("Ce site a changé.", "Ce site a changé."),
+    ],
+)
+def test_nobody_promises_what_a_stopped_scout_will_not_do(problem, text):
+    assert without_promise(problem) == text

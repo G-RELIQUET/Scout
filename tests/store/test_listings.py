@@ -407,6 +407,156 @@ def test_a_price_that_changes_in_the_list_counts_until_the_page_is_read_again(li
     assert (read.known.price, listings.known("exemple")["A1"].listed_price) == (328_000, 330_000)
 
 
+@pytest.mark.parametrize(
+    "way",
+    [
+        "https://www.agence.example/annonces/A1",
+        "http://agence.example/annonces/A1/",
+        "https://AGENCE.example/annonces/A1",
+    ],
+)
+def test_a_listing_is_found_by_its_address_however_it_is_written(listings, way):
+    saved = listings.save(FULL, START).listing
+    assert listings.at(way) == [saved]
+
+
+@pytest.mark.parametrize(
+    "way",
+    [
+        "https://agence.example/annonces/a1",  # for some sites, another page
+        "https://agence.example/annonces/A1?bien=2",
+        "https://agence.example/annonces/A1#/bien/2",
+        "https://autre.example/annonces/A1",
+        "https://[agence.example/annonces/A1",
+        "",
+    ],
+)
+def test_another_address_leads_to_no_listing(listings, way):
+    listings.save(FULL, START)
+    listings.save(BARE, START)  # without any address
+    assert listings.at(way) == []
+
+
+def test_a_site_may_tell_its_pages_apart_by_what_follows_the_sign(listings):
+    one, two = (
+        listings.save(
+            replace(FULL, external_id=name, url=f"https://agence.example/#/bien/{name}"), START
+        ).listing
+        for name in ("12", "34")
+    )
+    assert listings.at("http://www.agence.example/#/bien/12") == [one]
+    assert listings.at("https://agence.example/#/bien/34") == [two]
+
+
+def test_of_two_listings_at_the_same_address_the_one_online_comes_first(listings):
+    new = listings.save(replace(FULL, external_id="A2"), START).listing
+    old = listings.save(FULL, START, whole_page=True).listing
+    found = [one.id for one in listings.at(FULL.url)]
+    assert found == [old.id, new.id], "the first one says the most"
+    listings.withdraw([old.id], LATER)
+    assert [one.id for one in listings.at(FULL.url)] == [new.id, old.id]
+
+
+def sent_from(address: str, name: str) -> ListingDraft:
+    return replace(FULL, external_id=name, url=address, channel=Channel.EXTENSION)
+
+
+def test_a_page_sent_before_its_site_was_read_takes_its_name_there(listings):
+    """The home would be shown twice, and the user has sorted it already."""
+    sent = listings.save(sent_from("https://www.agence.example/annonces/A1/", "/a"), START)
+    listed = listings.save(replace(BARE, url=FULL.url), LATER)
+    assert (listed.is_new, listed.listing.id) == (False, sent.listing.id)
+    assert (listed.listing.external_id, listed.listing.channel) == (BARE.external_id, Channel.SITE)
+    assert listed.listing.first_seen_at == START
+    assert listed.listing.title == FULL.title
+    assert listings.find(FULL.source, "/a") is None
+
+
+@pytest.mark.parametrize(
+    "names, source",
+    [
+        (["/a", "b2"], FULL.source),  # the site has a single address for all of its homes
+        (["/a"], "autre"),
+    ],
+)
+def test_no_other_listing_takes_the_name_of_a_page(listings, names, source):
+    for name in names:
+        listings.save(sent_from(FULL.url, name), START)
+    listed = listings.save(replace(BARE, url=FULL.url, source=source), LATER)
+    assert listed.is_new
+    assert [one.external_id for one in listings.at(FULL.url)][: len(names)] == names
+
+
+def test_two_listings_of_a_site_never_become_one(listings):
+    listings.save(FULL, START)
+    assert listings.save(replace(FULL, external_id="A2"), START).is_new
+
+
+def test_the_listings_of_a_site_are_found_by_their_price_now(listings):
+    def add(name, price, source="exemple", moment=START):
+        facts = (Fact("price", price, FIELD),)
+        draft = replace(BARE, source=source, external_id=name, facts=facts)
+        return listings.save(draft, moment).listing
+
+    first, sold = add("A1", 300_000), add("A2", 300_000)
+    add("A3", 1_300_000)
+    add("A1", 300_000, "autre")
+    listings.close(sold.id, START)
+    assert [one.id for one in listings.at_the_price("exemple", 300_000)] == [first.id]
+    add("A1", 280_000, moment=LATER)
+    assert listings.at_the_price("exemple", 300_000) == []
+    assert [one.id for one in listings.at_the_price("exemple", 280_000)] == [first.id]
+
+
+def test_a_listing_may_change_its_name_and_nothing_else(listings):
+    known = listings.save(FULL, START).listing
+    listings.rename(known.id, "B7")
+    assert listings.find("exemple", "A1") is None
+    assert listings.find("exemple", "B7") == replace(known, external_id="B7")
+
+
+@pytest.mark.parametrize(
+    "first, opened, then, whole, kept",
+    [
+        (Channel.MAIL, False, Channel.EXTENSION, True, Channel.EXTENSION),
+        (Channel.EXTENSION, True, Channel.MAIL, False, Channel.EXTENSION),
+        (Channel.EXTENSION, True, Channel.SITE, False, Channel.SITE),
+        (Channel.MAIL, False, Channel.MAIL, False, Channel.MAIL),
+        (Channel.PASTE, True, Channel.EXTENSION, True, Channel.EXTENSION),
+    ],
+)
+def test_a_listing_comes_by_whoever_says_the_most_of_it(listings, first, opened, then, whole, kept):
+    listings.save(replace(FULL, channel=first), START, whole_page=opened)
+    saved = listings.save(replace(BARE, channel=then), LATER, whole_page=whole).listing
+    assert (saved.channel, saved.url) == (kept, FULL.url)
+
+
+def test_scout_opens_what_a_site_lists_and_nothing_else(store):
+    """The same site may have sent an alert, and the user one of its pages."""
+    listings = store.listings
+    for number, channel in enumerate(Channel):
+        for opened in (False, True):
+            draft = replace(FULL, external_id=f"{channel}-{opened}", channel=channel)
+            saved = listings.save(draft, START + timedelta(minutes=number), whole_page=opened)
+            decision = Decision(choice=Choice.TO_CONTACT, decided_at=START)
+            store.decisions.save(saved.listing.property_id, decision)
+    much_later = START + timedelta(days=9)
+    asked = [
+        *listings.unopened("exemple"),
+        *listings.to_follow("exemple", much_later),
+        *listings.last_read("exemple", 9),
+    ]
+    assert [one.external_id for one in asked] == ["site-False", "site-True", "site-True"]
+
+
+def test_a_survey_knows_what_the_user_sent(listings):
+    for channel in Channel:
+        listings.save(replace(FULL, external_id=channel, channel=channel), START)
+    assert {name: one.channel for name, one in listings.known("exemple").items()} == {
+        channel: channel for channel in Channel
+    }
+
+
 def test_a_survey_compares_with_everything_the_source_gave(listings):
     kept = listings.save(FULL, START).listing
     gone = listings.save(replace(BARE, external_id="B2"), START).listing
@@ -512,6 +662,54 @@ def test_a_sale_that_fell_through_is_looked_at_again_after_a_week(listings):
     listings.save(FULL, back, whole_page=True)
     listings.still_online([listing.id], back + timedelta(hours=2))
     assert listings.get(listing.id).opened_at == back, "it is open and stays so"
+
+
+@pytest.mark.parametrize("channel", [Channel.MAIL, Channel.EXTENSION, Channel.PASTE])
+def test_what_scout_never_opens_comes_back_with_all_that_it_said(listings, channel):
+    """A sale fell through, and an alert tells of the home again. Scout opens no page of a big
+    site: to be opened again would mean to lose what the user sent of it."""
+    listing = listings.save(replace(FULL, channel=channel), START, whole_page=True).listing
+    listings.close(listing.id, LATER)
+    listings.still_online([listing.id], LATER + timedelta(days=6))
+    assert listings.get(listing.id).withdrawn_at == LATER
+    listings.still_online([listing.id], LATER + timedelta(days=8))
+    back = listings.get(listing.id)
+    assert (back.withdrawn_at, back.closed_at) == (None, None)
+    assert (back.opened_at, back.facts) == (listing.opened_at, listing.facts)
+
+
+def test_what_scout_never_opened_and_may_not_open_is_not_left_alone_for_a_month(listings):
+    """The home of an alert, said sold by the next one: nothing says that it was never for sale."""
+    listing = listings.save(replace(FULL, channel=Channel.MAIL), START).listing
+    assert listing.opened_at is None
+    listings.close(listing.id, LATER)
+    listings.still_online([listing.id], LATER + timedelta(days=8))
+    assert listings.get(listing.id).withdrawn_at is None
+
+
+def test_a_home_shown_for_sale_after_it_was_said_sold_is_for_sale_again(listings):
+    listing = listings.save(FULL, START, whole_page=True).listing
+    listings.close(listing.id, LATER)
+    listings.for_sale_again(listing.id, LATER - timedelta(minutes=1))  # it was, before that
+    assert listings.get(listing.id).withdrawn_at == LATER
+    listings.for_sale_again(listing.id, LATER + timedelta(minutes=1))
+    back = listings.get(listing.id)
+    assert (back.withdrawn_at, back.closed_at) == (None, None)
+    assert back.opened_at == listing.opened_at
+    listings.still_online([listing.id], LATER + timedelta(hours=1))
+    assert listings.get(listing.id).withdrawn_at is None
+
+
+def test_a_home_shown_for_sale_that_nobody_said_sold_stays_as_it_is(listings):
+    gone, online = (
+        listings.save(replace(FULL, external_id=name), START, whole_page=True).listing
+        for name in ("A1", "A2")
+    )
+    listings.withdraw([gone.id], LATER)
+    for listing in (gone, online):
+        before = listings.get(listing.id)
+        listings.for_sale_again(listing.id, LATER + timedelta(days=1))
+        assert listings.get(listing.id) == before
 
 
 def test_a_home_sold_since_the_first_look_is_left_alone_for_a_month(listings):
@@ -651,6 +849,19 @@ def test_claude_reads_what_may_interest_the_user_the_news_first(store, add):
     store.listings.save(bare, LATER)
     assert unread(store) == [one.external_id for one in (recent, old, stock)]
     assert len(store.listings.unread(2)) == 2
+
+
+@pytest.mark.parametrize(
+    ("changes", "is_read"),
+    [({}, True), ({"description": ""}, False), ({"channel": Channel.SITE}, False)],
+)
+def test_claude_reads_the_sentences_of_an_alert(store, add, changes, is_read):
+    """Scout never opens its page: nothing more is to be waited for."""
+    alert = replace(FULL, external_id="alert", channel=Channel.MAIL, facts=())
+    home = store.listings.save(replace(alert, **changes), START).listing.property_id
+    search = store.searches.all()[0].id
+    store.matches.save(search, {home: Verdict(Outcome.TO_CHECK, ())}, START)
+    assert unread(store) == ["alert"] * is_read
 
 
 @pytest.mark.parametrize("choice", list(Choice))
