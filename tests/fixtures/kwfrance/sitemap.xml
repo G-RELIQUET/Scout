@@ -1,0 +1,29 @@
+<?xml version='1.0' encoding='utf-8'?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://www.kwfrance.com</loc>
+    <priority>0.9</priority>
+    <changefreq>weekly</changefreq>
+    <xhtml:link href="https://www.kwfrance.com/fr" hreflang="fr" rel="alternate" />
+    <xhtml:link href="https://www.kwfrance.com/en" hreflang="en" rel="alternate" />
+  </url>
+  <url><loc>https://www.kwfrance.com/conseiller/camille-exemple,9901</loc></url>
+  <url><loc>https://www.kwfrance.com/vendu</loc></url>
+  <url><loc>https://www.kwfrance.com/vente/maison</loc></url>
+  <url><loc>https://www.kwfrance.com/vente/maison/saint-nazaire/44600</loc></url>
+  <url>
+    <loc>https://www.kwfrance.com/vente/appartement-t3-3-pieces-angers-49000,VA99001</loc>
+    <priority>0.5</priority>
+    <changefreq>weekly</changefreq>
+    <xhtml:link href="https://www.kwfrance.com/fr/vente/appartement-t3-3-pieces-angers-49000,VA99001" hreflang="fr" rel="alternate" />
+    <xhtml:link href="https://www.kwfrance.com/en/sale/apartment,VA99001" hreflang="en" rel="alternate" />
+  </url>
+  <url><loc>https://www.kwfrance.com/vente/,VA99002</loc></url>
+  <url><loc>https://www.kwfrance.com/vente/fonds-de-commerce-restaurant-bar-angers-49000,VF99001</loc></url>
+  <url><loc>https://www.kwfrance.com/vente/immeuble-257-50-m2-nantes-44000,VI99001</loc></url>
+  <url><loc>https://www.kwfrance.com/vente/maison-mitoyenne-1-cote-5-pieces-saint-nazaire-44600,VM99001</loc></url>
+  <url><loc>https://www.kwfrance.com/vente/stationnement-garage-saint-nazaire-44600,VS99001</loc></url>
+  <url><loc>https://www.kwfrance.com/vente/terrain-constructible-650-00-m2-guerande-44350,VT99001</loc></url>
+  <url><loc>https://www.kwfrance.com/viager/maison-4-pieces-saint-nazaire-44600,GM99001</loc></url>
+  <url><loc>https://www.kwfrance.com/location/maison-4-pieces-saint-nazaire-44600,LM99001</loc></url>
+</urlset>

@@ -40,11 +40,12 @@ class Runs:
                 (to_text(now), RunOutcome.INTERRUPTED),
             ).rowcount
 
-    def latest(self, limit: int = 20) -> list[Run]:
-        """Most recent first, unfinished ones included."""
+    def latest(self, limit: int = 20, task: str | None = None) -> list[Run]:
+        """Most recent first, unfinished ones included. ``task``: only those of this one."""
         with self._database.read() as connection:
             rows = connection.execute(
-                "SELECT * FROM runs ORDER BY id DESC LIMIT ?", (limit,)
+                "SELECT * FROM runs WHERE task = ifnull(?, task) ORDER BY id DESC LIMIT ?",
+                (task, limit),
             ).fetchall()
         return [_run(row) for row in rows]
 

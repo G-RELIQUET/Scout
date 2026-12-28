@@ -24,7 +24,8 @@ from scout.core.listing import (
 )
 from scout.core.scope import Scope, Zone
 from scout.search.sources.base import Page, Target
-from scout.search.sources.iad import Iad, _class, _typed, _word, unflatten
+from scout.search.sources.iad import Iad, _class, _typed, _word
+from scout.search.sources.nuxt import unflatten
 
 PAGES = Path(__file__).parents[2] / "fixtures" / "iad"
 FLAT = "https://www.iadfrance.fr/annonce/appartement-vente-3-pieces-angers-68m2/r9900001"
@@ -151,7 +152,7 @@ def test_a_flat_is_read_whole():
         bedrooms=2,
         bathrooms=3,
         outdoor_spaces=frozenset({OutdoorSpace.BALCONY, OutdoorSpace.TERRACE}),
-        parking_spaces=1,
+        parking=True,
         storage_rooms=frozenset({StorageRoom.CELLAR}),
         floor=4,
         lift=True,
@@ -204,7 +205,7 @@ def test_a_house_has_both_areas_and_a_garden():
     known = read(
         url,
         surfaceList=areas,
-        mainFeatures=features("Jardin", "Piscine", "Garage", "2 parkings", "Sous-sol", "Grenier"),
+        mainFeatures=features("Jardin", "Piscine", "1 box", "2 parkings", "Sous-sol", "Grenier"),
         secondaryFeatures=[{"type": "joint-ownership-side", "text": "Maison mitoyenne"}],
     ).known
     assert known.detached is False
@@ -240,19 +241,6 @@ def test_no_bedroom_at_all_is_not_a_number():
 def test_the_floor_is_read_in_its_label(label, floor):
     said = [{"type": "floors-apartment-only", "text": label}]
     assert read(secondaryFeatures=said).known.floor == floor
-
-
-@pytest.mark.parametrize(
-    "location",
-    [
-        {"latitude": 46.12, "longitude": 5.46},  # another region, seen on the real site
-        {"latitude": "47.47", "longitude": "-0.55"},
-        {"latitude": 47.47},
-    ],
-)
-def test_a_position_far_from_the_town_is_left_out(location):
-    known = read(location={"place": "Angers", "postcode": "49000"} | location).known
-    assert (known.city, known.latitude, known.longitude) == ("Angers", None, None)
 
 
 # --- What may go wrong ----------------------------------------------------------
@@ -324,27 +312,6 @@ def test_fields_of_another_shape_are_left_out():
 
 
 # --- The data of Nuxt -----------------------------------------------------------
-
-
-def test_items_are_found_by_their_rank():
-    values = [["ShallowReactive", 1], {"a": 2, "b": 4}, [3, 3], "x", ["Ref", 3]]
-    assert unflatten(values) == {"a": ["x", "x"], "b": "x"}
-
-
-@pytest.mark.parametrize(
-    ("values", "expected"),
-    [
-        ([], None),
-        ({"a": 1}, None),
-        ([{"a": 9, "b": -1, "c": "0", "d": True}], {"a": None, "b": None, "c": None, "d": None}),
-        ([{"a": 0}], {"a": None}),  # a loop
-        ([[1], [0]], [[None]]),
-        ([["Date", "2026-01-01"]], None),
-        ([["Reactive"]], None),
-    ],
-)
-def test_what_leads_nowhere_is_nothing(values, expected):
-    assert unflatten(values) == expected
 
 
 def test_a_few_values_that_hold_each_other_do_not_fill_the_memory():

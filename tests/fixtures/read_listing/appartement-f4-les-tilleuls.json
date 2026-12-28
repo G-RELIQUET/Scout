@@ -1,0 +1,36 @@
+{
+ "id": "appartement-f4-les-tilleuls",
+ "title": "Appartement F4 Les Tilleuls",
+ "description": "Agence de la Gare. Résidence LES TILLEULS, au 7ème étage, F4 de 81 m² avec balcon, offrant séjour, cuisine aménagée, trois chambres, salle de bains, wc. Stationnement collectif non attribué. Deux ascenseurs. Charges : 690 € par trimestre (chauffage, eau froide, gardien). À rafraîchir. Vue dégagée plein sud. Cave n° 31. Classe énergie D. Libre au 1er juillet, actuellement occupé par un locataire ayant donné congé. Idéal famille, écoles au pied de la résidence.\n\nLe quartier a tout pour plaire : marché couvert le jeudi et le dimanche, trois écoles, collège à 600 m, médiathèque, piscine municipale et terrain de football. Un grand parc de 4 hectares avec étang et parcours de santé se trouve à cinq minutes à pied. Le bus 12 rejoint la gare en un quart d'heure, et l'accès à la rocade est immédiat. Un parking relais gratuit de 200 places facilite la vie de ceux qui travaillent en ville.\n\nDocument non contractuel. Barème d'honoraires affiché en agence : 5 % TTC jusqu'à 200 000 €, 4 % au-delà, forfait de 3 500 € pour un garage, un box ou une cave vendus seuls. Carte professionnelle délivrée par la chambre de commerce, garantie financière de 120 000 €, médiateur de la consommation désigné. Vos données servent uniquement à traiter votre demande et sont effacées après trois ans.",
+ "fields": {},
+ "says": {
+  "floor": 7,
+  "rooms": 4,
+  "living_area": 81.0,
+  "outdoor_spaces": [
+   "balcony"
+  ],
+  "bedrooms": 3,
+  "bathrooms": 1,
+  "lift": true,
+  "condo_fees": 2760,
+  "condition": "to_refresh",
+  "views": [
+   "open"
+  ],
+  "orientations": [
+   "south"
+  ],
+  "storage_rooms": [
+   "cellar"
+  ],
+  "energy_class": "D"
+ },
+ "open": [
+  "heating",
+  "newness",
+  "parking_spaces",
+  "sale_forms"
+ ],
+ "checked": false
+}

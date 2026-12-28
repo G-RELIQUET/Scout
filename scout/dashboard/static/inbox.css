@@ -6,6 +6,11 @@
   justify-items: start;
   margin-bottom: var(--s5);
 }
+.title {
+  align-items: center;
+  width: 100%;
+  margin: 0;
+}
 /* The search, as large as a second title: this is what the page answers. */
 .wanted {
   display: grid;
@@ -43,9 +48,13 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--s4);
+
+  & .slot {
+    flex: 1; /* the two ways stay together at the end */
+  }
 }
 @media (width < 36rem) {
-  .told > .button {
+  :is(.title, .told) > .button {
     flex: none;
     width: 2.75rem;
     padding: 0;
@@ -61,7 +70,7 @@
 }
 /* A finger has no keys. */
 @media (hover: none) and (pointer: coarse) {
-  .told > .button {
+  .told > button {
     display: none;
   }
 }

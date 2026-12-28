@@ -1,6 +1,6 @@
-"""Rules for every test: no network, no ``claude``, never the user's own data.
+"""Rules for every test: no network, no ``claude``, no keychain, never the user's own data.
 
-The first two are set once for the whole run, before any test is collected.
+The first three are set once for the whole run, before any test is collected.
 ``pytest.fail`` is not an ``Exception``: no ``except Exception`` can hide it.
 """
 
@@ -97,6 +97,10 @@ def _checked_process(self: subprocess.Popen, args: Any, *rest: Any, **options: A
         pytest.fail("a test tried to run the real claude command")
     _start_process(self, args, *rest, **options)
 
+
+# Read by ``keyring`` when it is first used, in the programs that a test starts too: the real
+# keychain would keep an invented password, or put a question on the screen.
+os.environ["PYTHON_KEYRING_BACKEND"] = "keyring.backends.fail.Keyring"
 
 socket.socket.connect = _checked_connect
 socket.socket.connect_ex = _checked_connect_ex

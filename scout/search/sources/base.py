@@ -53,8 +53,24 @@ class Fetch(Protocol):
         """
         ...
 
+    async def results(self, url: str) -> Page:
+        """A page that shows several listings: those of a town, or a part of the whole list.
+
+        For a site that publishes no file, or whose files don't say enough. It counts in the
+        daily limit, and fails like ``page``.
+        """
+        ...
+
     def pages_left(self) -> int:
-        """How many pages may still be opened today."""
+        """How many pages may still be opened today, of both sorts."""
+        ...
+
+    def results_left(self) -> int:
+        """How many of them may be pages of results: half of the day at most.
+
+        The other half is for the listings found there. To be asked before a search is begun:
+        one that takes several pages may go beyond.
+        """
         ...
 
 
@@ -72,11 +88,19 @@ class Target:
 
     scope: Scope
     towns: Towns
+    local: bool = False  # for the site of an agency around there
 
     def wants(self, lead: ListingDraft) -> bool:
-        """Whether its page is worth opening. A doubt counts as a yes."""
+        """Whether its page is worth opening. A doubt counts as a yes.
+
+        A listing that names no town is no doubt on the site of a network, which sells all
+        over the country: it is left aside. On the site of a local agency, it is one.
+        """
         known = lead.known
-        return self.scope.may_hold(known.kind, [town.insee for town in self.towns.of(known)])
+        towns = [town.insee for town in self.towns.of(known)]
+        if self.local and not towns:
+            return any(known.kind is None or known.kind in one.kinds for one in self.scope.zones)
+        return self.scope.may_hold(known.kind, towns)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -88,6 +112,9 @@ class Survey:
     leads: tuple[ListingDraft, ...]
     listed: int | None  # listings for sale in the whole list. None when nobody knows
     unplaced: int = 0  # those whose town was not recognised, and that are left aside
+    # Every listing of the whole list, by ``external_id``, wanted or not. For a site whose
+    # addresses say no town: nothing else tells whether a listing already known was looked for.
+    online: frozenset[str] | None = None
 
 
 class Source(Protocol):
@@ -100,6 +127,8 @@ class Source(Protocol):
 
         All or nothing: a file that is missing, unreadable or cut raises a
         ``SourceError``, because a listing absent from a survey is taken for withdrawn.
+        A lead holds all that the list says of it, its price included: a price that changes
+        there is followed without opening the page.
         """
         ...
 
@@ -117,7 +146,8 @@ class Source(Protocol):
         Its facts have ``Origin.FIELD``. What the page does not say is left out, and so
         is what may mean « not filled in »: a box left empty by the agent is not a
         « no ». ``SoldError`` when the page itself says that the property is sold or
-        withdrawn, ``PageGoneError`` when it is another page: that may be the fault of
-        the site. ``SiteChangedError`` when what it relies on is not there any more.
+        withdrawn, ``NoHomeError`` when it is no home for sale. ``PageGoneError`` when it is
+        another page: that may be the fault of the site. ``SiteChangedError`` when what it
+        relies on is not there any more.
         """
         ...

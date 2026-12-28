@@ -1,0 +1,38 @@
+{
+ "id": "detached-stone-farmhouse-pool-1-5-hectares",
+ "title": "Detached stone farmhouse, pool, 1.5 hectares",
+ "description": "A rare find in the rolling countryside near Fontenelle-sur-Ambre, 40 minutes from the airport. This detached stone farmhouse, dating from 1850 and lovingly restored by its British owners, offers 210 m² of living space: farmhouse kitchen with range cooker, dining room, large sitting room with wood burner, study, and one bedroom with en-suite shower room on the ground floor. Upstairs, four further bedrooms and two bathrooms. Oil-fired central heating, septic tank replaced in 2020, double glazing throughout.\n\nOutside: heated saltwater pool (10 x 5 m), south-facing terrace, mature garden, orchard, and 1.5 hectares of pasture in total. Open views across the valley. Large barn with potential for conversion into two gîtes (subject to planning). Carport for three cars.\n\nThe village has a bakery, a primary school and a weekly market. Energy rating: D. Emissions: E. Agency fees paid by the seller.\n\nAbout us: we have been helping international buyers since 2003 and speak English, Dutch and German. Our notary and surveyor partners will guide you through every step, from the preliminary contract to the final deed. Ferry ports are 1 h 15 away and there are direct trains to London from Marcheville. Also on our books this month: a renovated townhouse with roof terrace, a two-bedroom flat with lift by the harbour, and a building plot of 900 m². Viewings by appointment, seven days a week.",
+ "fields": {},
+ "says": {
+  "detached": true,
+  "year_built": 1850,
+  "living_area": 210.0,
+  "bedrooms": 5,
+  "bathrooms": 3,
+  "single_level": true,
+  "heating": [
+   "other",
+   "wood"
+  ],
+  "pool": true,
+  "orientations": [
+   "south"
+  ],
+  "outdoor_spaces": [
+   "terrace"
+  ],
+  "garden": true,
+  "land_area": 15000.0,
+  "views": [
+   "open"
+  ],
+  "parking_spaces": 3,
+  "energy_class": "D",
+  "ghg_class": "E"
+ },
+ "open": [
+  "condition",
+  "newness"
+ ],
+ "checked": false
+}

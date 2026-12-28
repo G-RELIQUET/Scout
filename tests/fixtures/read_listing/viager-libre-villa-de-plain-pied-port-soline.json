@@ -1,0 +1,33 @@
+{
+ "id": "viager-libre-villa-de-plain-pied-port-soline",
+ "title": "VIAGER LIBRE - Villa de plain-pied - Port-Soline",
+ "description": "Rare : viager LIBRE, vous emménagez tout de suite ! Vendu par une dame de 84 ans installée chez sa fille. Bouquet : 120 000 € FAI. Rente mensuelle : 890 €, indexée sur l'indice INSEE.\n\nVilla de plain-pied de 1986, 104 m² : séjour-salle à manger avec insert, cuisine ouverte, 3 chambres dont une avec point d'eau, salle de bains, WC séparé, véranda. Garage attenant. Jardin de 480 m² clos de murs, exposé sud et sans vis-à-vis. Chauffage électrique au sol et radiateurs à inertie ; ballon thermodynamique de 2023. Huisseries PVC double vitrage, toit refait en 2015. À 900 m de la plage et du port de plaisance.\n\nComment ça marche ? En viager libre, l'acquéreur dispose du bien dès la signature : il peut l'habiter ou le louer. Il verse la rente jusqu'au décès du vendeur. À l'inverse, en viager occupé, le vendeur reste dans les lieux.\n\nCabinet Duvivier, le viager et la nue-propriété depuis 1998.\n\nCôté loisirs, la plage et la digue se rejoignent à vélo, le port accueille une école de voile et un marché aux poissons chaque matin. Le casino, le cinéma et le centre aquatique animent toute l'année une station qui ne vit pas seulement l'été. Le conservatoire du littoral protège les dunes voisines, où le sentier longe la mer sur 11 km. Compter 2 h 30 de Paris par la route, 1 h 50 par le train.\n\nLes honoraires sont à la charge du vendeur. Les informations sur les risques auxquels ce bien est exposé sont disponibles sur le site Géorisques. Montant estimé des dépenses annuelles d'énergie pour un usage standard établi à partir des prix de l'énergie de l'année 2021. Le présent document n'a pas de valeur contractuelle : les surfaces, descriptions et photographies sont données à titre indicatif et ne sauraient engager la responsabilité de l'agence. Toute visite se fait sur rendez-vous, pièce d'identité demandée.",
+ "fields": {},
+ "says": {
+  "sale_forms": [
+   "life_annuity"
+  ],
+  "single_level": true,
+  "year_built": 1986,
+  "living_area": 104.0,
+  "heating": [
+   "electric",
+   "wood"
+  ],
+  "bedrooms": 3,
+  "bathrooms": 1,
+  "parking_spaces": 1,
+  "garden": true,
+  "garden_area": 480.0,
+  "orientations": [
+   "south"
+  ],
+  "views": [
+   "not_overlooked"
+  ]
+ },
+ "open": [
+  "newness"
+ ],
+ "checked": false
+}

@@ -13,6 +13,7 @@ from scout.core.state import (
     RequestPurpose,
     SourceInfo,
     SourceStatus,
+    Texts,
 )
 from tests.fakes import START
 
@@ -73,12 +74,14 @@ def test_a_site_shows_all_that_is_known_of_it(shown, add, store):
         "enabled": True,
         "status": "working",
         "problem": None,
+        "reserve": None,
         "paused_until": None,
         "tried_at": "2026-12-23T09:00:00Z",
         "surveyed_at": "2026-12-23T09:00:00Z",
         "listed": 5200,
         "unplaced": 12,
         "online": 2,
+        "progress": None,
         "pages_today": 1,
         "pages_limit": 200,
     }
@@ -88,8 +91,27 @@ def test_a_site_never_read_says_nothing_yet(shown):
     site = shown()["atlas"]
     assert (site["status"], site["online"], site["pages_today"]) == ("new", 0, 0)
     assert {name for name, value in site.items() if value is None} == {
-        *("problem", "paused_until", "tried_at", "surveyed_at", "listed", "unplaced")
+        *("problem", "reserve", "paused_until", "tried_at", "surveyed_at", "listed", "unplaced"),
+        "progress",
     }
+
+
+def test_a_site_read_town_by_town_says_how_far_it_is(shown, store):
+    towns = [f"maison {number}" for number in range(3)]
+    store.town_pages.want("atlas", towns)
+    assert shown()["atlas"]["progress"] == 0
+    for percent, town in zip((33, 66, None), towns, strict=True):
+        store.town_pages.read("atlas", town, START, address="https://atlas.example/1", found=0)
+        assert shown()["atlas"]["progress"] == percent
+    assert shown()["zénith"]["progress"] is None
+
+
+def test_a_site_tells_what_it_asks_about_its_texts(shown, store):
+    store.sources.lets("atlas", Texts.NOT_BY_AI)
+    store.sources.lets("zénith", Texts.EXTRACT)
+    sites = shown()
+    assert "pas lus par une IA" in sites["atlas"]["reserve"]
+    assert "que le début" in sites["zénith"]["reserve"]
 
 
 def test_a_site_that_refuses_says_until_when_it_is_left_alone(shown, store):
@@ -157,6 +179,13 @@ def test_the_journal_says_what_was_asked_and_how_long_it_took(client, store):
         ("liste des annonces", None, 60),
         ("règles du site", 200, 2),
     ]
+
+
+def test_the_journal_has_a_word_for_everything_that_scout_asks(client, store):
+    for purpose in RequestPurpose:
+        store.requests.start("atlas", purpose, "https://atlas.example/1", START)
+    lines = client.get("/api/sources/atlas/requests").json()
+    assert len({line["purpose_label"] for line in lines}) == len(RequestPurpose)
 
 
 def test_the_journal_is_as_long_as_asked(client, store):

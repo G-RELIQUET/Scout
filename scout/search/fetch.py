@@ -34,7 +34,8 @@ from scout.core.errors import (
 )
 from scout.core.french import bare, when
 from scout.core.settings import SearchSettings
-from scout.core.state import RequestPurpose, SourceInfo
+from scout.core.state import PAGES, RequestPurpose, SourceInfo
+from scout.search.closed import is_closed
 from scout.search.robots import Robots
 from scout.search.sources.base import Fetch, Page
 from scout.store import Store
@@ -54,6 +55,7 @@ _MOST_REDIRECTIONS = 5
 _LARGEST = {  # in bytes, once unzipped
     RequestPurpose.ROBOTS: 5_000_000,
     RequestPurpose.PAGE: 5_000_000,
+    RequestPurpose.RESULTS: 5_000_000,
     RequestPurpose.LIST: 100_000_000,
 }
 # In seconds.
@@ -73,9 +75,12 @@ class Web:
       kept or sent, and the settings of the system (proxies, passwords) are ignored.
 
     What it may open
+    - Nothing at all of a big portal, nor of a network that forbids it: ``closed``. Not
+      even its ``robots.txt``.
     - ``robots.txt`` is read before anything else, and again after 24 hours. It is
       obeyed for ``ROBOT``, else for ``*``. Missing (4xx other than a refusal): all is
-      allowed. A failure of the site: nothing is, ``SiteUnreachableError``.
+      allowed. A failure of the site: nothing is, ``SiteUnreachableError``. What it lets be
+      done with its texts goes to ``store.sources.lets``.
     - Only ``https``, and only the site itself: its host in ``SourceInfo.home``, with
       or without « www. ». Redirections are followed by hand, five at most, each one
       checked like a new address. One that leaves the site means that the page is gone,
@@ -91,7 +96,7 @@ class Web:
     - Every request is written in ``store.requests`` before it leaves, redirections and
       ``robots.txt`` included, and completed when it ends, even cancelled.
     - ``max_pages_per_source_per_day`` pages in any 24 hours, redirections and second
-      tries included. Files do not count.
+      tries included. Files do not count. Pages of results take half of them at most.
 
     When the site says no
     - 401, 403, 407, 429 or 451, a page to sign in, or a captcha in place of the page: a
@@ -175,9 +180,10 @@ class _Answer:
 
     @property
     def text(self) -> str:
-        """In the alphabet that the answer names, or that the page names in its first lines."""
-        said = self.headers.get("content-type", "") + self.body[:1024].decode("latin-1")
-        name = _CHARSET.search(said)
+        """In the alphabet that the answer names, or that the page names in its head."""
+        head = self.body[:_HEAD].partition(b"</head")[0].decode("latin-1")
+        said = _CHARSET.search(self.headers.get("content-type", ""))
+        name = said or _PAGE_CHARSET.search(head)
         alphabet = _OLD_ALPHABETS.get(name[1].lower(), "utf-8-sig") if name else "utf-8-sig"
         return self.body.decode(alphabet, errors="replace")
 
@@ -225,16 +231,29 @@ class _Door:
             return answer.body
 
     async def page(self, url: str) -> Page:
+        return await self._read_as(url, RequestPurpose.PAGE)
+
+    async def results(self, url: str) -> Page:
+        return await self._read_as(url, RequestPurpose.RESULTS)
+
+    async def _read_as(self, url: str, purpose: RequestPurpose) -> Page:
         address = self._parse(url)
         async with self._turn:
             await self._get_ready()
-            answer = await self._open(address, RequestPurpose.PAGE)
-        self._expect_content(answer, RequestPurpose.PAGE)
+            answer = await self._open(address, purpose)
+        self._expect_content(answer, purpose)
         return Page(str(answer.url), answer.text)
 
     def pages_left(self) -> int:
         opened = self._store.requests.pages_in_a_day(self._info.key, self._clock.now())
         return max(self._settings.max_pages_per_source_per_day - opened, 0)
+
+    def results_left(self) -> int:
+        opened = self._store.requests.pages_in_a_day(
+            self._info.key, self._clock.now(), [RequestPurpose.RESULTS]
+        )
+        half = (self._settings.max_pages_per_source_per_day + 1) // 2
+        return min(max(half - opened, 0), self.pages_left())
 
     async def _get_ready(self) -> None:
         """Nothing leaves during a pause, and nothing else before ``robots.txt`` is read."""
@@ -247,6 +266,7 @@ class _Door:
         if not (self._robots_read_at and timedelta() <= now - self._robots_read_at < _DAY):
             self._robots = await self._read_robots()
             self._robots_read_at = now
+            self._store.sources.lets(self._info.key, self._robots.texts)
 
     async def _read_robots(self) -> Robots:
         answer = await self._open(self._home.join("/robots.txt"), RequestPurpose.ROBOTS)
@@ -273,7 +293,7 @@ class _Door:
                 raise self._refused(answer)
             if _site_of(address) != self._site:
                 raise self._gone(purpose)
-            if purpose is RequestPurpose.PAGE and not self._robots.allows(str(address)):
+            if purpose in PAGES and not self._robots.allows(str(address)):
                 raise self._gone(purpose)  # « /bien-indisponible », closed to robots
         raise self._changed("more redirections than Scout follows")
 
@@ -285,6 +305,10 @@ class _Door:
 
     def _check(self, address: httpx2.URL, purpose: RequestPurpose) -> None:
         """Only this site, only over https, and only what its ``robots.txt`` leaves open."""
+        if is_closed(self._site):
+            raise PageClosedError(
+                "Ce site n'accepte pas les programmes comme Scout, qui ne l'ouvre jamais."
+            )
         found = (address.scheme, address.port, address.userinfo, _site_of(address))
         if found != ("https", None, b"", self._site):
             raise self._changed(f"not its own: {address.scheme}://{_site_of(address)}")
@@ -330,7 +354,7 @@ class _Door:
         self, address: httpx2.URL, purpose: RequestPurpose, conditions: Mapping[str, str]
     ) -> _Answer:
         """One request, at its turn, and cut when it drags on."""
-        if purpose is RequestPurpose.PAGE and not self.pages_left():
+        if purpose in PAGES and not self.pages_left():
             most = self._settings.max_pages_per_source_per_day
             raise DailyLimitError(
                 f"Scout a déjà ouvert {most} page{'s' if most > 1 else ''} de ce site"
@@ -483,8 +507,8 @@ class _Door:
 
     def _gone(self, purpose: RequestPurpose) -> SourceError:
         """A listing may go. The list of all of them may not."""
-        if purpose is RequestPurpose.PAGE:
-            return PageGoneError("Cette annonce n'est plus sur ce site.")
+        if purpose in PAGES:
+            return PageGoneError("Cette page n'est plus sur ce site.")
         return self._changed("a file that is no longer there")
 
     def _changed(self, detail: str) -> SiteChangedError:
@@ -632,6 +656,8 @@ _OLD_ALPHABETS = {
     "iso-8859-15": "iso-8859-15",
 }
 _CHARSET = re.compile(r"charset=[\"']?([\w-]+)", re.IGNORECASE)
+_PAGE_CHARSET = re.compile(r"<meta\b[^>]{0,200}?charset=[\"']?([\w-]+)", re.IGNORECASE)
+_HEAD = 65_536  # bytes. Some sites put their styles and their scripts first
 
 # What stands in place of a page when the site doubts that a person is asking.
 _SIGN_IN = frozenset(
@@ -675,7 +701,11 @@ _CHALLENGES = (  # in the code: DataDome, Cloudflare, PerimeterX, Imperva, AWS, 
     'type="password"',
 )
 _CHALLENGE_HEADERS = ("cf-mitigated", "x-amzn-waf-action")
-_FEW_WORDS = 200  # the shortest page of a listing seen so far has more than 500
+# What a barrier shows at most, by what gives it away. Measured on 3 300 real pages of 200 sites
+# and on 70 refusals. A single one of these came with a page, of 133 words, under a title that
+# said it. Around a captcha or a box for a password, no real page has less than 123.
+_FEW_WORDS = 200  # under a title that says it
+_HARDLY_ANY = 100  # around a captcha
 _HTML = re.compile(rb"<(?:!doctype\s+)?html", re.IGNORECASE)
 _TITLE = re.compile(r"<title[^<>]*>([^<]{0,300})")
 _TITLE_PARTS = re.compile(r"[|:·•–—]|\s-\s")
@@ -702,9 +732,13 @@ def _is_barrier(page: str) -> bool:
     if not _SIGN_IN.isdisjoint(map(bare, _TITLE_PARTS.split(title))):
         return True
     title = bare(title)
-    if any(words in title for words in _DOUBTS) or any(mark in code for mark in _CHALLENGES):
-        return len(_NOT_SHOWN.sub(" ", code).split()) < _FEW_WORDS
-    return False
+    if any(words in title for words in _DOUBTS):
+        most = _FEW_WORDS
+    elif any(mark in code for mark in _CHALLENGES):
+        most = _HARDLY_ANY
+    else:
+        return False
+    return len(_NOT_SHOWN.sub(" ", code).split()) < most
 
 
 def _leads_to_a_barrier(address: httpx2.URL) -> bool:

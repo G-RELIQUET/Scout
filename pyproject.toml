@@ -18,6 +18,8 @@ dependencies = [
     "beautifulsoup4>=4.13",
     "fastapi>=0.115", # the dashboard
     "uvicorn>=0.34",
+    "keyring>=25", # the password of the mailbox, in the keychain of the computer
+    "truststore>=0.10", # the certificates that the computer trusts. httpx2 needs it anyway
 ]
 
 [project.optional-dependencies]
@@ -40,7 +42,15 @@ version = { attr = "scout.__version__" }
 include = ["scout*"]
 
 [tool.setuptools.package-data]
-scout = ["core/*.csv", "store/migrations/*.sql", "dashboard/static/*", "prompts/*.md"]
+scout = [
+    "core/*.csv",
+    "search/local/*.csv",
+    "store/migrations/*.sql",
+    "dashboard/static/*",
+    "dashboard/static/leaflet/*",
+    "extension/*",
+    "prompts/*.md",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

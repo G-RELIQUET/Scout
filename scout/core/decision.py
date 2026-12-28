@@ -54,3 +54,8 @@ class Decision:
     decided_at: datetime
     reason: Refusal | None = None  # only for ``DISCARDED``
     note: str = ""
+
+    @property
+    def is_for_its_price(self) -> bool:
+        """Discarded, but worth another look for less."""
+        return self.choice is Choice.DISCARDED and self.reason is Refusal.PRICE

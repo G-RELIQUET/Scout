@@ -31,19 +31,21 @@ class Searches:
             "active": plain["active"],
             "criteria": json.dumps(plain["criteria"]),
             "wishes": json.dumps(plain["wishes"]),
+            "trips": json.dumps(plain["trips"]),
             "now": to_text(now),
         }
         with self._database.write() as connection:
             if search.id is None:
                 created = connection.execute(
-                    "INSERT INTO searches (name, active, criteria, wishes, created_at, updated_at)"
-                    " VALUES (:name, :active, :criteria, :wishes, :now, :now)",
+                    "INSERT INTO searches"
+                    " (name, active, criteria, wishes, trips, created_at, updated_at)"
+                    " VALUES (:name, :active, :criteria, :wishes, :trips, :now, :now)",
                     row,
                 )
                 return replace(search, id=created.lastrowid)
             changed = connection.execute(
                 "UPDATE searches SET name = :name, active = :active, criteria = :criteria,"
-                " wishes = :wishes, updated_at = :now WHERE id = :id",
+                " wishes = :wishes, trips = :trips, updated_at = :now WHERE id = :id",
                 row,
             )
             if changed.rowcount == 0:
@@ -94,6 +96,7 @@ def _search(row: sqlite3.Row) -> Search:
             "active": bool(row["active"]),
             "criteria": json.loads(row["criteria"]),
             "wishes": json.loads(row["wishes"]),
+            "trips": json.loads(row["trips"]),
         },
         id=row["id"],
     )

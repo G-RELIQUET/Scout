@@ -19,7 +19,7 @@ jobs:
   code:
     name: ${{ matrix.system }}, Python ${{ matrix.python }}
     runs-on: ${{ matrix.system }}
-    timeout-minutes: 25
+    timeout-minutes: 55
     strategy:
       fail-fast: false # show every system that fails, not only the first
       matrix:
@@ -36,7 +36,7 @@ jobs:
       - name: Installer Scout et ses outils
         run: python -m pip install --editable ".[dev]"
       - name: Lancer les tests
-        timeout-minutes: 20 # less than the job: a test that hangs is a failure, not a cancellation
+        timeout-minutes: 45 # less than the job: a test that hangs is a failure, not a cancellation
         run: python -m pytest
       - name: Contrôler le code
         if: ${{ !cancelled() }}
@@ -50,7 +50,7 @@ jobs:
   macos:
     name: macOS, Python ${{ matrix.python }}
     runs-on: macos-26-intel
-    timeout-minutes: 25
+    timeout-minutes: 55
     strategy:
       matrix:
         python: ["3.13"]

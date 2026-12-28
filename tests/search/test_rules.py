@@ -1,7 +1,7 @@
 """What Scout says of a listing: each criterion met, not met or not stated, and why."""
 
 from dataclasses import replace
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
 
 import pytest
@@ -21,17 +21,21 @@ from scout.core.criteria import (
     Present,
     Search,
     Setting,
-    TravelTime,
+    Trip,
     WantedOrRefused,
     Within,
     Words,
     WorstClass,
 )
 from scout.core.geo import Towns, load_towns
-from scout.core.listing import EnergyClass, Fact, Origin, PricePoint
-from scout.core.verdict import Finding, Judgment, Outcome, Verdict
+from scout.core.listing import EnergyClass, Fact, Kind, Origin, PricePoint, Risk
+from scout.core.market import Sales
+from scout.core.public import Known
+from scout.core.risks import Danger, Dangers
+from scout.core.travel import address_of
+from scout.core.verdict import Finding, Judgment, Outcome, Verdict, trip_key, trip_of
 from scout.search.rules import judge
-from tests.fakes import NANTES, START, a_listing, a_search
+from tests.fakes import NANTES, START, a_listing, a_reach, a_search
 
 NOW = START + timedelta(days=3)
 SILENT = Search(name="Une recherche")
@@ -52,6 +56,7 @@ PLOT = {"kind": "land"}
 UNCLEAR = {"options": {"description": "Une annonce qui ne dit rien de plus."}}
 WORDLESS = {"options": {"description": ""}}
 NOT_A_WORD = "L'annonce ne parle de rien de ce que vous excluez"
+NOT_ENOUGH_SALES = "Trop peu de biens semblables vendus dans la commune en deux ans"
 UNOPENED = {"options": {"opened_at": None}}
 UNREADABLE = {
     "options": {"title": "", "description": "", "facts": (Fact("price", 1, Origin.ADDRESS),)}
@@ -77,12 +82,33 @@ def seen_at(*prices: int) -> dict[str, Any]:
     return {"price": prices[-1], "options": {"prices": points}}
 
 
+def flooded(here: bool | None) -> dict[str, Any]:
+    """What Géorisques says of the flood in the town of the listing."""
+    report = Dangers(asked={Risk.FLOOD: Danger("inondation", "exposition forte", here)})
+    return {"public": Known(dangers={"44109": report})}
+
+
+def sold(price: int, area: int | None = 100, *, count: int = 12) -> dict[str, Any]:
+    """A house at this price, in a town where all the houses of 100 m² went for 300 000 €."""
+    homes = {Kind.HOUSE: ((300_000, 100),) * count}
+    sales = Sales(date(2024, 7, 1), date(2026, 6, 30), homes)
+    return {"price": price, "living_area": area, "public": Known(sales={"44109": sales})}
+
+
 def online(**options: Any) -> dict[str, Any]:
     return {"options": options}
 
 
-def verdict(towns: Towns, *criteria: Criterion, texts: tuple[Fact, ...] = (), **facts) -> Verdict:
-    return judge(a_search(*criteria), a_listing(*texts, **facts), towns, NOW)
+def verdict(
+    towns: Towns,
+    *criteria: Criterion,
+    texts: tuple[Fact, ...] = (),
+    trips: tuple[Trip, ...] = (),
+    public: Known | None = None,
+    **facts: Any,
+) -> Verdict:
+    search = a_search(*criteria, trips=trips)
+    return judge(search, a_listing(*texts, **facts), towns, NOW, public or Known())
 
 
 def judgment(towns: Towns, key: str, setting: Setting, *texts: Fact, **facts: Any) -> Judgment:
@@ -179,8 +205,8 @@ CASES = [
             "Type de vente à vérifier, le texte dit :",
         ),
         (WORDLESS, UNKNOWN, "Type de vente non précisé"),
-        # Claude has read the text, and has not said what kind of sale it is.
-        (online(description="Au calme.", read_at=NOW), UNKNOWN, "Type de vente non précisé"),
+        # Claude has read the text, and has found nothing of the sort.
+        (online(description="Au calme.", read_at=NOW), MET, NOT_A_WORD),
     ),
     *about(
         "cities",
@@ -432,13 +458,18 @@ CASES = [
         ({"rooms": 6}, MET, "6 pièces pour 5 demandées"),
         ({"rooms": 5}, MET, "5 pièces pour 5 demandées"),
         ({"rooms": 4}, NOT_MET, "4 pièces, 5 demandées au minimum"),
+        ({"rooms": 4, "bedrooms": 4}, MET, "4 chambres, soit 5 pièces au moins"),
+        ({"bedrooms": 4}, MET, "4 chambres, soit 5 pièces au moins"),
+        ({"bedrooms": 3}, UNKNOWN, "Nombre de pièces non précisé"),
         ({}, UNKNOWN, "Nombre de pièces non précisé"),
     ),
+    *about("rooms", Between(1), ({"bedrooms": 0}, UNKNOWN, "Nombre de pièces non précisé")),
     *about(
         "rooms",
         Between(3, 3),
         ({"rooms": 3}, MET, "3 pièces pour 3 demandées"),
         ({"rooms": 4}, NOT_MET, "4 pièces, 3 demandées au maximum"),
+        ({"bedrooms": 2}, UNKNOWN, "Nombre de pièces non précisé"),
     ),
     *about(
         "bedrooms",
@@ -556,7 +587,7 @@ CASES = [
         "views",
         one_of("open"),
         ({"views": ["open", "not_overlooked"]}, MET, "Vue dégagée et vue sans vis-à-vis"),
-        ({"views": ["not_overlooked"]}, NOT_MET, "Vue sans vis-à-vis, vue dégagée demandée"),
+        ({"views": ["not_overlooked"]}, UNKNOWN, "Vue sans vis-à-vis, vue dégagée non précisée"),
         ({"views": []}, NOT_MET, "Pas de vue particulière, vue dégagée demandée"),
         ({}, UNKNOWN, "Vue non précisée"),
     ),
@@ -565,13 +596,28 @@ CASES = [
         Present(),
         ({"parking_spaces": 1}, MET, "1 place de stationnement"),
         ({"parking_spaces": 0}, NOT_MET, "Aucune place de stationnement"),
+        ({"parking": True}, MET, "Stationnement"),
+        ({"parking": True, "parking_spaces": 0}, MET, "Stationnement"),
+        ({"parking": True, "parking_spaces": 2}, MET, "2 places de stationnement"),
+        ({"parking": False}, NOT_MET, "Pas de stationnement"),
         ({}, UNKNOWN, "Stationnement non précisé"),
+    ),
+    *about(
+        "parking",
+        Present(1),
+        ({"parking": True}, MET, "Stationnement"),
     ),
     *about(
         "parking",
         Present(2),
         ({"parking_spaces": 2}, MET, "2 places de stationnement pour 2 demandées"),
         ({"parking_spaces": 1}, NOT_MET, "1 place de stationnement, 2 demandées au minimum"),
+        ({"parking": True}, UNKNOWN, "Stationnement, nombre de places non précisé"),
+        (
+            {"parking": True, "parking_spaces": 1},
+            NOT_MET,
+            "1 place de stationnement, 2 demandées au minimum",
+        ),
     ),
     *about(
         "storage_rooms",
@@ -595,8 +641,8 @@ CASES = [
         "floor",
         FloorRange(not_ground_floor=True),
         (FLAT | {"floor": 1}, MET, "1er étage"),
-        (FLAT | {"floor": 0}, NOT_MET, "Rez-de-chaussée, que vous excluez"),
-        (FLAT | {"floor": -1}, NOT_MET, "Sous-sol, que vous excluez"),
+        (FLAT | {"floor": 0}, NOT_MET, "Rez-de-chaussée, étage demandé"),
+        (FLAT | {"floor": -1}, NOT_MET, "Sous-sol, étage demandé"),
         (FLAT | {"top_floor": True}, UNKNOWN, "Dernier étage, sans dire lequel"),
     ),
     *about(
@@ -789,14 +835,46 @@ CASES = [
             "En ligne depuis au moins 12 jours, 7 au maximum",
         ),
     ),
+    *about(
+        "risks",
+        none_of("flood"),
+        (flooded(here=False), MET, "Aucun de ceux que vous excluez"),
+        (flooded(here=True), NOT_MET, "Inondation (exposition forte), que vous excluez"),
+        (
+            flooded(here=None),
+            UNKNOWN,
+            "Inondation (exposition forte), à vérifier à l'adresse exacte",
+        ),
+        ({}, UNKNOWN, "Risques pas encore demandés à l'État"),
+        (NOWHERE | flooded(here=True), UNKNOWN, "Commune non précisée"),
+    ),
+    # Silence about one of them proves nothing about it.
+    *about(
+        "risks",
+        none_of("flood", "clay"),
+        (flooded(here=False), UNKNOWN, "L'État n'en dit rien à cet endroit"),
+        (flooded(here=True), NOT_MET, "Inondation (exposition forte), que vous excluez"),
+    ),
+    *about(
+        "market_gap",
+        Between(maximum=10),
+        (sold(300_000), MET, "Au prix des ventes récentes"),
+        (sold(330_000), MET, "10 % de plus que les ventes récentes, 10 % au maximum"),
+        (sold(270_000), MET, "10 % de moins que les ventes récentes"),
+        (sold(345_000), NOT_MET, "15 % de plus que les ventes récentes, 10 % au maximum"),
+        (sold(330_300), NOT_MET, "10,1 % de plus que les ventes récentes, 10 % au maximum"),
+        (sold(300_000, None), UNKNOWN, "Surface habitable non précisée"),
+        (sold(300_000, 300), UNKNOWN, NOT_ENOUGH_SALES),
+        (sold(300_000, count=9), UNKNOWN, NOT_ENOUGH_SALES),
+        (
+            {"price": 300_000, "living_area": 100},
+            UNKNOWN,
+            "Scout n'a pas encore demandé les ventes de cette commune",
+        ),
+    ),
 ]
 
-NOT_YET = {
-    "travel_time": TravelTime(CENTRE, 30),
-    "risks": none_of("flood"),
-    "market_gap": Between(maximum=10),
-}
-SETTINGS = {case.values[0]: case.values[1] for case in CASES} | NOT_YET
+SETTINGS = {case.values[0]: case.values[1] for case in CASES}
 """One valid setting for each criterion that leaves a judgment."""
 
 
@@ -810,7 +888,7 @@ def test_what_scout_finds_and_says(towns, key, setting, facts, finding, reason):
 
 def test_every_criterion_can_be_met_not_met_and_not_stated():
     """A criterion added to the list needs its rule, and its three cases above."""
-    judged = {key for key, spec in CRITERIA.items() if spec.judged_from < 7} - {"price_margin"}
+    judged = CRITERIA.keys() - {"price_margin"}
     tested = {(case.values[0], case.values[3]) for case in CASES}
     assert tested == {(key, finding) for key in judged for finding in Finding}
 
@@ -844,15 +922,113 @@ def test_an_ignored_criterion_leaves_no_judgment(towns):
     assert keys(verdict(towns, *ignored, kept)) == ["rooms"]
 
 
-@pytest.mark.parametrize("key", [key for key, spec in CRITERIA.items() if spec.judged_from >= 7])
-def test_scout_says_what_it_cannot_check_yet(towns, key):
-    """Without discarding everything when the user is strict about it."""
-    options = {"read_at": NOW}
-    said = verdict(towns, Criterion(key, REQUIRED, NOT_YET[key], strict=True), options=options)
-    one = next(one for one in said.judgments if one.key == key)
-    assert one.finding is UNKNOWN
-    assert one.reason == "Scout ne sait pas encore vérifier ce critère"
+@pytest.mark.parametrize("key", ["risks", "market_gap"])
+def test_what_nobody_was_asked_yet_discards_nothing(towns, key):
+    """The listing says all that it will ever say, and the user is strict about it."""
+    known = {"price": 300_000, "living_area": 100, "options": {"read_at": NOW}}
+    strict = Criterion(key, REQUIRED, SETTINGS[key], strict=True)
+    said = verdict(towns, strict, **known)
+    (one,) = (one for one in said.judgments if one.key == key)
+    assert (one.finding, one.strict) == (UNKNOWN, False)
+    assert "pas encore demandé" in one.reason
     assert said.outcome is Outcome.TO_CHECK
+
+
+def test_what_nobody_will_ever_tell_discards_when_the_user_is_strict(towns):
+    few = sold(300_000, count=3) | {"options": {"read_at": NOW}}
+    strict = Criterion("market_gap", REQUIRED, Between(maximum=10), strict=True)
+    assert verdict(towns, strict, **few).outcome is Outcome.DISCARDED
+
+
+# --- The trips ------------------------------------------------------------------------
+
+WORK = Trip("Travail", CENTRE, minutes=30, level=REQUIRED)
+
+
+def there(*trips: Trip, speed: float = 0.001) -> Known:
+    """The IGN has answered: 0.001° a minute, some hundred metres."""
+    return Known(reaches={address_of(trip): a_reach(trip.to, speed) for trip in trips})
+
+
+def trip_judgment(towns: Towns, trip: Trip, public: Known, **facts: Any) -> Judgment:
+    said = verdict(towns, trips=(trip,), public=public, **facts)
+    return next(one for one in said.judgments if one.key == trip_key(trip.name))
+
+
+EXACT = {"latitude": 47.23456, "longitude": -1.54321}  # 0.005° away from ``CENTRE``
+FAR = {"latitude": 47.27156, "longitude": -1.54321}  # 0.04° away
+BLURRED = {"latitude": 47.26, "longitude": -1.55}  # two decimals: within a kilometre, or so
+
+
+@pytest.mark.parametrize(
+    ("facts", "finding", "reason"),
+    [
+        (EXACT, MET, "Travail : 10 min en voiture, pour 30 min au maximum"),
+        (FAR, NOT_MET, "Travail : 40 min en voiture, 30 min au maximum"),
+        (
+            BLURRED,
+            UNKNOWN,
+            "Travail : environ 30 min en voiture, trop près de 30 min pour trancher sans l'adresse"
+            " exacte",
+        ),
+        (
+            {},
+            MET,
+            "Travail : environ 15 min en voiture, pour 30 min au maximum",
+        ),  # the centre of its town
+        (NOWHERE, UNKNOWN, "Commune non précisée"),
+    ],
+)
+def test_a_trip_is_held_against_its_limit(towns, facts, finding, reason):
+    said = trip_judgment(towns, WORK, there(WORK), **facts)
+    assert (said.finding, said.reason.replace("\u00a0", " ")) == (finding, reason)
+    assert said.level is REQUIRED
+
+
+def test_a_home_too_far_from_work_is_discarded(towns):
+    assert verdict(towns, trips=(WORK,), public=there(WORK), price=300_000, **FAR).outcome is (
+        Outcome.DISCARDED
+    )
+    hoped = replace(WORK, level=WISHED)
+    assert verdict(towns, trips=(hoped,), public=there(WORK), price=300_000, **FAR).outcome is (
+        Outcome.KEPT
+    )
+
+
+def test_a_trip_that_is_only_shown_is_not_judged(towns):
+    shown = Trip("Parents", CENTRE)
+    assert [trip_of(key) for key in keys(verdict(towns, trips=(shown,), public=there(shown)))] == (
+        [None] * 3
+    )
+
+
+def test_a_trip_that_the_ign_has_not_measured_yet_discards_nothing(towns):
+    strict = replace(WORK, strict=True)
+    known = {"price": 300_000, "options": {"read_at": NOW}}
+    said = verdict(towns, trips=(strict,), **known)
+    (one,) = (one for one in said.judgments if trip_of(one.key))
+    assert (one.finding, one.strict) == (UNKNOWN, False)
+    assert one.reason == "Temps de trajet pas encore connu"
+    assert said.outcome is Outcome.TO_CHECK
+
+
+def test_a_page_that_nobody_has_opened_is_not_blamed_for_its_town(towns):
+    strict, nowhere = replace(WORK, strict=True), {"city": None, "postcode": None, "insee": None}
+    for opened, blamed in ((None, False), (NOW, True)):
+        options = {"options": {"opened_at": opened}}
+        said = trip_judgment(towns, strict, there(strict), **nowhere, **options)
+        assert (said.finding, said.strict) == (UNKNOWN, blamed)
+
+
+def test_the_trips_come_after_the_place_in_the_order_of_the_user(towns):
+    trips = (WORK, Trip("Parents", CENTRE, minutes=60, level=WISHED))
+    said = verdict(towns, trips=trips, public=there(*trips))
+    assert keys(said) == ["kind", "cities", trip_key("Travail"), trip_key("Parents"), "price"]
+
+
+def test_bedrooms_that_answer_for_the_rooms_are_the_proof(towns):
+    said = judgment(towns, "rooms", Between(5), read("bedrooms", 4, "quatre chambres"))
+    assert (said.finding, said.origin, said.quote) == (MET, Origin.TEXT, "quatre chambres")
 
 
 @pytest.mark.parametrize(
@@ -999,6 +1175,51 @@ def test_only_the_sales_that_are_excluded_are_looked_for(towns):
     said = judgment(towns, "sale_forms", none_of("auction"), **text)
     assert said.quote == "Mise à prix aux enchères le 12 janvier."
     assert judgment(towns, "sale_forms", none_of("life_annuity"), **text).finding is MET
+
+
+@pytest.mark.parametrize("read_at", [None, NOW])
+def test_a_sale_that_is_excluded_and_found_discards(towns, read_at):
+    found = read("sale_forms", frozenset({"life_annuity"}), "Viager occupé")
+    text = online(description="Viager occupé. Bouquet à débattre.", read_at=read_at)
+    said = judgment(towns, "sale_forms", none_of("life_annuity", "auction"), found, **text)
+    assert (said.finding, said.reason) == (NOT_MET, "Viager, que vous excluez")
+    assert (said.origin, said.quote) == (Origin.TEXT, "Viager occupé")
+
+
+TENANT = "Le locataire est parti, plus aucun loyer. Libre à la vente."
+
+
+def test_once_read_a_vague_word_no_longer_asks_for_a_check(towns):
+    excluded = none_of("tenanted", "life_annuity")
+    before = judgment(towns, "sale_forms", excluded, **online(description=TENANT))
+    assert (before.finding, before.quote) == (UNKNOWN, "Le locataire est parti, plus aucun loyer.")
+    after = judgment(towns, "sale_forms", excluded, **online(description=TENANT, read_at=NOW))
+    assert (after.finding, after.reason, after.quote) == (MET, NOT_A_WORD, None)
+
+
+@pytest.mark.parametrize("found", [(), ("tenanted",)])
+def test_a_sale_that_claude_missed_but_is_named_outright_stays_to_check(towns, found):
+    """Its quote may have been refused: better a check for nothing than a life annuity kept."""
+    facts = [read("sale_forms", frozenset(found), "Vendu loué")] if found else []
+    text = online(description="Vendu loué. Vente en viager.", read_at=NOW)
+    said = judgment(towns, "sale_forms", none_of("life_annuity"), *facts, **text)
+    assert (said.finding, said.quote) == (UNKNOWN, "Vente en viager.")
+    assert said.reason == "Type de vente à vérifier, le texte dit :"
+    assert judgment(towns, "sale_forms", none_of("auction"), *facts, **text).finding is MET
+
+
+def test_a_sale_that_claude_is_not_sure_of_stays_to_check(towns):
+    """It may be let, or have been: discarded, a good home is lost, and nobody knows."""
+    doubt = read("sale_unsure", frozenset({"tenanted"}), "un T2 en location")
+    text = online(description="Un T2 en location. Vente aux enchères.", read_at=NOW)
+    said = judgment(towns, "sale_forms", none_of("tenanted"), doubt, **text)
+    assert (said.finding, said.origin, said.quote) == (UNKNOWN, Origin.TEXT, "un T2 en location")
+    assert said.reason == "Type de vente à vérifier, le texte dit :"
+    assert judgment(towns, "sale_forms", none_of("life_annuity"), doubt, **text).finding is MET
+    # What is sure comes first, for good and for bad.
+    auction = read("sale_forms", frozenset({"auction"}), "Vente aux enchères")
+    said = judgment(towns, "sale_forms", none_of("tenanted", "auction"), doubt, auction, **text)
+    assert (said.finding, said.quote) == (NOT_MET, "Vente aux enchères")
 
 
 def test_silence_has_no_origin(towns):

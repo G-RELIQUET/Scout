@@ -1,6 +1,8 @@
 /** What the pages about properties share: how one looks, how the user sorts it, and the way from
  *  a list to one of them and back. */
-import { area, count, dated, drawing, euros, h, icon, path, shape } from "/static/base.js";
+import {
+  area, count, dated, drawing, euros, h, icon, path, percent, shape,
+} from "/static/base.js";
 
 // --- A property ---------------------------------------------------------------------------------
 
@@ -11,8 +13,9 @@ export const named = ({ title, city, price }) =>
   [title, city, price && euros(price)].filter(Boolean).join(", ");
 
 /** Its photo, from its own site, which isn't told where the visit comes from. Else a drawing.
- *  `href` makes it a link, for the mouse only: the title beside it must lead there too. */
-export function photo(address, kind, { href = null, total = 0, eager = false } = {}) {
+ *  `href` makes it a link, for the mouse only: the title beside it must lead there too. What it
+ *  shows of the `score` and of the `total` is only seen: to be said elsewhere. */
+export function photo(address, kind, { href, score = null, total = 0, eager = false } = {}) {
   const image = address && h("img", {
     src: address,
     alt: "",
@@ -25,9 +28,13 @@ export function photo(address, kind, { href = null, total = 0, eager = false } =
   return h(href ? "a" : "div", { class: "photo", ...link },
     drawing(kind),
     image,
+    score !== null && h("span", { class: "score", "aria-hidden": "true" }, percent(score)),
     total > 1 && h("span", { class: "number", "aria-hidden": "true" }, icon("photo"), total),
   );
 }
+
+/** What the score of a verdict means. Never called « note »: the user writes one too. */
+export const meets = (score) => ["Répond à ", h("b", {}, percent(score)), " de votre recherche."];
 
 /** « 289 000 € », what it lost or gained, and the price of a m². */
 export function price(card) {
@@ -61,12 +68,33 @@ export function figures(card) {
     card.bedrooms !== null && count(card.bedrooms, "chambre"),
     card.land_area && `terrain de ${area(card.land_area)}`,
   ].filter(Boolean);
-  return h("ul", { class: "figures" },
+  const list = h("ul", { class: "figures" },
     card.city && h("li", { class: "town" }, town),
     card.energy_class && h("li", { class: "energy" }, "DPE ", dpe(card.energy_class)),
     lines.map((one) => h("li", {}, one)),
   );
+  return [list, trips(card.trips)];
 }
+
+const BY = { car: "en voiture", walk: "à pied" };
+
+/** « Travail 20 min · Famille 35 min »: how long to the places that count. One sign for all when
+ *  they are reached the same way. A time that lacks says why to who asks. */
+function trips(all) {
+  if (!all.length) return null;
+  const same = all.every((one) => one.by === all[0].by);
+  return h("ul", { class: "figures trips small" }, all.map((one, rank) =>
+    h("li", { title: one.missing },
+      (!same || rank === 0) && icon(one.by),
+      h("span", { "aria-hidden": "true" }, one.name, " ", h("b", {}, one.time ?? "?")),
+      h("span", { class: "hidden-text" }, heard(one)),
+    )));
+}
+
+const heard = ({ name, by, time, missing }) => {
+  if (!time) return `${name}, temps inconnu ${BY[by]}. ${missing}`;
+  return `${name}, ${time.startsWith("plus") ? "" : "environ "}${time} ${BY[by]}`;
+};
 
 /** The letter of the energy label, in its official colour. */
 const dpe = (letter) => h("span", { class: "dpe", data: { class: letter } }, letter);
@@ -74,10 +102,10 @@ const dpe = (letter) => h("span", { class: "dpe", data: { class: letter } }, let
 const FINDINGS = { met: "Oui : ", not_met: "Non : ", unknown: "À vérifier : " };
 
 /** The sign of a finding: a check, a cross or a question. */
-export function sign(finding) {
+export function sign(finding, words = FINDINGS[finding]) {
   return h("span", { class: "sign", data: { finding } },
     icon(finding),
-    h("span", { class: "hidden-text" }, FINDINGS[finding]),
+    h("span", { class: "hidden-text" }, words),
   );
 }
 
@@ -101,6 +129,29 @@ export function reasonList(reasons) {
   );
 }
 
+/** « Étage » becomes « étage », and « DPE » stays as it is. */
+export const lowered = (label) =>
+  label.replace(/^\p{Lu}(?!\p{Lu})/u, (letter) => letter.toLowerCase());
+
+/** What Claude thinks of it in one sentence, then what is still to check. As long as it has not
+ *  read the listing, the reasons that count the most: and always when Scout discards it, for they
+ *  say why. */
+function opinion(verdict) {
+  if (!verdict.summary || verdict.outcome === "discarded") return reasonList(mainReasons(verdict));
+  const missing = verdict.reasons
+    .filter((one) => one.level === "required" && one.finding === "unknown")
+    .map((one) => lowered(one.label));
+  return [
+    h("p", { class: "summary" }, verdict.summary),
+    missing.length > 0 && h("ul", { class: "reasons" },
+      h("li", {},
+        h("span", { class: "sign", data: { finding: "unknown" }, "aria-hidden": "true" },
+          icon("unknown")),
+        h("span", {}, `À vérifier : ${missing.join(", ")}`),
+      )),
+  ];
+}
+
 /** The way to its page. The town is for those who only hear the links. */
 export const titleLink = (card) =>
   h("a", { href: estateAddress(card.id) },
@@ -114,31 +165,41 @@ export function estateRow(card, ...actions) {
   const data = { id: card.id, gone: !card.online };
   const many = card.photo_count > 1 && ` · ${count(card.photo_count, "photo")}`;
   const photos = many && h("span", { class: "hidden-text" }, many); // those who see have a badge
+  const score = card.verdict?.score ?? null;
   return h("article", { class: "estate", data, "aria-label": named(card) },
-    photo(card.photo, card.kind, { href, total: card.photo_count }),
+    photo(card.photo, card.kind, { href, score, total: card.photo_count }),
     h("div", { class: "facts" },
       h("h2", {}, titleLink(card)),
       price(card), // shown first, see base.css: from title to title, it would go with the next one
       figures(card),
-      card.verdict && reasonList(mainReasons(card.verdict)),
+      score !== null && h("p", { class: "hidden-text" }, meets(score)),
+      card.verdict && opinion(card.verdict),
       h("p", { class: "small soft" }, origin(card), photos),
     ),
     actions.some(Boolean) && h("div", { class: "actions" }, actions),
   );
 }
 
-/** « Safti, Orpi · publiée hier · plus disponible ». */
+/** « Safti, Orpi · publiée hier · plus disponible ». Several of one site are counted. */
 export function origin(card) {
-  const seen = `vue ${dated(card.first_seen_at)}`;
+  const sites = [...new Set(card.links.map((link) => link.source))];
   return [
-    [...new Set(card.links.map((link) => link.source))].join(", "),
-    card.published_at ? `publiée ${dated(card.published_at)}` : seen,
-    !card.opened && "page pas encore lue",
-    !card.online && "plus disponible",
+    sites.join(", "),
+    card.links.length > sites.length && `${card.links.length} annonces`,
+    card.published_at ? `publiée ${dated(card.published_at)}` : `vue ${dated(card.first_seen_at)}`,
+    ...troubles(card),
   ]
     .filter(Boolean)
     .join(" · ");
 }
+
+/** Of a property, or of one of its listings: why Scout knows little of it, or no longer. */
+export const troubles = (one) =>
+  [
+    !one.opened && (one.channel === "mail" ? "vue dans une alerte" : "page pas encore lue"),
+    one.unreadable && "page que Scout n'a pas pu lire",
+    !one.online && (one.lost ? "pas revue depuis un mois" : "plus disponible"),
+  ].filter(Boolean);
 
 /** Grey shapes of the rows to come, for a page that waits for them. */
 export const skeletonRows = () =>
@@ -259,8 +320,11 @@ export async function readOn(read, known, least = 20) {
 
 const PLACE = "scout-place"; // in this tab of the browser only
 
-/** The address of the list that the user comes from. Null when it is not a list. */
+/** The address of the page that the user comes from. Null when nothing was noted there. */
 export const cameFrom = () => JSON.parse(sessionStorage.getItem(PLACE))?.address ?? null;
+
+/** Notes this address before leaving it for a property. A list has more to note: `wayBack`. */
+export const comesFrom = (address) => sessionStorage.setItem(PLACE, JSON.stringify({ address }));
 
 /** Shows a row, and gives it the keyboard. */
 export function reach(line) {
@@ -274,6 +338,7 @@ export function reach(line) {
  *  - `leaving(event)`: for every click in the list.
  *  - `recall()`: where the user was, told once, or null. As many `rows` have to be there again.
  *  - `comeBack(place)`: once they are. If the property was sorted meanwhile, to its neighbour.
+ *    From elsewhere than a row (the map, see `comesFrom`), there is none to go back to.
  *  - `again()`: loads the page again, at the same place, for it is no longer true. */
 export function wayBack(list) {
   history.scrollRestoration = "manual"; // the list is not there yet when a browser scrolls
@@ -302,7 +367,7 @@ export function wayBack(list) {
     sessionStorage.removeItem(PLACE);
     return place;
   };
-  const comeBack = ({ ids, top }) => {
+  const comeBack = ({ ids = [], top }) => {
     const line = ids.map((id) => list.querySelector(`:scope > [data-id="${id}"]`)).find(Boolean);
     if (!line) return;
     const row = line.firstElementChild;

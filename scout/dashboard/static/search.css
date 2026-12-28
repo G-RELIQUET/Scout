@@ -78,6 +78,53 @@
   margin-bottom: var(--s5);
 }
 
+/* The sentence, which may do for all that follows. */
+.sentence {
+  & .field {
+    max-width: 40rem;
+  }
+  & textarea:read-only {
+    background: var(--sunken); /* Claude is reading it */
+  }
+  & .row > .hint {
+    flex-basis: 100%;
+  }
+  & .notice {
+    max-width: 40rem;
+    margin-block: var(--s5) 0;
+  }
+  & .notice h3 {
+    margin-bottom: var(--s1);
+  }
+}
+/* What to look at again, after a sentence or a file: under the line that announces it. */
+.notice p + .reasons {
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+
+/* The wishes are words, not names: a long one takes several lines. */
+#wishes {
+  & .field {
+    max-width: 30rem;
+  }
+  & .row > input {
+    flex: 1 1 15rem; /* in a narrower place, the button goes under it */
+    min-width: 0;
+  }
+  & .chips li {
+    border-radius: 1.25rem;
+  }
+  & .chips span {
+    padding-block: 0.5rem;
+    line-height: 1.35;
+    overflow-wrap: anywhere; /* a word as long as the line too */
+  }
+  & .chips button {
+    flex: none;
+  }
+}
+
 /* A criterion: its name, its level, then its fields. */
 .criterion {
   display: grid;
@@ -158,6 +205,67 @@
     width: auto;
   }
 }
+/* The places that count, one under the other. */
+.trips {
+  & .criterion {
+    grid-template: "name side" auto "fields side" 1fr "away away" auto / minmax(0, 1fr) 18.5rem;
+  }
+  & .away {
+    grid-area: away;
+  }
+  & .stack {
+    grid-template-columns: minmax(0, 1fr); /* a long address wraps in its chip */
+  }
+  & .chips li {
+    border-radius: 1.25rem;
+  }
+  & .chips span {
+    padding-block: 0.5rem;
+    line-height: 1.35;
+    overflow-wrap: anywhere; /* an address is long */
+  }
+  & .chips button {
+    flex: none;
+  }
+  & > div + div {
+    border-top: 1px solid var(--line);
+  }
+  .answers & > div:first-child .criterion {
+    padding-top: 0;
+  }
+  & legend {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  & .field {
+    grid-template-columns: minmax(0, 1fr); /* the longest time of the list, with large letters */
+    max-width: 24rem;
+  }
+  & select {
+    width: auto;
+    max-width: 100%;
+  }
+  & .levels {
+    justify-self: start;
+  }
+}
+/* A trip taken away: it says so where it was, until the search is saved. */
+.gone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  margin-block: var(--s4);
+  padding: var(--s4) var(--s5);
+  border-radius: var(--card);
+  background: var(--sunken);
+  overflow-wrap: anywhere;
+
+  & .button {
+    background: var(--raised);
+  }
+}
 /* The worst class one accepts, and all the better ones. */
 .grades label {
   padding-inline: 0.625rem;
@@ -206,6 +314,9 @@ summary {
 @media (width < 44rem) {
   .criterion {
     grid-template: "name" "fields" "side" / minmax(0, 1fr);
+  }
+  .trips .criterion {
+    grid-template: "name" "fields" "side" "away" / minmax(0, 1fr);
   }
   details .criterion {
     margin-left: 0;

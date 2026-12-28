@@ -9,6 +9,7 @@ from scout.core.criteria import Between, Communes, Criterion, Level
 from scout.core.decision import Choice, Decision
 from scout.core.errors import (
     DailyLimitError,
+    NoHomeError,
     PageClosedError,
     PageGoneError,
     SiteBrokenError,
@@ -21,12 +22,14 @@ from scout.core.errors import (
 from scout.core.listing import Channel, Origin, PricePoint
 from scout.core.state import RunReport, SourceStatus
 from scout.core.verdict import Outcome
+from scout.search.steps import judge_property
 from tests.fakes import START
 from tests.search.steps.world import AT_LEAST_FOUR_ROOMS, DAY, HOUR, NANTES_AND_REZE, REZE, Site
 
 CLOSED = PageClosedError("Page fermée aux programmes.")
 GONE = PageGoneError("Cette page n'existe plus.")
 SOLD = SoldError("Ce bien est vendu.")
+GARAGE = NoHomeError("Ce n'est pas un logement.")
 BROKEN = SiteBrokenError("Ce site ne répond pas.")
 SILENT = SiteUnreachableError("Ce site ne répond pas.")
 UNREADABLE = SiteChangedError("Cette page est illisible.")
@@ -121,14 +124,34 @@ def test_a_listing_kept_by_the_user_is_followed_whatever_its_verdict(world, site
 
 
 @pytest.mark.parametrize("whole_page", [False, True])
-def test_a_listing_sent_by_the_user_is_never_opened(world, site, whole_page):
-    advert = site.sell("A1")
-    sent = replace(site.read_address(advert.url), channel=Channel.EXTENSION)
-    world.store.listings.save(sent, START, whole_page=whole_page)
-    for _ in range(2):
+@pytest.mark.parametrize("channel", [Channel.EXTENSION, Channel.PASTE, Channel.MAIL])
+def test_a_listing_sent_by_the_user_is_neither_opened_nor_withdrawn(
+    world, site, channel, whole_page
+):
+    """Its site is one that Scout reads, and doesn't list it."""
+    site.sell("B1")
+    lead = site.read_address(site.sell("A1").url)
+    del site.adverts["A1"]
+    world.store.listings.save(replace(lead, channel=channel), START, whole_page=whole_page)
+    for _ in range(3):
         world.collect(after=DAY + HOUR)
         assert world.outcomes("A1") == {1: Outcome.TO_CHECK}
-        assert world.asked == []
+    assert set(world.asked) == {"B1"}
+
+
+@pytest.mark.parametrize("whole_page", [False, True])
+def test_a_listing_sent_by_the_user_is_followed_once_its_site_lists_it(world, site, whole_page):
+    lead = site.read_address(site.sell("A1").url)
+    sent = replace(lead, channel=Channel.EXTENSION)
+    saved = world.store.listings.save(sent, START, whole_page=whole_page).listing
+    judge_property(world.kit, saved.property_id)
+    world.collect(after=DAY + HOUR)
+    assert (world.listing("A1").channel, world.asked) == (Channel.SITE, ["A1"])
+    site.adverts.clear()
+    site.sell("B1")
+    for _ in range(3):
+        world.collect(after=DAY + HOUR)
+    assert "A1" not in world.online()
 
 
 def test_a_search_changed_during_a_pass_counts_at_once(world, site):
@@ -301,10 +324,34 @@ def test_a_page_that_leads_nowhere_alone_proves_nothing(world, site, trouble):
     assert (world.online(), world.asked) == ({"A2"}, ["A2", "A1"])
 
 
+def test_a_position_that_the_town_denies_is_left_out(world, site):
+    """Some sites put a home at sea, or in another region: its distances would all be wrong."""
+    site.sell("right", latitude=47.23, longitude=-1.56)
+    site.sell("wrong", latitude=46.12, longitude=5.46)
+    site.sell("agency", city="Nantes", postcode="44000", latitude=48.11, longitude=-1.68)
+    world.collect()
+    spots = {
+        name: (world.listing(name).known.latitude, world.listing(name).known.longitude)
+        for name in ("right", "wrong", "agency")
+    }
+    assert spots == {"right": (47.23, -1.56), "wrong": (None, None), "agency": (None, None)}
+    assert world.listing("wrong").known.price == 300_000, "the rest of the page is kept"
+
+
 def test_a_page_that_says_sold_needs_no_other_one(world, site):
     site.sell("A1").in_the_page = SOLD
     world.collect()
     assert (world.online(), world.state().status) == (set(), SourceStatus.WORKING)
+
+
+def test_a_text_that_announces_the_sale_counts_as_much_as_the_page(world, site):
+    site.sell("A1").description = "*** Sous compromis *** Maison de trois chambres."
+    site.sell("A2").description = "Maison vendue louée."
+    world.collect()
+    assert (world.online(), world.state().status) == ({"A2"}, SourceStatus.WORKING)
+    site.adverts["A2"].description = "VENDU avec notre agence. Maison de trois chambres."
+    world.collect(after=DAY + HOUR)
+    assert world.online() == set(), "a home that the user follows may be sold too"
 
 
 @pytest.mark.parametrize("trouble", [{"at_the_door": GONE}, {"in_the_page": GONE}])
@@ -316,7 +363,8 @@ def test_a_site_out_of_order_does_not_empty_what_the_user_follows(world, site, t
     for name in names:
         site.adverts[name] = replace(site.adverts[name], **trouble)
     assert "Scout garde ce qu'il connaît" in world.collect(after=DAY + HOUR).errors[0]
-    assert (len(world.asked), world.online()) == (5, {*names})
+    assert len(world.asked) == 8, "five in a row, then three that were read the day before"
+    assert world.online() == {*names}
     assert world.state().status is SourceStatus.CHANGED
     site.sell(*names[:-1])
     assert world.collect(after=DAY).errors == ()
@@ -359,6 +407,7 @@ def test_the_log_holds_the_detail_of_an_unreadable_page(world, site, caplog):
         ("uuuuruuuu", 9, SourceStatus.WORKING),  # one that is read starts the count again
         ("uuuuguu", 5, SourceStatus.CHANGED),  # one that is gone shows no listing either
         ("uuuusuuuu", 9, SourceStatus.WORKING),  # one that says « sold » does
+        ("nnnnnnr", 7, SourceStatus.WORKING),  # and garages in a row are read very well
     ],
 )
 def test_five_unreadable_pages_in_a_row_mean_that_the_site_has_changed(
@@ -366,20 +415,129 @@ def test_five_unreadable_pages_in_a_row_mean_that_the_site_has_changed(
 ):
     for number, kind in reversed(list(enumerate(kinds))):
         advert = site.sell(f"A{number}")
-        advert.in_the_page = {"u": UNREADABLE, "s": SOLD}.get(kind)
+        advert.in_the_page = {"u": UNREADABLE, "s": SOLD, "n": GARAGE}.get(kind)
         advert.at_the_door = {"x": UNREADABLE, "g": GONE}.get(kind)
     report = world.collect()
     assert world.asked == [f"A{number}" for number in range(asked)]
     assert (world.state().status, len(report.errors)) == (status, status is SourceStatus.CHANGED)
 
 
-def test_a_site_that_breaks_down_in_the_middle_of_a_pass_empties_nothing(world, site):
-    """Its first page shows a listing, which proves nothing for those that come after."""
+def test_what_is_no_home_is_never_shown(world, site):
+    """The list of a small agency also has its garages, and only their pages tell."""
+    site.sell(*(f"A{n}" for n in range(7)))
+    for number in range(1, 7):
+        site.adverts[f"A{number}"].in_the_page = GARAGE
+    assert world.collect().errors == ()
+    assert world.online() == {"A0"}
+    world.collect(after=HOUR)
+    assert world.asked == [], "asked again although the page has said what it is"
+
+
+def test_a_list_that_keeps_many_homes_that_are_gone_is_no_site_in_trouble(world, site):
+    """A page that showed its listing a moment ago still does: it is them, not the site."""
+    site.sell(*(f"A{n}" for n in range(14)))
+    for number in range(2, 13):
+        site.adverts[f"A{number}"].at_the_door = GONE
+    assert world.collect().errors == ()
+    gone = [f"A{number}" for number in range(12, 1, -1)]
+    assert world.asked == ["A13", *gone[:5], "A13", *gone[5:10], "A13", gone[10], "A1", "A0"]
+    assert world.online() == {"A13", "A1", "A0"}
+    assert world.state().status is SourceStatus.WORKING
+
+
+def test_a_home_gone_alone_in_its_pass_is_told_from_a_site_in_trouble(world, site):
+    """Once the stock is read, a pass opens a page or two. The one that was read last tells."""
+    site.sell("A0", "A1", "A2")
+    world.collect()
+    site.sell("A3").at_the_door = GONE
+    world.collect(after=HOUR)
+    assert (world.asked, world.online()) == (["A3", "A2"], {"A0", "A1", "A2"})
+
+
+@pytest.mark.parametrize(("broken", "online"), [(2, 3), (3, 4)])
+def test_a_witness_may_be_gone_too_so_three_are_heard(world, site, broken, online):
+    site.sell("A0", "A1", "A2")
+    world.collect()
+    site.sell("A3").at_the_door = GONE
+    for name in ["A2", "A1", "A0"][:broken]:
+        site.adverts[name].at_the_door = GONE
+    world.collect(after=HOUR)
+    assert world.asked == ["A3", "A2", "A1", "A0"]
+    assert len(world.online()) == online
+
+
+@pytest.mark.parametrize("trouble", [SOLD, GARAGE])
+def test_a_witness_that_is_sold_shows_that_the_site_works(world, site, trouble):
+    site.sell("A0", "A1", "A2")
+    world.collect()
+    site.sell("A3").at_the_door = GONE
+    site.adverts["A2"].in_the_page = trouble
+    assert world.collect(after=HOUR).errors == ()
+    assert (world.asked, world.online()) == (["A3", "A2"], {"A0", "A1"})
+
+
+def test_a_witness_that_the_site_closed_to_robots_stops_nothing(world, site):
+    site.sell("A0", "A1", "A2")
+    world.collect()
+    site.sell("A3").at_the_door = GONE
+    site.adverts["A2"].at_the_door = CLOSED
+    assert world.collect(after=HOUR).errors == ()
+    assert (world.asked, world.online()) == (["A3", "A2", "A1"], {"A0", "A1", "A2"})
+    assert world.state().status is SourceStatus.WORKING
+
+
+def test_the_witness_is_asked_only_when_the_site_says_that_all_are_gone(world, site):
+    """One that can't be read may mean that the site has changed since."""
     site.sell(*(f"A{n}" for n in range(6)))
     for number in range(5):
         site.adverts[f"A{number}"].at_the_door = GONE
+    site.adverts["A3"].at_the_door, site.adverts["A3"].in_the_page = None, UNREADABLE
     assert len(world.collect().errors) == 1
     assert world.asked == ["A5", "A4", "A3", "A2", "A1", "A0"]
+    assert len(world.online()) == 6
+
+
+def test_without_a_page_left_for_the_witness_all_is_asked_again_the_day_after(world, site):
+    site.sell("A0")
+    world.collect()
+    site.sell(*(f"B{n}" for n in range(6)))
+    for number in range(5):
+        site.adverts[f"B{number}"].at_the_door = GONE
+    world.limit = 7
+    assert world.collect(after=HOUR).errors == ()
+    assert world.asked == ["B5", "B4", "B3", "B2", "B1", "B0", "B5"]
+    assert world.sent[-1] == "B5" and len(world.online()) == 7
+    assert world.state().status is SourceStatus.WORKING
+    world.limit = 300
+    world.collect(after=DAY + HOUR)
+    assert set(world.asked) >= {"B4", "B3", "B2", "B1", "B0"}
+    assert world.online() == {"A0", "B5"}
+
+
+@pytest.mark.parametrize(
+    "then",
+    [
+        {"at_the_door": GONE},
+        {"at_the_door": UNREADABLE},
+        {"in_the_page": UNREADABLE},
+        {"leads_to": "A9"},
+    ],
+)
+def test_a_site_that_breaks_down_in_the_middle_of_a_pass_empties_nothing(world, site, then):
+    """Its first page showed a listing, and no longer does."""
+    site.sell(*(f"A{n}" for n in range(6)))
+    site.sell("A9").at_the_door = GONE
+    for number in range(5):
+        site.adverts[f"A{number}"].at_the_door = GONE
+
+    def breaks_down(name):
+        if name == "A4":
+            for key, value in then.items():
+                setattr(site.adverts["A5"], key, value)
+
+    world.on_page = breaks_down
+    assert len(world.collect().errors) == 1
+    assert world.asked == ["A9", "A5", "A4", "A3", "A2", "A1", "A0", "A5"]
     assert world.state().status is SourceStatus.CHANGED
     assert len(world.online()) == 6
 
@@ -455,7 +613,8 @@ def test_a_page_on_which_the_site_always_fails_stops_nobody(world, site, failing
 def test_a_site_that_no_longer_answers_is_asked_again_for_the_same_pages(
     world, site, silent, trouble
 ):
-    """The last page, or two in a row: nothing says that the pages are at fault."""
+    """The last page, or two in a row: nothing says that the pages are at fault. But the others
+    go first."""
     site.sell("A1", "A2", "A3")
     for name in silent:
         site.adverts[name].at_the_door = trouble
@@ -466,8 +625,39 @@ def test_a_site_that_no_longer_answers_is_asked_again_for_the_same_pages(
         assert world.listing(name).opened_at is None
         site.adverts[name].at_the_door = None
     world.collect(after=HOUR)
-    assert world.asked[: len(silent)] == silent
+    assert world.asked[-len(silent) :] == silent
     assert world.state().status is SourceStatus.WORKING
+
+
+@pytest.mark.parametrize("trouble", [SILENT, BROKEN])
+def test_two_pages_that_never_answer_hold_nobody_up(world, site, trouble):
+    site.sell("A1", "A2", "A3", "A4")
+    for name in ("A3", "A4"):
+        site.adverts[name].at_the_door = trouble
+    assert len(world.collect().errors) == 1
+    assert world.asked == ["A4", "A3"], "maybe the whole site: it is left alone"
+    assert world.collect(after=HOUR).errors == ()
+    assert world.asked == ["A2", "A1", "A4", "A3"]
+    assert world.outcomes("A4") == world.outcomes("A3") == {1: Outcome.TO_CHECK}
+    assert world.state().status is SourceStatus.WORKING
+    assert world.collect(after=HOUR).errors == ()
+    assert world.asked == []
+
+
+def test_what_never_answers_is_shown_even_when_there_is_nothing_else(world, site):
+    """A small agency with two homes for sale, and a page that breaks for each."""
+    site.sell("A1", "A2")
+    for advert in site.adverts.values():
+        advert.at_the_door = SILENT
+    for _ in range(2):
+        assert len(world.collect(after=HOUR).errors) == 1
+        assert world.asked == ["A2", "A1"]
+        assert world.state().status is SourceStatus.UNREACHABLE
+    assert world.outcomes("A2") == world.outcomes("A1") == {1: Outcome.TO_CHECK}
+    for advert in site.adverts.values():
+        advert.at_the_door = None
+    assert world.collect(after=DAY + HOUR).errors == ()
+    assert sorted(world.asked) == ["A1", "A2"], "their pages are read as soon as they answer"
 
 
 def test_a_full_disk_is_not_an_unreadable_page(world, site, monkeypatch):

@@ -10,6 +10,7 @@ from typing import Any, TypeVar
 
 from scout.core.french import bare
 from scout.core.listing import Heating, Orientation
+from scout.search.sources.text import number
 
 T = TypeVar("T")
 
@@ -59,8 +60,8 @@ def floor(label: Any) -> int | None:
     text = bare(label) if isinstance(label, str) else ""
     if re.match(r"(rdc|rez de (chaussee|jardin))\b", text):
         return 0
-    number = re.match(r"(?:etage )?(\d{1,2})(?= |$|er|e\b|eme|nd)", text)
-    return int(number[1]) if number else None
+    found = re.match(r"(?:etage )?(\d{1,2})(?= |$|er|e\b|eme|nd)", text)
+    return int(found[1]) if found else None
 
 
 def detached(label: Any) -> bool | None:
@@ -76,6 +77,19 @@ def ticked(boxes: Mapping[T, Any]) -> frozenset[T] | None:
     return frozenset(name for name, value in boxes.items() if value is True) or None
 
 
-def total(*numbers: Any) -> int | None:
-    """How many in all. None rather than 0: nobody may have filled them in."""
-    return sum(number for number in numbers if isinstance(number, int)) or None
+def parking(*counts: Any) -> dict[str, Any]:
+    """The facts on garages, parking spaces and boxes, from what the site says of each: how many,
+    or True when it only says that there is one.
+
+    « Garage : oui » may be a double one: a 1 would be a guess, and would keep the number that
+    the description gives from being believed.
+    """
+    if any(count is True for count in counts):
+        return {"parking": True}
+    return {"parking_spaces": total(*counts)}
+
+
+def total(*counts: Any) -> float | None:
+    """How many in all: 1, « 2 » and « 3 places » make 6. None rather than 0: nobody may have
+    filled them in."""
+    return sum(number(count) or 0 for count in counts) or None

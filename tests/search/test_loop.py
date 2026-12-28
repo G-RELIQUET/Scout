@@ -18,7 +18,13 @@ import pytest
 from scout.brain.guard import Permission, Ruling
 from scout.core import french
 from scout.core.clock import SystemClock
-from scout.core.errors import ScoutError, StoreError
+from scout.core.errors import (
+    BrainReplyError,
+    BudgetReachedError,
+    NotNowError,
+    ScoutError,
+    StoreError,
+)
 from scout.core.settings import ClaudeSettings, Settings
 from scout.core.state import (
     HEARTBEAT_LOST_AFTER,
@@ -36,6 +42,8 @@ from scout.search.loop import (
     GAUGE_WHILE_WAITING,
     GAUGE_WHILE_WORKING,
     KEEP_JOURNAL,
+    NOT_DONE,
+    REST_AFTER_A_FAILURE,
     STOP_WITHIN,
     TICK,
     Loop,
@@ -59,7 +67,7 @@ class FakeStore:
         self.controls = FakeControls(self)
         self.loop = FakeLoopState(self)
         self.runs = FakeRuns(self)
-        self.requests = FakeRequests(self)
+        self.requests, self.captures, self.mailbox = (Shelf(self) for _ in range(3))
 
     def reach(self):
         if self.failure is not None:
@@ -145,8 +153,9 @@ class FakeRuns:
             self.finish(run_id, RunOutcome.INTERRUPTED, RunReport(), now)
         return len(left_open)
 
-    def latest(self, limit=20):
-        return list(self.rows.values())[::-1][:limit]
+    def latest(self, limit=20, task=None):
+        rows = [run for run in self.rows.values() if task in (None, run.task)]
+        return rows[::-1][:limit]
 
     def last_done_at(self, task):
         self._store.reach()
@@ -161,8 +170,9 @@ class FakeRuns:
         return len(old)
 
 
-class FakeRequests:
-    """The loop never asks a site for anything itself: it only tidies this journal."""
+class Shelf:
+    """What was asked of the sites, sent by the user, or read in the mailbox. The loop does
+    nothing of it itself: it only tidies it."""
 
     def __init__(self, store):
         self._store = store
@@ -240,6 +250,31 @@ class Work:
             self._busy = False
 
 
+class Readings(Work):
+    """Questions to Claude: only when there are some, and one at a time."""
+
+    def __init__(self, clock, waiting, lasts):
+        super().__init__(clock, "reading", every=MINUTE, lasts=lasts, at_most=HOUR)
+        self.waiting = waiting  # questions yet to ask
+        self.task = replace(
+            self.task,
+            run=self._ask_them_all,
+            needs_claude=True,
+            wanted=lambda: self.waiting > 0,
+            wind_down=self._wind_down,
+        )
+
+    def _wind_down(self):
+        self._ending = True
+
+    async def _ask_them_all(self):
+        self._ending, answered = False, 0
+        while self.waiting and not self._ending:
+            await self._run()
+            self.waiting, answered = self.waiting - 1, answered + 1
+        return RunReport(read=answered)
+
+
 class World:
     """One data folder and its clock. Each ``running`` is a new process on the same data."""
 
@@ -250,6 +285,9 @@ class World:
 
     def work(self, name="sites", *, every=2 * HOUR, lasts=20 * MINUTE, at_most=HOUR):
         return Work(self.clock, name, every, lasts, at_most)
+
+    def readings(self, waiting, *, lasts=30 * SECOND):
+        return Readings(self.clock, waiting, lasts)
 
     @asynccontextmanager
     async def running(self, *works, **options):
@@ -723,6 +761,162 @@ async def test_a_failed_reading_is_tried_again_even_during_a_pause(world, errors
         assert len(errors()) == 1
 
 
+# Work that comes and goes, and needs Claude
+
+
+@simulated
+async def test_a_task_that_waits_for_work_runs_when_there_is_some(world):
+    sites, readings = world.work(lasts=MINUTE), world.readings(waiting=0)
+    async with world.running(sites, readings):
+        await world.clock.advance(10 * MINUTE)
+        assert readings.starts == []
+        assert world.guard.reads == [START]  # nothing to do is no reason to read the gauge
+
+        readings.waiting = 2
+        await world.clock.advance(TICK)
+        assert world.state.working_on == ("reading",)
+        assert world.state.next_pass_at == START + 2 * HOUR  # of the sites
+        await world.clock.advance(MINUTE)
+        assert world.state.working_on == ()
+        assert world.store.runs.latest(1)[0].report == RunReport(read=2)
+
+
+@simulated
+async def test_run_now_is_about_the_sites_whatever_waits_for_claude(world):
+    sites, readings = world.work(lasts=20 * MINUTE), world.readings(waiting=1)
+    async with world.running(sites, readings):
+        await world.clock.advance(25 * MINUTE)
+        assert "puis commence un passage" in await world.answer(ControlKind.RUN_NOW)
+        await world.clock.advance(MINUTE)
+        readings.waiting = 1  # due as well
+        assert "déjà en cours" in await world.answer(ControlKind.RUN_NOW)
+
+
+@simulated
+async def test_while_claude_can_not_be_used_nothing_is_asked_and_the_gauge_rests(world):
+    sites, readings = world.work(), world.readings(waiting=1)
+    world.guard.ruling = NO_GAUGE
+    async with world.running(sites, readings):
+        await world.clock.advance(20 * MINUTE)
+        assert (len(sites.starts), readings.starts) == (1, [])
+        assert world.guard.reads == [START + turn * GAUGE_WHILE_WORKING for turn in range(5)]
+        world.guard.ruling = GO
+        await world.clock.advance(GAUGE_WHILE_WORKING)
+        assert len(readings.starts) == 1
+
+
+@pytest.mark.parametrize(("by", "answered"), [("the user", 3), ("the limit", 4)])
+@simulated
+async def test_a_pause_waits_for_the_answer_that_claude_is_giving(world, by, answered):
+    readings = world.readings(waiting=5, lasts=90 * SECOND)
+    async with world.running(readings):
+        await world.clock.advance(4 * MINUTE)
+        if by == "the user":
+            await world.answer(ControlKind.PAUSE)
+        else:
+            world.guard.limit(START + HOUR)
+            await world.clock.advance(MINUTE)
+        assert world.state.status is LoopStatus.PAUSED
+        assert world.state.working_on == ("reading",)
+        await world.clock.advance(MINUTE)
+        (run,) = world.store.runs.rows.values()
+        assert (run.outcome, run.report) == (RunOutcome.INTERRUPTED, RunReport(read=answered))
+        assert world.state.working_on == ()
+
+        await world.clock.advance(START + HOUR - TICK - world.now)
+        assert (len(world.outcomes), readings.waiting) == (1, 5 - answered)
+        if by == "the user":
+            await world.answer(ControlKind.RESUME)
+        await world.clock.advance(5 * MINUTE)
+        assert readings.waiting == 0
+        assert world.outcomes == [RunOutcome.INTERRUPTED, RunOutcome.DONE]
+
+
+@simulated
+async def test_an_answer_that_never_comes_does_not_hold_a_pause_up(world):
+    readings = world.readings(waiting=1, lasts=50 * MINUTE)
+    async with world.running(readings):
+        await world.clock.advance(MINUTE)
+        await world.answer(ControlKind.PAUSE)
+        await world.clock.advance(3 * MINUTE)
+        assert world.state.working_on == ()
+        assert (world.outcomes, readings.waiting) == ([RunOutcome.INTERRUPTED], 1)
+
+
+@simulated
+async def test_the_end_does_not_wait_for_an_answer(world):
+    async with world.running(world.readings(waiting=1, lasts=50 * MINUTE)) as loop:
+        await world.clock.advance(MINUTE)
+        loop.request_stop()
+        await world.clock.advance()
+        assert world.process.done()
+        assert world.outcomes == [RunOutcome.INTERRUPTED]
+
+
+@simulated
+async def test_a_task_that_meets_the_limit_before_the_loop_has_not_failed(world):
+    readings = world.readings(waiting=2)
+    async with world.running(readings):
+        readings.failure = BudgetReachedError("Votre consommation Claude a atteint la limite.")
+        world.guard.limit(START + HOUR)
+        await world.clock.advance(MINUTE)
+        (run,) = world.store.runs.rows.values()
+        assert (run.outcome, run.report) == (RunOutcome.INTERRUPTED, RunReport())
+        assert world.state.pause_reason is PauseReason.FIVE_HOUR_LIMIT
+        readings.failure = None
+        await world.clock.advance(HOUR)
+        assert readings.waiting == 0
+
+
+@simulated
+async def test_a_moment_without_a_gauge_is_no_failure(world, errors):
+    """Nothing is red in the journal, and no quarter of an hour is lost."""
+    readings = world.readings(waiting=2)
+    async with world.running(readings):
+        readings.failure = NotNowError(NO_GAUGE.problem)
+        world.guard.ruling = NO_GAUGE
+        await world.clock.advance(MINUTE)
+        (run,) = world.store.runs.rows.values()
+        assert (run.outcome, run.report) == (RunOutcome.INTERRUPTED, RunReport())
+        assert world.state.brain_problem == NO_GAUGE.problem
+        readings.failure, world.guard.ruling = None, GO
+        await world.clock.advance(GAUGE_WHILE_WORKING + 2 * MINUTE)
+        assert readings.waiting == 0
+        assert errors() == []
+
+
+@simulated
+async def test_a_task_that_fails_is_left_alone_for_a_while(world, errors):
+    readings = world.readings(waiting=3)
+    readings.failure = BrainReplyError("Claude ne répond pas.")
+    async with world.running(readings):
+        await world.clock.advance(40 * MINUTE)
+        assert readings.starts == [START + turn * REST_AFTER_A_FAILURE for turn in range(3)]
+        assert world.store.runs.latest(1)[0].report.errors == ("Claude ne répond pas.",)
+        assert len(errors()) == 3
+
+        readings.failure, readings.waiting = None, 1
+        await world.clock.advance(6 * MINUTE)
+        assert (len(readings.starts), readings.waiting) == (4, 0)
+        readings.waiting = 1  # it works again: at its own pace
+        await world.clock.advance(MINUTE)
+        assert readings.waiting == 0
+
+
+@simulated
+async def test_not_knowing_whether_there_is_work_costs_nothing_else(world, errors):
+    def wanted():
+        raise StoreError("La base est occupée.")
+
+    sites, readings = world.work(lasts=MINUTE), world.readings(waiting=1)
+    broken = replace(readings.task, wanted=wanted)
+    async with world.running(sites, broken):
+        await world.clock.advance(5 * MINUTE)
+        assert world.state.is_alive(world.now)
+        assert (len(sites.starts), readings.starts) == (1, [])
+        assert len(errors()) == 1  # not one per beat
+
+
 # Requests
 
 
@@ -941,7 +1135,10 @@ async def test_a_slow_answer_delays_nothing_else(world):
 
 @pytest.mark.parametrize(
     ("failure", "sentence"),
-    [(ScoutError("Mot de passe refusé."), "Mot de passe refusé."), (KeyError("x"), "Réessayez")],
+    [
+        (ScoutError("Votre disque est plein."), "Votre disque est plein."),
+        (KeyError("x"), "Réessayez dans quelques minutes."),
+    ],
 )
 @simulated
 async def test_a_handler_that_fails_gives_an_answer(world, errors, failure, sentence):
@@ -949,9 +1146,22 @@ async def test_a_handler_that_fails_gives_an_answer(world, errors, failure, sent
         raise failure
 
     async with world.running(handlers={ControlKind.TEST_MAILBOX: handler}):
-        assert sentence in await world.answer(ControlKind.TEST_MAILBOX)
+        assert await world.answer(ControlKind.TEST_MAILBOX) == f"{NOT_DONE} {sentence}"
         (error,) = errors()
         assert error.exc_info[1] is failure
+
+
+@simulated
+async def test_a_handler_that_never_ends_gives_an_answer_too(world, errors):
+    async def handler(control):
+        await world.clock.sleep(24 * 3600)
+
+    async with world.running(handlers={ControlKind.TEST_MAILBOX: handler}):
+        assert await world.answer(ControlKind.TEST_MAILBOX) is None
+        await world.clock.advance(5 * MINUTE)
+        said = world.store.controls.get(1).answer
+        assert said == f"{NOT_DONE} Réessayez dans quelques minutes."
+        assert len(errors()) == 1
 
 
 @simulated
@@ -1097,17 +1307,17 @@ async def test_a_loop_whose_folder_is_gone_ends_and_writes_nothing(world, asked_
 async def test_the_journal_is_closed_at_start_and_tidied_once_a_day(world, monkeypatch):
     world.store.runs.start("sites", START - HOUR)
     forgotten = []
-    for shelf in (world.store.controls, world.store.runs, world.store.requests):
-        monkeypatch.setattr(shelf, "forget_before", forgotten.append)
+    for shelf in ("controls", "runs", "requests", "captures", "mailbox"):
+        monkeypatch.setattr(getattr(world.store, shelf), "forget_before", forgotten.append)
     async with world.running():
         assert world.outcomes == [RunOutcome.INTERRUPTED]
         await world.clock.advance(HOUR)
-        assert forgotten == [START - KEEP_JOURNAL] * 3
+        assert forgotten == [START - KEEP_JOURNAL] * 5
         world.clock.computer_sleeps(23 * HOUR - TICK)
         await world.clock.advance()
-        assert len(forgotten) == 3
+        assert len(forgotten) == 5
         await world.clock.advance(TICK)
-        assert forgotten[3:] == [START + 24 * HOUR - KEEP_JOURNAL] * 3
+        assert forgotten[5:] == [START + 24 * HOUR - KEEP_JOURNAL] * 5
 
 
 # The end

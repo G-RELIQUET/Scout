@@ -1,0 +1,27 @@
+{
+ "id": "immeuble-de-rapport-4-logements",
+ "title": "Immeuble de rapport 4 logements",
+ "description": "INVESTISSEURS ! Au centre de Montreval, immeuble de 1935 d'une surface habitable totale de 212 m², composé de quatre logements tous loués : un studio de 27 m² et un T2 de 44 m² au rez-de-chaussée, un T3 de 71 m² au premier, un T3 de 70 m² au second avec terrasse. Loyers annuels : 23 640 € hors charges, rentabilité brute 8,1 %. Compteurs individuels, chauffage électrique. Caves. Deux garages à l'arrière, loués séparément. Toiture de 2018, parties communes propres, électricité refaite dans trois logements sur quatre. Taxe foncière : 2 970 €. Pas de copropriété. DPE individuels : trois D et un E.\n\nUn projet ne s'improvise pas : notre courtier partenaire étudie gratuitement votre financement et vous répond sous 48 heures. À titre d'exemple, pour un emprunt de 200 000 € sur 20 ans au taux de 3,20 %, la mensualité est d'environ 1 130 € hors assurance. Un crédit vous engage et doit être remboursé. Vérifiez vos capacités de remboursement avant de vous engager. Frais de notaire estimés à 7,5 % du prix dans l'ancien.\n\nCe bien ne correspond pas tout à fait à votre recherche ? Notre portefeuille est large : maison de plain-pied avec piscine et garage double à Brévigny, appartement neuf avec terrasse et ascenseur à Marcheville, terrain de 1 200 m² viabilisé à Bois-Renard, immeuble de trois logements loués à Montreval. Passez nous voir, le café est toujours prêt, ou déposez votre recherche : nous vous prévenons avant la mise en ligne.",
+ "fields": {},
+ "says": {
+  "year_built": 1935,
+  "living_area": 212.0,
+  "sale_forms": [
+   "tenanted"
+  ],
+  "heating": [
+   "electric"
+  ],
+  "storage_rooms": [
+   "cellar"
+  ],
+  "parking_spaces": 2
+ },
+ "open": [
+  "condo_fees",
+  "energy_class",
+  "newness",
+  "outdoor_spaces"
+ ],
+ "checked": false
+}

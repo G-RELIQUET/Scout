@@ -1,0 +1,14 @@
+{
+ "id": "maison-5-pieces-brevigny",
+ "title": "Maison 5 pièces Brévigny",
+ "description": "102 m², garage, jardin. Beaucoup de potentiel. À visiter sans tarder !",
+ "fields": {},
+ "says": {
+  "rooms": 5,
+  "living_area": 102.0,
+  "parking_spaces": 1,
+  "garden": true
+ },
+ "open": [],
+ "checked": false
+}

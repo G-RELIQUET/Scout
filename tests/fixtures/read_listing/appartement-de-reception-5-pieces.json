@@ -1,0 +1,38 @@
+{
+ "id": "appartement-de-reception-5-pieces",
+ "title": "Appartement de réception, 5 pièces",
+ "description": "Avenue des Marronniers, l'une des plus belles adresses de Montreval. Au premier étage d'un immeuble en pierre de taille de 1898 (ascenseur, gardienne, double porte palière), appartement de réception de 141 m² loi Carrez, 148 m² au sol.\n\nGalerie d'entrée, double séjour de 48 m² avec bow-window, salle à manger, cuisine dînatoire, deux chambres et un bureau, une salle de bains et une salle de douche, lingerie, WC séparés. Hauteur sous plafond 3,20 m, moulures, parquet, cinq cheminées de marbre dont une en état de fonctionnement. Les amateurs de belles matières seront conquis ; l'électricité et les salles d'eau sont toutefois à reprendre.\n\nExposition nord-ouest côté avenue, sud-est côté cour. Pas de balcon. Deux caves et une chambre de service au sixième étage, actuellement utilisée comme débarras. Possibilité de louer un emplacement dans le parking souterrain de la place, à 150 m.\n\nChauffage collectif au gaz. Charges courantes : 3 480 € par an. Copropriété de 22 lots principaux, fonds travaux 5 %. DPE F, GES F. Logement à consommation énergétique excessive.\n\nL'avenue est connue pour ses boutiques, son lycée et ses deux squares ; la gare est à huit minutes.\n\nÉtude Carlier & Fils, transaction, gestion, syndic depuis 1954.\n\nBien soumis au statut de la copropriété. Conformément à la loi, l'acquéreur reçoit avant toute signature le règlement, les trois derniers procès-verbaux d'assemblée générale, le carnet d'entretien et l'état des impayés. Aucune procédure n'est en cours au titre des articles 29-1 A et 29-1 de la loi du 10 juillet 1965. Le diagnostic technique global a été présenté à l'assemblée ; le plan pluriannuel de travaux est consultable chez le syndic.\n\nPourquoi passer par nous ? Parce que depuis trois générations, notre maison familiale connaît chaque rue, chaque notaire et chaque artisan du secteur. Nos bureaux, installés au rez-de-chaussée d'un bel hôtel particulier de la Grand-Place, vous accueillent du lundi au samedi. Vente, location, gestion, syndic : tout se fait sur place, et nos clients reviennent. 97 % d'avis positifs, cela ne s'invente pas.",
+ "fields": {},
+ "says": {
+  "rooms": 5,
+  "floor": 1,
+  "year_built": 1898,
+  "lift": true,
+  "living_area": 141.0,
+  "bathrooms": 2,
+  "orientations": [
+   "east",
+   "north",
+   "south",
+   "west"
+  ],
+  "storage_rooms": [
+   "cellar"
+  ],
+  "heating": [
+   "collective",
+   "gas"
+  ],
+  "condo_fees": 3480,
+  "energy_class": "F",
+  "ghg_class": "F"
+ },
+ "open": [
+  "bedrooms",
+  "condition",
+  "newness",
+  "outdoor_spaces",
+  "top_floor"
+ ],
+ "checked": false
+}

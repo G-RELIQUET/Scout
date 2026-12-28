@@ -1,5 +1,7 @@
 """The whole list of a site, compared with what Scout knows of it."""
 
+from datetime import timedelta
+
 import pytest
 
 from scout.core.criteria import Communes, Criterion, Level, OneOf
@@ -95,17 +97,56 @@ def test_a_listing_still_there_is_only_marked_as_seen(world, site, monkeypatch):
     assert {world.listing(name).last_seen_at for name in ("A1", "moved")} == {START + HOUR}
 
 
-def test_a_listing_that_left_the_list_is_withdrawn_until_it_comes_back(world, site):
+def test_a_listing_missing_twice_is_withdrawn_until_it_comes_back(world, site):
     gone = site.sell("A1")
     site.sell("A2")
     world.collect()
     del site.adverts["A1"]
     world.collect(after=HOUR)
-    assert world.listing("A1").withdrawn_at == START + HOUR
+    assert world.online() == {"A1", "A2"}  # a site may forget one while it writes its list
+    world.collect(after=HOUR)
+    assert world.listing("A1").withdrawn_at == START + 2 * HOUR
     assert world.online() == {"A2"}
     site.adverts["A1"] = gone
     assert world.collect(after=HOUR).new == 0
     assert world.online() == {"A1", "A2"}
+
+
+def test_a_listing_found_by_a_survey_is_not_withdrawn_by_the_next_one(world, site, monkeypatch):
+    """It is saved during the survey, which takes a while."""
+    now = world.clock.now
+
+    def a_second_later():
+        world.clock.computer_sleeps(timedelta(seconds=1))
+        return now()
+
+    monkeypatch.setattr(world.clock, "now", a_second_later)
+    world.limit = 0
+    site.sell("A1", "A2")
+    world.collect()
+    del site.adverts["A1"]
+    world.collect(after=HOUR)
+    assert world.online() == {"A1", "A2"}
+    world.collect(after=HOUR)
+    assert world.online() == {"A2"}
+
+
+def test_a_page_read_since_the_last_survey_shows_that_its_listing_is_online(world, site):
+    site.sell("A1", "A2", "A3")
+    world.limit = 0
+    world.collect()
+    gone = site.adverts.pop("A1")
+    world.collect(after=HOUR)
+    listing = world.listing("A1")
+    world.store.listings.save(
+        ListingDraft(source="exemple", external_id="A1", channel=Channel.SITE, url=gone.url),
+        world.clock.now(),
+        whole_page=True,
+    )
+    world.collect(after=HOUR)
+    assert world.listing("A1").withdrawn_at is listing.withdrawn_at is None
+    world.collect(after=HOUR)
+    assert world.online() == {"A2", "A3"}
 
 
 def test_a_listing_that_nobody_looked_for_is_left_as_it_is(world, site):
@@ -117,7 +158,8 @@ def test_a_listing_that_nobody_looked_for_is_left_as_it_is(world, site):
     world.store.listings.save(sent, START)  # without an address, no list can tell
     world.search(id=1)
     del site.adverts["A1"], site.adverts["around"]
-    world.collect(after=HOUR)
+    for _ in range(2):
+        world.collect(after=HOUR)
     assert world.online() == {"A2", "A3", "around", "sent"}
 
 
@@ -128,7 +170,8 @@ def test_the_address_says_whether_a_listing_was_looked_for(world, site):
     world.collect()
     assert world.listing("A1").known.insee == REZE.insee
     del site.adverts["A1"]
-    world.collect(after=HOUR)
+    for _ in range(2):
+        world.collect(after=HOUR)
     assert world.online() == {"A2"}
 
 
@@ -149,6 +192,7 @@ def test_a_list_that_lost_more_than_half_is_not_believed_for_a_day(world, site):
         state = world.state()
         assert (state.status, state.surveyed_at, state.listed) == (SourceStatus.CHANGED, START, 5)
     assert world.collect(after=DAY - 2 * HOUR).errors == ()
+    assert world.collect(after=HOUR).errors == ()
     assert world.online() == {"A5", "A6"}
     assert world.state().status is SourceStatus.WORKING
 
@@ -163,7 +207,8 @@ def test_a_list_whose_towns_can_no_longer_be_read_is_never_believed(world, site)
         assert len(world.collect(after=2 * DAY).errors) == 1
         assert world.online() == {"A1", "A2", "A3"}
     site.unplaced = 1
-    assert world.collect().errors == ()
+    for _ in range(2):
+        assert world.collect(after=HOUR).errors == ()
     assert world.online() == {"A3"}
 
 
@@ -178,5 +223,58 @@ def test_half_a_list_or_one_without_a_count_is_believed(world, site, counted_bef
     if not (counted_before and counts_now):
         del site.adverts["A2"]
     site.counts = counts_now
-    assert world.collect(after=HOUR).errors == ()
+    for _ in range(2):
+        assert world.collect(after=HOUR).errors == ()
     assert world.online() == set(site.adverts)
+
+
+# --- A site whose addresses say no town -----------------------------------------
+
+
+def test_the_whole_list_tells_what_is_gone_when_addresses_say_no_town(world, site, monkeypatch):
+    """It has listings that Scout doesn't look for, and that must not be taken for withdrawn."""
+    world.search(NANTES_AND_REZE, id=1)
+    site.sell("A1", "A2", "A3")
+    site.sell("around", "sold_around", place="reze-44400")
+    world.collect()
+    monkeypatch.setattr(site, "names_the_town", False)
+    world.search(id=1)
+    del site.adverts["A1"], site.adverts["sold_around"]
+    for _ in range(2):
+        world.collect(after=HOUR)
+    assert world.online() == {"A2", "A3", "around"}
+    # Seen, though not looked for.
+    assert world.listing("around").last_seen_at == START + 2 * HOUR
+
+
+# --- The prices of the list -----------------------------------------------------
+
+
+def test_a_price_that_drops_in_the_list_brings_back_a_home_too_dear(world, site):
+    site.sell("A1", listed_price=400_000)
+    assert world.collect().opened == 0
+    site.sell("A1", listed_price=340_000, price=340_000)
+    assert world.collect(after=HOUR).opened == 1
+    listing = world.listing("A1")
+    assert [change.price for change in listing.prices] == [400_000, 340_000]
+    assert listing.starting_stock
+
+
+def test_a_price_that_drops_in_the_list_counts_before_the_page_is_read_again(world, site):
+    site.sell("A1", listed_price=349_000, price=349_000)
+    world.collect()
+    world.limit = 0
+    site.sell("A1", listed_price=330_000, price=330_000)
+    world.collect(after=HOUR)
+    listing = world.listing("A1")
+    assert (listing.known.price, listing.prices[-1].price) == (330_000, 330_000)
+
+
+def test_a_list_that_repeats_its_price_does_not_hide_the_one_of_the_page(world, site):
+    """The page is more precise, and was read later."""
+    site.sell("A1", listed_price=349_000, price=345_000)
+    world.collect()
+    site.sell("A1", kind="house-4", listed_price=349_000, price=345_000)  # another address
+    world.limit = 0
+    world.collect(after=HOUR)
+    assert world.listing("A1").known.price == 345_000

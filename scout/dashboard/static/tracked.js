@@ -9,7 +9,7 @@ import {
   refill, start, tellOthers,
 } from "/static/base.js";
 import {
-  draft, estateRow, named, queue, reach, readOn, REFUSALS, skeletonRows, stepField, STEPS, wayBack,
+  comesFrom, draft, estateRow, named, queue, reach, readOn, REFUSALS, skeletonRows, stepField, STEPS, wayBack,
   whereItIs,
 } from "/static/estate.js";
 
@@ -37,9 +37,11 @@ async function render(main) {
   const [searches] = await Promise.all([api("/searches"), extend(place?.rows)]);
   searching = searches.some((one) => one.active);
   tabs.hidden = !items.size && totalOf(counts) === 0 && !choice; // on the first day, five zeros
+  const map = link("/carte?from=suivi", [icon("map"), "Carte"], "small");
+  map.addEventListener("click", () => comesFrom(location.pathname + location.search));
   const head = discarded
     ? [link(here(), [icon("left"), "Retour au suivi"], "small back"), title]
-    : [title, tabs];
+    : [h("div", { class: "title" }, title, !tabs.hidden && map), tabs];
   fill(main, head, h("div", { onclick: leaving }, list, foot));
   redraw();
   if (place) comeBack(place);
@@ -129,13 +131,13 @@ const movedSince = ({ previous_price, price_changed_at, decision }) =>
   previous_price && new Date(price_changed_at) > new Date(decision.decided_at);
 
 /** What changed since the user sorted it, why it was discarded, and how the note starts. */
-function marks({ previous_price, price, price_changed_at, online, decision }, moved) {
+function marks({ previous_price, price, price_changed_at, online, lost, decision }, moved) {
   const difference = price - previous_price;
   const words = `Prix ${difference < 0 ? "baissé" : "monté"} de ${euros(Math.abs(difference))}`;
   const tags = [
     moved && h("li", { class: ["tag", difference < 0 && "new"] },
       `${words} ${dated(price_changed_at)}`),
-    !online && h("li", { class: "tag" }, "N'est plus en ligne"),
+    !online && h("li", { class: "tag" }, lost ? "Pas revue depuis un mois" : "N'est plus en ligne"),
     decision.reason_label && h("li", { class: "tag" }, `Raison : ${decision.reason_label}`),
   ].filter(Boolean);
   return [

@@ -19,11 +19,9 @@ from scout.core.criteria import (
     Level,
     NoneOf,
     OneOf,
-    Place,
     Present,
     Search,
-    TravelMode,
-    TravelTime,
+    Trip,
     WantedOrRefused,
     Within,
     Words,
@@ -41,31 +39,34 @@ from scout.core.listing import (
     Listing,
     Newness,
     Origin,
+    Risk,
     Transaction,
     strongest,
 )
+from scout.core.market import NoMarket, market_of
 from scout.core.mentions import mention
-from scout.core.scope import Scope, Zone
-from scout.core.verdict import Finding, Judgment, Verdict, decide
+from scout.core.public import Known
+from scout.core.risks import place_of
+from scout.core.scope import Scope, town_at, zone_of
+from scout.core.travel import Reach, address_of, ride_of
+from scout.core.verdict import Finding, Judgment, Verdict, decide, rank_of, trip_key
 from scout.search import reasons
 from scout.search.reasons import Choices, Scale, listed, quoted, rank, storey
 
-SPEED = {TravelMode.CAR: 130, TravelMode.WALK: 6}
-"""Kilometres per hour, never exceeded: enough to bound a travel time until milestone 7."""
-
+_NOTHING = Known()
 _PLURAL = re.compile(r"(?<=\w{3})s\b|(?<=[aeo]u)x\b")  # neither « bus » nor « prix »
 
 
-def scope_of(searches: list[Search], towns: Towns) -> Scope:
-    """What these searches ask of a site."""
-    return Scope(tuple(zone_of(search, towns) for search in searches))
+def scope_of(searches: list[Search], towns: Towns, reaches: Mapping[str, Reach]) -> Scope:
+    """What these searches ask of a site. ``reaches``: see ``zone_of``."""
+    return Scope(tuple(zone_of(search, towns, reaches) for search in searches))
 
 
 def nowhere(searches: list[Search], scope: Scope) -> list[str]:
     """A sentence for each of these searches that ``scope`` leaves without any town."""
     return [
-        f"La recherche « {search.name} » ne couvre aucune commune. Vérifiez ses villes, son rayon"
-        " et ses communes exclues."
+        f"La recherche « {search.name} » ne couvre aucune commune. Vérifiez ses villes, son rayon,"
+        " ses trajets et ses communes exclues."
         for search, zone in zip(searches, scope.zones, strict=True)
         if not zone.towns
     ]
@@ -86,52 +87,14 @@ def _set(search: Search, key: str) -> Any:
     return criterion.setting if criterion and criterion.level is not Level.IGNORED else None
 
 
-def zone_of(search: Search, towns: Towns) -> Zone:
-    """The kinds and the towns that a search looks at. Outside, a listing doesn't concern it.
-
-    Only required criteria draw it. « Villes » and « Rayon » add up: a town of the
-    list, or a town whose centre is in the circle. The town that holds the centre of the
-    circle always counts: from an address, a small circle may not reach any centre.
-    « Temps de trajet » then removes what is too far to be reached in time, and
-    « Communes exclues » what it names.
-    """
-    settings = {c.key: c.setting for c in search.criteria if c.level is Level.REQUIRED}
-    kinds: frozenset[Kind] = frozenset()
-    if isinstance(kind := settings.get("kind"), OneOf):
-        kinds = frozenset(map(Kind, kind.values))
-
-    named: set[str] | None = None
-    if isinstance(cities := settings.get("cities"), Communes):
-        named = set(towns.reachable([commune.insee for commune in cities.communes]))
-    if isinstance(circle := settings.get("radius"), Within):
-        named = (named or set()) | _around(towns, circle)
-    if isinstance(trip := settings.get("travel_time"), TravelTime):
-        reach = _around(towns, Within(trip.to, SPEED[trip.by] * trip.minutes / 60))
-        named = reach if named is None else named & reach
-    if isinstance(excluded := settings.get("excluded_cities"), Communes):
-        named = (named or set()) - towns.covering([c.insee for c in excluded.communes])
-    return Zone(kinds, frozenset(named or ()))
-
-
-def _around(towns: Towns, circle: Within) -> set[str]:
-    center = circle.center
-    near = towns.within(center.latitude, center.longitude, circle.kilometers)
-    # An address may only name the city that one of these districts belongs to.
-    around = {town.insee for town in near} | {town.part_of for town in near if town.part_of}
-    home = _home(center, towns)
-    return around | towns.reachable([home.insee]) if home else around
-
-
-def _home(place: Place, towns: Towns) -> Town | None:
-    """The town that holds this point. Without its code, the one whose centre is the closest."""
-    return towns.get(place.insee or "") or towns.nearest(place.latitude, place.longitude)
-
-
-def judge(search: Search, listing: Listing, towns: Towns, now: datetime) -> Verdict:
-    """What Scout concludes, with one ``Judgment`` per criterion the user set.
+def judge(
+    search: Search, listing: Listing, towns: Towns, now: datetime, public: Known = _NOTHING
+) -> Verdict:
+    """What Scout concludes, with one ``Judgment`` per criterion and per trip the user set.
 
     General rules
-    - Ignored criteria leave no judgment. The others come in the order of ``CRITERIA``.
+    - Ignored criteria leave no judgment, nor do the trips that are only shown. The others
+      come in the order of ``rank_of``.
     - The value is the one of ``listing.known``. The judgment takes the origin and the
       quote of the fact that gave it.
     - Not stated is ``UNKNOWN``, never « no ». Except where the kind makes the question
@@ -143,7 +106,7 @@ def judge(search: Search, listing: Listing, towns: Towns, now: datetime) -> Verd
     - ``strict`` is passed on only once Scout has looked everywhere: the page was read,
       and its description too (``read_at``) when the criterion may be settled there.
       Before that, silence proves nothing. A page that could not be read proves nothing
-      either: see ``_Case.page_read``.
+      either: see ``Listing.page_read``.
     - A rental is always discarded: until rentals are supported, Scout only looks for
       homes to buy, and the form does not ask.
     - Every choice of a list ticked, for something that a home always is, old or new for
@@ -164,18 +127,22 @@ def judge(search: Search, listing: Listing, towns: Towns, now: datetime) -> Verd
       « 361 000 €, dans la marge de 5 % ». ``price_margin`` itself leaves no judgment.
     - ``price_per_m2``: from the price and the living area, else the land area for a plot.
     - ``price_drop``: met when the last price is lower than the one before.
+    - ``rooms``, when only the bedrooms are known: met by one less. No home has nothing else.
     - ``garden`` is met by a garden, a garden area, or a house with land when no garden
       area is asked. When one is, and the house only states its land: not met by a land
       too small for this garden, met by one that still leaves as much once the living
       area is taken off. ``parking`` counts ``parking_spaces``: one is enough, unless a
-      number is asked.
+      number is asked. « Garage : oui » tells of one at least: unknown for two.
     - ``newness``: a home built more than five years ago is no new one, for the tax office
       either.
     - ``orientations``, ``views``, ``heating``: one value in common is enough. An energy says
       nothing of « collectif », nor the reverse. ``sale_forms`` and ``risks``: one value in
       common is too much, and another one leaves the question open. An empty set is a
       known « none ». An agency always names a sale that isn't ordinary: a description
-      without a word of what is excluded meets ``sale_forms``.
+      without a word of what is excluded meets ``sale_forms``. So does one that Claude has
+      read without finding any, unless « viager » or « enchères » is written there: unknown.
+      Unknown too when Claude sees one in words that don't settle it (``sale_unsure``).
+      « Sans vis-à-vis » says nothing of a « vue dégagée », nor the reverse: unknown.
     - ``words``: whole words, without case nor accents (``bare``), in the title and the
       description. No forbidden one, and every required one, in the singular or in the
       plural. Without a description to read, only a forbidden word in the title settles
@@ -185,7 +152,12 @@ def judge(search: Search, listing: Listing, towns: Towns, now: datetime) -> Verd
     - ``age``: from ``published_at``, else from ``first_seen_at``. The latter is only the
       latest possible date for a listing of the starting stock: too old is not met, else
       unknown.
-    - ``judged_from`` 7: unknown, « Scout ne sait pas encore vérifier ce critère ».
+    - ``risks``: what the report of the State says of the very place, when it is known. For
+      the whole town only, a risk that is somewhere in it is unknown. ``market_gap``: from
+      the recent sales of the town, a price below them is always met.
+    - A trip: from the position, else from the centre of the town, and the reason says
+      « environ ». Too close to the limit to tell without the address: unknown.
+    - What a public service has not said yet is unknown, and ``strict`` waits for it.
 
     The outcome is ``decide(judgments)``. The score and the summary stay None.
     """
@@ -199,19 +171,21 @@ def judge(search: Search, listing: Listing, towns: Towns, now: datetime) -> Verd
         towns=towns,
         now=now,
         margin=margin and margin.maximum,
+        public=public,
     )
     asked = [c for c in search.criteria if c.level is not Level.IGNORED and c.key != "price_margin"]
     if known.transaction is Transaction.RENT and all(c.key != "transaction" for c in asked):
         asked.append(_ONLY_SALES)
-    judgments = {c.key: _judge_one(c, case) for c in sorted(asked, key=lambda c: _ORDER[c.key])}
+    judgments = {c.key: _judge_one(c, case) for c in asked}
     if {"cities", "radius"} <= {c.key for c in asked if c.level is Level.REQUIRED}:
         judgments["radius"] = _either(judgments.pop("cities"), judgments["radius"])
-    return Verdict(decide(judgments.values()), tuple(judgments.values()))
+    trips = [_judge_trip(one, case) for one in search.trips if one.level is not Level.IGNORED]
+    found = sorted([*judgments.values(), *trips], key=lambda one: rank_of(one.key))
+    return Verdict(decide(found), tuple(found))
 
 
 # --- One criterion ----------------------------------------------------------------
 
-_ORDER = {key: place for place, key in enumerate(CRITERIA)}
 _TRUST = {origin: place for place, origin in enumerate(Origin)}  # 0 for the most trusted
 _FINDING = {True: Finding.MET, False: Finding.NOT_MET, None: Finding.UNKNOWN}
 _ONLY_SALES = Criterion("transaction", Level.REQUIRED, OneOf(frozenset({Transaction.SALE})))
@@ -228,6 +202,7 @@ class _Case:
     towns: Towns
     now: datetime
     margin: float | None  # % above the maximum price
+    public: Known  # what the public services have said so far
 
     @property
     def placed_by(self) -> tuple[str, ...]:
@@ -235,29 +210,21 @@ class _Case:
         insee = self.known.insee
         return ("insee",) if insee and self.towns.get(insee) else ("city", "postcode")
 
-    @property
-    def page_read(self) -> bool:
-        """False too for a page that is closed to Scout, or that it could not read.
-
-        ``opened_at`` is set all the same, so that it isn't asked for at every pass, but
-        nothing is known of the listing beyond its address.
-        """
-        beyond = (fact.origin is not Origin.ADDRESS for fact in self.listing.facts)
-        return self.listing.opened_at is not None and any(beyond)
-
     def looked_everywhere(self, key: str) -> bool:
         """Nothing is left to read: what isn't stated by now never will be.
 
         A missing description is not a silent one: Scout may have failed to find it.
         """
         read = self.listing.read_at is not None
-        return self.page_read and (read or not CRITERIA[key].described)
+        return self.listing.page_read and (read or not CRITERIA[key].described)
+
+    @property
+    def text(self) -> str:
+        return f"{self.listing.title}\n{self.listing.description}"
 
     def mention(self, *of: str) -> str | None:
         """The sentence that speaks of it. What Claude did not find there is not there."""
-        listing = self.listing
-        text = f"{listing.title}\n{listing.description}"
-        return None if listing.read_at else mention(text, *of)
+        return None if self.listing.read_at else mention(self.text, *of)
 
 
 class _Answer(NamedTuple):
@@ -265,6 +232,7 @@ class _Answer(NamedTuple):
     reason: str
     by: tuple[str, ...] = ()  # the facts it rests on
     quote: str | None = None  # else the one of these facts
+    is_final: bool = True  # False: Scout has yet to ask, its silence proves nothing
 
 
 _Rule = Callable[[Any, _Case], _Answer | None]
@@ -272,22 +240,40 @@ _Rule = Callable[[Any, _Case], _Answer | None]
 
 
 def _judge_one(criterion: Criterion, case: _Case) -> Judgment:
-    kind, rule = case.known.kind, _RULES.get(criterion.key)
-    if rule is None:
-        answer = _Answer(None, reasons.NOT_YET)
-    elif criterion.key in _MEANINGLESS.get(kind, ()):
+    kind = case.known.kind
+    if criterion.key in _MEANINGLESS.get(kind, ()):
         answer = _Answer(True, f"ne concerne pas les {LABELS[kind]}s", ("kind",))
     else:
+        rule = _RULES[criterion.key]
         answer = rule(criterion.setting, case) or _silence(criterion, case)
+    # A listing is not to blame for what Scout has not looked for yet.
+    strict = criterion.strict and answer.is_final and case.looked_everywhere(criterion.key)
+    return _written(criterion.key, criterion.level, answer, case, strict=strict)
+
+
+def _judge_trip(trip: Trip, case: _Case) -> Judgment:
+    reach = case.public.reaches.get(address_of(trip))
+    if reach is None:
+        answer = _Answer(None, "temps de trajet pas encore connu", is_final=False)
+    elif (ride := ride_of(case.known, case.towns, trip, reach)) is None:
+        answer = _somewhere(case) or _Answer(None, reasons.SILENCE["radius"])
+    else:
+        by = ("latitude", "longitude") if case.known.latitude is not None else case.placed_by
+        met = None if trip.minutes is None else ride.within(trip.minutes)
+        answer = _Answer(met, reasons.ride(trip, ride), by)
+    strict = trip.strict and answer.is_final and case.looked_everywhere("radius")
+    return _written(trip_key(trip.name), trip.level, answer, case, strict=strict)
+
+
+def _written(key: str, level: Level, answer: _Answer, case: _Case, *, strict: bool) -> Judgment:
     given = [case.facts[name] for name in answer.by if name in case.facts]
     weakest = max(given, key=lambda fact: _TRUST[fact.origin], default=None)
     return Judgment(
-        key=criterion.key,
-        level=criterion.level,
+        key=key,
+        level=level,
         finding=_FINDING[answer.met],
         reason=answer.reason[:1].upper() + answer.reason[1:],
-        # A listing is not to blame for what Scout can't check yet.
-        strict=criterion.strict and rule is not None and case.looked_everywhere(criterion.key),
+        strict=strict,
         origin=weakest.origin if weakest else None,
         quote=answer.quote or (weakest.quote if weakest else None),
     )
@@ -437,7 +423,7 @@ def _radius(asked: Within, case: _Case) -> _Answer | None:
         # A listing in one of its districts may only name the city.
         codes = case.towns.covering([town.insee for town in case.places])
         parts = [away(case.towns.get(code)) for code in codes]
-        home = _home(center, case.towns)
+        home = town_at(center, case.towns)
         if home and home.insee in codes:  # some of it is next to the address
             parts.append(0)
     if not spots or max(spots) > limit >= min([*spots, *parts]):
@@ -513,17 +499,35 @@ def _sale_forms(asked: NoneOf, case: _Case) -> _Answer | None:
     if held is not None:
         stated = _Answer(*_none_of(asked, held, reasons.SALE_FORMS), ("sale_forms",))
     settled = stated is not None and stated.met is not None
-    if settled or listing.read_at or not listing.description.strip():
+    refused = settled and not stated.met
+    if not refused and asked.values & (case.known.sale_unsure or frozenset()):
+        return _Answer(None, reasons.to_read("sale_forms"), ("sale_unsure",))
+    if (settled and held) or not listing.description.strip():
         return stated
-    if said := case.mention(*asked.values):
+    # Once read, Claude's silence settles it, but against « viager » or « vendu loué ».
+    if said := mention(case.text, *asked.values, outright=listing.read_at is not None):
         return _Answer(None, reasons.to_read("sale_forms"), quote=said)
-    return _Answer(True, reasons.NOT_A_WORD)
+    return stated if settled else _Answer(True, reasons.NOT_A_WORD)
+
+
+def _views(asked: OneOf, case: _Case) -> _Answer | None:
+    held = case.known.views
+    if held is None:
+        return None
+    met, reason = _one_of(asked, held, reasons.VIEWS)
+    if held and not met:
+        met, reason = None, f"{reasons.VIEWS.say(held)}, {reasons.VIEWS.leave_open(asked.values)}"
+    return _Answer(met, reason, ("views",))
 
 
 def _parking(asked: Present, case: _Case) -> _Answer | None:
-    spaces = case.known.parking_spaces
+    spaces, some = case.known.parking_spaces, case.known.parking
+    if some and not spaces:
+        if (asked.minimum or 1) <= 1:
+            return _Answer(True, "stationnement", ("parking",))
+        return _Answer(None, "stationnement, nombre de places non précisé", ("parking",))
     if spaces is None:
-        return None
+        return _Answer(False, "pas de stationnement", ("parking",)) if some is False else None
     if asked.minimum is None:
         return _Answer(spaces > 0, reasons.PARKING.say(spaces), ("parking_spaces",))
     limits = Between(minimum=asked.minimum)
@@ -542,6 +546,16 @@ def _heating(asked: OneOf, case: _Case) -> _Answer | None:
         elif shared <= asked.values:
             met, reason = None, f"{reasons.HEATING.say(held)}, sans dire s'il est collectif"
     return _Answer(met, reason, ("heating",))
+
+
+def _rooms(asked: Between, case: _Case) -> _Answer | None:
+    rooms, bedrooms = case.known.rooms, case.known.bedrooms
+    if rooms is not None:
+        return _Answer(*_between(asked, rooms, reasons.ROOMS), ("rooms",))
+    if not bedrooms or asked.maximum is not None or bedrooms + 1 < (asked.minimum or 0):
+        return None
+    least = f"soit {reasons.ROOMS.say(bedrooms + 1)} au moins"
+    return _Answer(True, f"{reasons.BEDROOMS.say(bedrooms)}, {least}", ("bedrooms",))
 
 
 def _garden(asked: Present, case: _Case) -> _Answer | None:
@@ -578,7 +592,7 @@ def _floor(asked: FloorRange, case: _Case) -> _Answer | None:
     said = f"{rank(floor)} et dernier étage" if top and floor > 0 else storey(floor)
     by = ("floor", "top_floor") if top else ("floor",)
     if asked.not_ground_floor and floor <= 0:
-        return _Answer(False, f"{said}, que vous excluez", by)
+        return _Answer(False, f"{said}, étage demandé", by)
     met, reason = _between(Between(asked.minimum, asked.maximum), floor, reasons.FLOOR, said)
     if met and asked.top_floor and not top:
         if top is None:
@@ -613,7 +627,7 @@ def _words(asked: Words, case: _Case) -> _Answer | None:
     if unwanted := [w for w in asked.forbidden if bare(w) and f" {bare(w)} " in text]:
         s = "s" if len(unwanted) > 1 else ""
         return _Answer(False, f"contient {quoted(unwanted, 'et')}, mot{s} interdit{s}")
-    if not case.page_read:
+    if not listing.page_read:
         return None
     text = _singular(text)
     missing = [w for w in asked.required if bare(w) and f" {_singular(bare(w))} " not in text]
@@ -635,7 +649,7 @@ def _singular(text: str) -> str:
 
 def _with_photos(asked: Present, case: _Case) -> _Answer | None:
     count = max(case.known.photo_count or 0, len(case.listing.photos))
-    if not count and not case.page_read:
+    if not count and not case.listing.page_read:
         return None
     return _Answer(count > 0, reasons.PHOTOS.say(count), ("photo_count",))
 
@@ -650,6 +664,35 @@ def _age(asked: Between, case: _Case) -> _Answer | None:
             return None
         said = f"en ligne depuis au moins {reasons.days(days)}"
     return _Answer(*_between(asked, days, reasons.AGE, said))
+
+
+# --- Settled by the public services -----------------------------------------------
+
+
+def _risks(asked: NoneOf, case: _Case) -> _Answer:
+    place = place_of(case.known, case.towns)
+    if place is None:
+        return _somewhere(case) or _Answer(None, reasons.SILENCE["excluded_cities"])
+    report = case.public.dangers.get(place)
+    if report is None:
+        return _Answer(None, "risques pas encore demandés à l'État", is_final=False)
+    wanted = [report.asked.get(risk) for risk in Risk if risk in asked.values]
+    if there := [one for one in wanted if one and one.here]:
+        return _Answer(False, f"{reasons.dangers(there)}, que vous excluez")
+    if maybe := [one for one in wanted if one and one.here is None]:
+        return _Answer(None, f"{reasons.dangers(maybe)}, à vérifier à l'adresse exacte")
+    if None in wanted:
+        return _Answer(None, "l'État n'en dit rien à cet endroit")
+    return _Answer(True, "aucun de ceux que vous excluez")
+
+
+def _market_gap(asked: Between, case: _Case) -> _Answer:
+    market, most = market_of(case.known, case.towns, case.public.sales), asked.maximum or 0
+    if isinstance(market, NoMarket):
+        why = market.reason.rstrip(".")
+        return _Answer(None, why[:1].lower() + why[1:], is_final=market.lasting)
+    met = round(market.gap * 100, 2) <= most
+    return _Answer(met, reasons.gap(market.gap, most), ("price", "living_area"))
 
 
 # --- The list ---------------------------------------------------------------------
@@ -704,7 +747,7 @@ _RULES: Mapping[str, _Rule] = {
     "condo_fees": _condo_fees,
     "living_area": _from("living_area", _between, reasons.LIVING_AREA),
     "land_area": _from("land_area", _between, reasons.LAND_AREA),
-    "rooms": _from("rooms", _between, reasons.ROOMS),
+    "rooms": _rooms,
     "bedrooms": _from("bedrooms", _between, reasons.BEDROOMS),
     "bathrooms": _from("bathrooms", _between, reasons.BATHROOMS),
     "single_level": _from("single_level", _yes_no, reasons.SINGLE_LEVEL),
@@ -712,7 +755,7 @@ _RULES: Mapping[str, _Rule] = {
     "outdoor_spaces": _from("outdoor_spaces", _some, reasons.OUTDOOR_SPACES),
     "pool": _from("pool", _yes_no, reasons.POOL),
     "orientations": _from("orientations", _one_of, reasons.ORIENTATIONS),
-    "views": _from("views", _one_of, reasons.VIEWS),
+    "views": _views,
     "parking": _parking,
     "storage_rooms": _from("storage_rooms", _some, reasons.STORAGE_ROOMS),
     "floor": _floor,
@@ -721,9 +764,11 @@ _RULES: Mapping[str, _Rule] = {
     "ghg_class": _from("ghg_class", _no_worse, "GES"),
     "heating": _heating,
     "year_built": _from("year_built", _between, reasons.YEAR_BUILT),
+    "risks": _risks,
+    "market_gap": _market_gap,
     "seller": _from("seller", _one_of, reasons.SELLER),
     "words": _words,
     "with_photos": _with_photos,
     "age": _age,
 }
-"""How to judge each criterion. Without a line here: « Scout ne sait pas encore »."""
+"""How to judge each criterion."""

@@ -21,10 +21,13 @@ from scout.core.errors import (
 )
 from scout.core.geo import Towns, load_towns
 from scout.core.listing import Channel, Fact, Kind, Listing, ListingDraft, Origin
+from scout.core.pairs import Comparison, Likeness
+from scout.core.public import Known
 from scout.core.state import RequestPurpose, RunReport, SourceInfo, SourceState
 from scout.core.verdict import Finding, Judgment, Outcome, Verdict, decide
 from scout.search.sources.base import Page, Survey, Target
 from scout.search.steps import Judge, Kit, collect
+from scout.search.steps.kit import Compare
 from scout.store import Store
 from tests.fakes import NANTES, FakeClock, a_search
 
@@ -50,6 +53,7 @@ class Advert:
     in_the_page: Exception | None = None  # what stops its reader
     leads_to: str | None = None  # the listing whose page comes instead
     description: str = ""
+    listed_price: int | None = None  # what the list says of it, before its page is opened
 
 
 class Site:
@@ -66,23 +70,31 @@ class Site:
         self.failure: Exception | None = None  # comes in place of the list
         self.counts = True  # whether it says how long its list is
         self.unplaced = 0  # listings more, in towns that nobody knows
+        self.names_the_town = True  # in its addresses. Otherwise, in its list only
 
     def sell(
-        self, *names: str, kind: str = "house", place: str = "nantes-44000", **states: Any
+        self,
+        *names: str,
+        kind: str = "house",
+        place: str = "nantes-44000",
+        listed_price: int | None = None,
+        **states: Any,
     ) -> Advert:
         """Put these in the list, or replace them. Returns the last one."""
         for name in names:
             url = f"{self.info.home}/{kind}/{place}/{name}"
-            self.adverts[name] = Advert(url, {"price": 300_000} | states)
+            states = {"price": 300_000} | states
+            self.adverts[name] = Advert(url, states, listed_price=listed_price)
         return self.adverts[names[-1]]
 
     async def discover(self, target: Target, fetch: "Door") -> Survey:
         await fetch.file(f"{self.info.home}/list.xml")
-        leads = [self.read_address(advert.url) for advert in self.adverts.values()]
+        leads = [self._in_the_list(advert) for advert in self.adverts.values()]
         return Survey(
             leads=tuple(lead for lead in leads if target.wants(lead)),
             listed=len(leads) + self.unplaced if self.counts else None,
             unplaced=self.unplaced,
+            online=None if self.names_the_town else frozenset(self.adverts),
         )
 
     def read_address(self, url: str) -> ListingDraft | None:
@@ -92,7 +104,16 @@ class Site:
         said = {name: value for name, value in found.groupdict().items() if value is not None}
         if "rooms" in said:
             said["rooms"] = int(said["rooms"])
+        if not self.names_the_town:
+            del said["city"], said["postcode"]
         return self._draft(said.pop("name"), url, said, Origin.ADDRESS)
+
+    def _in_the_list(self, advert: Advert) -> ListingDraft:
+        found = _ADDRESS.fullmatch(advert.url)
+        said = {"city": found["city"], "postcode": found["postcode"], "price": advert.listed_price}
+        lead = self.read_address(advert.url)
+        more = tuple(Fact(k, v, Origin.ADDRESS) for k, v in said.items() if v is not None)
+        return replace(lead, facts=(*lead.facts, *more))
 
     def read_page(self, page: Page) -> ListingDraft:
         advert = self.adverts[page.text]
@@ -123,9 +144,16 @@ class Door:
         self._fail(self.site.failure)
         return b""
 
+    async def results(self, url: str) -> Page:
+        raise NotImplementedError("this site has no page of results: see test_by_town")
+
+    def results_left(self) -> int:
+        return self.pages_left()
+
     async def page(self, url: str) -> Page:
         name = url.rpartition("/")[2]
-        advert = self.site.adverts[name]
+        no_longer_sold = Advert(url, {}, at_the_door=PageGoneError("Plus en ligne."))
+        advert = self.site.adverts.get(name, no_longer_sold)
         self.world.asked.append(name)
         self.world.on_page(name)
         if self.pages_left() < 1:
@@ -170,7 +198,7 @@ def _status(advert: Advert) -> int | None:
     return 200
 
 
-def judge(search: Search, listing: Listing, towns: Towns, now: datetime) -> Verdict:
+def judge(search: Search, listing: Listing, towns: Towns, now: datetime, public: Known) -> Verdict:
     """Three criteria are enough for the steps. The real rules have their own tests."""
     known = listing.known
     age = (now - listing.first_seen_at).days
@@ -190,6 +218,15 @@ def _finding(asked: Between, value: int | None) -> Finding:
     return Finding.MET if fits else Finding.NOT_MET
 
 
+def compare(one: Listing, other: Listing) -> Comparison:
+    """By their ``year_built``: the same one is the same home, and one that only one of them
+    gives is a doubt. The real rules have their own tests."""
+    years = one.known.year_built, other.known.year_built
+    if years[0] == years[1] is not None:
+        return Comparison(Likeness.SAME, ("même année",))
+    return Comparison(Likeness.UNSURE if None in years and any(years) else Likeness.DIFFERENT)
+
+
 async def _next_turn() -> None:
     await asyncio.sleep(0)
 
@@ -203,6 +240,7 @@ class World:
     sites: list[Site]
     clock: FakeClock = field(default_factory=FakeClock)
     judge: Judge = judge
+    compare: Compare = compare
     limit: int = 300  # pages a day, for each site
     asked: list[str] = field(default_factory=list)  # pages asked for by the last pass, in order
     sent: list[str] = field(default_factory=list)  # those that came, since the beginning
@@ -220,7 +258,13 @@ class World:
 
     @property
     def kit(self) -> Kit:
-        return Kit(store=self.store, towns=load_towns(), clock=self.clock, judge=self.judge)
+        return Kit(
+            store=self.store,
+            towns=load_towns(),
+            clock=self.clock,
+            judge=self.judge,
+            compare=self.compare,
+        )
 
     def site(self, info: SourceInfo) -> Door:
         """The world stands for ``Web`` too."""

@@ -1,0 +1,17 @@
+{
+ "prodId": {
+  "VA99012": {
+   "prod_ref": "VA99012", "prod_type": "appt", "title_auto": "Appartement 3 pièces à Nantes",
+   "details": {"fr": "Au troisième étage d’une résidence, dans un parc arboré."},
+   "legal": {"fr": "Dans une copropriété de 40 lots. Quote-part moyenne du budget prévisionnel 1 560 €/an. DPE en cours."},
+   "city": "Nantes", "cp": "44000", "geoloc": {"cp": "44000", "city": "Nantes"},
+   "surface": 64.2, "land": 0, "rooms": 3, "rooms2": 2, "sdb": 1, "sde": 0,
+   "floor": 3, "floors": 5, "storey": 0, "lift": 1, "balcony": 1, "balcony2": 5, "terrasse2": 0,
+   "garden": 1, "garden2": 2400, "pool": 0, "cave": 1, "attic": 0, "park_int": 0, "park_ext": 1,
+   "exposition": 0, "view": 0, "works": 6, "heat": [15], "heat_type": 2, "year": 1969,
+   "charges": 130, "promo": 0, "transact": 1, "time_online": 1793865600,
+   "photos": ["https://img.netty.example/16/VA99012/VA99012_1_original.jpg"]
+  }
+ },
+ "type": {}
+}

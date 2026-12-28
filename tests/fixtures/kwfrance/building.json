@@ -1,0 +1,21 @@
+{
+ "prodId": {
+  "VI99001": {
+   "prod_ref": "VI99001", "ref": "99001", "prod_type": "build",
+   "title_auto": "Immeuble 257 m² à Nantes",
+   "details": {"fr": "Quatre logements, tous rénovés."},
+   "legal": {"fr": "Honoraires à la charge du vendeur. <br>Classe énergie E, Classe climat C Montant estimé des dépenses annuelles d'énergie pour un usage standard : entre 4310.00 € et 5890.00 €."},
+   "city": "Nantes", "cp": "44000", "geoloc": {"approx": true, "latitude": "47.215200", "longitude": "-1.551600", "radius": 6},
+   "surface": 257.5, "land": 180, "rooms": 0, "rooms2": 0, "sdb": 0, "sde": 0,
+   "floor": 0, "floors": 0, "levels": 0, "storey": 0, "lift": 2, "balcony": 0, "balcony2": 0, "terrasse2": 0,
+   "garden": 0, "garden2": 0, "pool": 0, "cave": 0, "attic": 0, "park_int": 0, "park_ext": 4, "parking": 3,
+   "exposition": 0, "view": 0, "works": 1, "heat": [1], "heat_type": 1, "year": 1905,
+   "charges": 0, "promo": 0, "time_online": 1788248700,
+   "photos": ["https://img.netty.example/16/VI99001/VI99001_1_original.jpg"]
+  }
+ },
+ "type": {
+  "exposition": {},
+  "view": {}
+ }
+}

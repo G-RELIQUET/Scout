@@ -5,7 +5,7 @@ A *fact* is one piece of information with its origin. ``None`` always means
 """
 
 from collections.abc import Iterable
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from datetime import datetime
 from enum import StrEnum
 from functools import cache
@@ -156,7 +156,7 @@ class Origin(StrEnum):
     FIELD = "field"  # structured data of the page
     TEXT = "text"  # the description, read by Claude, always with a quote
     WORDS = "words"  # fixed expressions of the description, always with a quote
-    ADDRESS = "address"  # the page address, before the page was opened
+    ADDRESS = "address"  # the list of the site, before the page was opened: an address, a card
     PUBLIC = "public"  # open data
 
 
@@ -182,6 +182,7 @@ class Facts:
     newness: Newness | None = None
     condition: Condition | None = None
     sale_forms: frozenset[SaleForm] | None = None
+    sale_unsure: frozenset[SaleForm] | None = None  # Claude thinks so, its proof is thin
     city: str | None = None
     postcode: str | None = None
     insee: str | None = None
@@ -202,6 +203,7 @@ class Facts:
     orientations: frozenset[Orientation] | None = None
     views: frozenset[View] | None = None
     parking_spaces: int | None = None  # garages, parking spaces and boxes together
+    parking: bool | None = None  # one of these at least, when nothing says how many
     storage_rooms: frozenset[StorageRoom] | None = None
     floor: int | None = None  # 0 is the ground floor
     top_floor: bool | None = None
@@ -215,6 +217,37 @@ class Facts:
 
 
 FACT_NAMES: frozenset[str] = frozenset(f.name for f in fields(Facts))
+
+READ_FACTS = (
+    "detached",
+    "newness",
+    "condition",
+    "sale_forms",
+    "condo_fees",
+    "living_area",
+    "land_area",
+    "rooms",
+    "bedrooms",
+    "bathrooms",
+    "single_level",
+    "garden",
+    "garden_area",
+    "outdoor_spaces",
+    "pool",
+    "orientations",
+    "views",
+    "parking_spaces",
+    "storage_rooms",
+    "floor",
+    "top_floor",
+    "lift",
+    "energy_class",
+    "ghg_class",
+    "heating",
+    "year_built",
+)
+"""What a description may tell. All of them are looked for, whatever the search asks: a
+criterion added later needs no second reading."""
 
 
 @cache
@@ -245,8 +278,86 @@ class Fact:
             raise ValueError("price: 0 means « on request », a fact to leave out")
 
 
+def listed_price(facts: Iterable[Fact]) -> int | None:
+    """The one that the list of the site gives, whatever its page says."""
+    prices = [f.value for f in facts if f.name == "price" and f.origin is Origin.ADDRESS]
+    return prices[-1] if prices else None
+
+
+_NO_PRICE_YET = frozenset({SaleForm.AUCTION, SaleForm.LIFE_ANNUITY})
+
+
 def strongest(facts: Iterable[Fact]) -> dict[str, Fact]:
-    """The one that speaks for each name: the most trusted, and the last of those."""
+    """The one that speaks for each name: the most trusted, and the last of those.
+
+    But what can't be true together is not taken for granted:
+
+    - The kinds of sale add up. An agency ticks « loué », and nothing but its text says that the
+      home goes to whoever bids the most.
+    - What its site calls the price of an auction is the first bid, and that of a life annuity
+      the first payment. Neither says what the home costs.
+    - A garden as large as the plot is the plot, where the house stands too. Another origin may
+      give the garden alone.
+    - A home has more rooms than bedrooms. One listing in a hundred gives as many of both, and
+      another origin may know better.
+    """
+    facts = tuple(facts)
+    best = _most_trusted(facts)
+    if forms := best.get("sale_forms"):
+        best["sale_forms"] = forms = _all_told(forms, facts)
+        if not forms.value.isdisjoint(_NO_PRICE_YET):
+            best.pop("price", None)
+    garden, plot, kind = (best.get(name) for name in ("garden_area", "land_area", "kind"))
+    if garden and plot and garden.value == plot.value and kind and kind.value is Kind.HOUSE:
+        del best["garden_area"]
+        best["garden"] = replace(garden, name="garden", value=True)
+        smaller = (f for f in facts if f.name == "garden_area" and f.value < plot.value)
+        best |= _most_trusted(smaller)
+    rooms, bedrooms = best.get("rooms"), best.get("bedrooms")
+    if rooms and bedrooms and rooms.value <= bedrooms.value:
+        more = (f for f in facts if f.name == "rooms" and f.value > bedrooms.value)
+        if better := _most_trusted(more):
+            best |= better
+        else:
+            area = best.get("living_area")
+            for name in _miscounted(rooms.value, bedrooms.value, area, facts):
+                del best[name]
+    return best
+
+
+def _all_told(forms: Fact, facts: Iterable[Fact]) -> Fact:
+    """The kinds of sale of every origin, with the words that prove them."""
+    told, quotes = forms.value, [forms.quote]
+    for fact in facts:
+        if fact.name == "sale_forms" and not fact.value <= told:
+            told |= fact.value
+            quotes.append(fact.quote)
+    return replace(forms, value=told, quote=" … ".join(filter(None, quotes)) or None)
+
+
+_ONE_ROOM = ("rooms", 1), ("bedrooms", 0)
+
+
+def _miscounted(
+    rooms: int, bedrooms: int, area: Fact | None, facts: Iterable[Fact]
+) -> tuple[str, ...]:
+    """What to leave out, of a home said to have no more rooms than bedrooms.
+
+    Its agency counted nothing but the bedrooms. Or « 1 pièce, 1 chambre » is a studio, where
+    one room is both: so were all those up to 30 m² out of 32 real ones, and none from 41 to
+    57 m², where it takes the word itself. In between, or without an area that makes sense, its
+    text may say that there is one room. When it does not, neither count is sure.
+    """
+    if (rooms, bedrooms) != (1, 1):
+        return ("rooms",)
+    size = area.value if area else 0
+    said = [one.quote for one in facts if one.quote and (one.name, one.value) in _ONE_ROOM]
+    if 40 < size <= 80 and not any("studio" in quote.casefold() for quote in said):
+        return ("rooms",)
+    return ("bedrooms",) if said or 0 < size <= 30 else ("rooms", "bedrooms")
+
+
+def _most_trusted(facts: Iterable[Fact]) -> dict[str, Fact]:
     trust = list(Origin)
     best: dict[str, Fact] = {}
     for fact in facts:
@@ -308,5 +419,16 @@ class Listing(ListingDraft):
     opened_at: datetime | None = None  # its page was read
     read_at: datetime | None = None  # its description was read by Claude
     withdrawn_at: datetime | None = None
+    closed_at: datetime | None = None  # it was said to be sold then: it is withdrawn too
     starting_stock: bool = False  # already online on the first pass: not news
     prices: tuple[PricePoint, ...] = ()  # one per change, oldest first
+
+    @property
+    def page_read(self) -> bool:
+        """Its page told more than its address.
+
+        False too for a page that is closed to Scout, or that it could not read: ``opened_at``
+        is set all the same, for it not to be asked for at every pass.
+        """
+        beyond = (fact.origin is not Origin.ADDRESS for fact in self.facts)
+        return self.opened_at is not None and any(beyond)

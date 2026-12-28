@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="https://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>https://www.agence.example/estimation</loc></url>
+<url><loc>https://www.agence.example/vente/1</loc></url>
+<url><loc>https://www.agence.example/vente/1001-vertou/maison/1</loc></url>
+<url><loc>https://www.agence.example/vente/1001-vertou/maison/t5/99021-la-maison-du-puits/</loc></url>
+<url><loc>https://www.agence.example/vente/1000-nantes/appartement/t3/99022-trois-pieces-inventees/</loc></url>
+<url><loc>https://www.agence.example/vente/1001-vertou/maison/t4/99023-maison-inventee-et-vendue/</loc></url>
+<url><loc>https://www.agence.example/vente/1000-nantes/garage/t/99024-garage-invente/</loc></url>
+<url><loc>https://www.agence.example/location/1001-vertou/maison/t4/99025-a-louer/</loc></url>
+</urlset>

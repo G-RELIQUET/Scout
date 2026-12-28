@@ -1,0 +1,42 @@
+{
+ "id": "texte-colle-d-un-particulier",
+ "title": "Vends appartement 3 pièces 71 m² Marcheville (49997)",
+ "description": "Vends appartement 3 pièces 71 m² Marcheville (49997)\n214 000 €\nParticulier\n\nSans frais d'agence, nous vendons notre appartement situé au 4e étage avec ascenseur d'une résidence de 1974 très bien tenue. Séjour-salle à manger de 27 m² donnant sur un balcon exposé ouest, cuisine équipée récente, 2 chambres avec placards, salle de bains, WC séparés. Cave et place de parking dans la cour fermée. Nous y avons vécu 11 ans et le vendons pour cause de mutation. Fenêtres changées en 2020, peintures refaites l'an dernier : rien à prévoir. Charges 165 € par mois avec le chauffage collectif et l'eau chaude.\n\nDPE : D   GES : E\nPublié le 12 mars\nRéf. 8841",
+ "fields": {},
+ "says": {
+  "transaction": "sale",
+  "kind": "apartment",
+  "city": "Marcheville",
+  "postcode": "49997",
+  "price": 214000,
+  "living_area": 71.0,
+  "rooms": 3,
+  "bedrooms": 2,
+  "bathrooms": 1,
+  "floor": 4,
+  "lift": true,
+  "year_built": 1974,
+  "outdoor_spaces": [
+   "balcony"
+  ],
+  "orientations": [
+   "west"
+  ],
+  "storage_rooms": [
+   "cellar"
+  ],
+  "parking_spaces": 1,
+  "condo_fees": 1980,
+  "heating": [
+   "collective"
+  ],
+  "condition": "good",
+  "energy_class": "D",
+  "ghg_class": "E",
+  "seller": "private"
+ },
+ "open": [
+  "newness"
+ ],
+ "checked": false
+}

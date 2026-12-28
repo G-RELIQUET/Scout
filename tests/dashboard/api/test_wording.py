@@ -1,13 +1,16 @@
 """French words for the facts of a listing, its title and its town."""
 
 from dataclasses import replace
-from time import perf_counter
+from time import process_time
 
 import pytest
 
-from scout.core.listing import FACT_NAMES, Fact, Origin
+from scout.core.listing import FACT_NAMES, Channel, Fact, Listing, Origin
+from scout.core.pairs import Judge
 from scout.dashboard.api import wording
-from tests.fakes import a_listing
+from scout.dashboard.schemas import FactLine
+from scout.store.homes import Joined
+from tests.fakes import START, a_listing
 
 NBSP = "\u202f"
 EXAMPLES = {
@@ -31,6 +34,7 @@ EXAMPLES = {
     "pool": (True, "oui"),
     "orientations": ({"west", "south"}, "sud, ouest"),
     "views": ({"not_overlooked", "open"}, "dégagée, sans vis-à-vis"),
+    "parking": (True, "oui"),
     "parking_spaces": (1, "1"),
     "storage_rooms": ({"attic", "cellar"}, "cave, grenier"),
     "kind": ("house", "maison"),
@@ -45,15 +49,21 @@ EXAMPLES = {
 """One of each fact, in the order of the page, and how a buyer reads it."""
 
 
+def alone(*texts, **fields) -> list[FactLine]:
+    """What the page says of a home that a single listing sells."""
+    return wording.facts([a_listing(*texts, **fields)], {1: "Orpi"}, lambda quote: True)
+
+
 def read(**fields) -> dict[str, str]:
     """The text of each fact of a listing that says only this."""
     nothing = {"kind": None, "city": None, "postcode": None, "insee": None}
-    return {line.name: line.text for line in wording.facts(a_listing(**nothing | fields))}
+    return {line.name: line.text for line in alone(**nothing | fields)}
 
 
 def test_no_fact_is_forgotten():
     elsewhere = {"city", "postcode"}  # at the top of the page
     hidden = {"transaction", "insee", "latitude", "longitude"}  # sales only, and not an address
+    hidden.add("sale_unsure")  # not a fact, a doubt
     assert FACT_NAMES - wording.FACTS.keys() == elsewhere | hidden
     assert wording.FACTS.keys() == EXAMPLES.keys()
 
@@ -93,14 +103,31 @@ def test_what_is_not_stated_has_no_line():
         (Origin.FIELD, "champ de l'annonce"),
         (Origin.TEXT, "lu dans le texte"),
         (Origin.WORDS, "lu dans le texte"),
-        (Origin.ADDRESS, "adresse de la page"),
+        (Origin.ADDRESS, "liste du site"),
         (Origin.PUBLIC, "données publiques"),
     ],
 )
 def test_each_fact_says_where_it_comes_from(origin, text):
     fact = Fact("land_area", 320, origin, quote="un terrain de 320 m²")
-    line = next(line for line in wording.facts(a_listing(fact)) if line.name == "land_area")
+    line = next(line for line in alone(fact) if line.name == "land_area")
     assert (line.label, line.origin, line.quote) == ("Surface du terrain", text, fact.quote)
+    assert line.others == []
+
+
+@pytest.mark.parametrize(
+    ("judge", "reasons", "sentence"),
+    [
+        (Judge.RULES, ("même terrain de 812 m²", "même DPE (D)"),
+         "Même terrain de 812 m², même DPE (D)."),
+        (Judge.CLAUDE, ("même véranda",), "D'après Claude : même véranda."),
+        (Judge.CLAUDE, (), "D'après Claude, c'est le même bien."),
+        (Judge.USER, (), "Vous l'avez remise avec ce bien."),
+        (Judge.RULES, (), None),
+    ],
+)  # fmt: skip
+def test_why_a_listing_is_with_another_one(judge, reasons, sentence):
+    assert wording.together(Joined(judge, reasons)) == sentence
+    assert wording.together(None) is None
 
 
 def test_of_two_origins_only_the_most_trusted_shows():
@@ -110,10 +137,87 @@ def test_of_two_origins_only_the_most_trusted_shows():
         Fact("lift", True, Origin.TEXT, quote="avec ascenseur"),
         Fact("lift", False, Origin.PUBLIC),
     )
-    lines = {line.name: line for line in wording.facts(a_listing(*texts, rooms=4))}
+    lines = {line.name: line for line in alone(*texts, rooms=4)}
     assert (lines["rooms"].text, lines["rooms"].quote) == ("4", None)
     assert (lines["lift"].text, lines["lift"].quote) == ("oui", "avec ascenseur")
-    assert len(wording.facts(a_listing(*texts, rooms=4))) == len(lines)
+    assert len(alone(*texts, rooms=4)) == len(lines)
+
+
+# --- Several listings of one home -----------------------------------------------
+
+
+def together(*listings: Listing) -> dict[str, FactLine]:
+    """The lines of a home that these agencies sell: Orpi first, that speaks for it."""
+    names = {1: "Orpi", 2: "IAD n°\u00a01", 3: "IAD n°\u00a02"}
+    listings = [replace(one, id=rank) for rank, one in enumerate(listings, start=1)]
+    lines = wording.facts(listings, names, lambda quote: True)
+    assert len({line.name for line in lines}) == len(lines), "one line for each fact"
+    return {line.name: line for line in lines}
+
+
+def test_what_all_the_listings_say_is_written_once():
+    said = {"living_area": 95, "rooms": 5, "heating": {"gas", "wood"}}
+    lines = together(*[a_listing(**said) for _ in range(3)])
+    assert lines["living_area"].text == f"95{NBSP}m²"
+    assert {line.origin for line in lines.values()} == {"champ de l'annonce"}
+    assert [line.others for line in lines.values()] == [[]] * len(lines)
+
+
+def test_where_one_says_something_else_both_are_there():
+    lines = together(
+        a_listing(living_area=95, rooms=5),
+        a_listing(living_area=92.5, rooms=5),
+        a_listing(living_area=97, rooms=6),
+    )
+    assert lines["living_area"].text == f"95{NBSP}m²", "the first one speaks for the home"
+    assert lines["living_area"].others == [
+        f"IAD n°\u00a01 : 92,5{NBSP}m²",
+        f"IAD n°\u00a02 : 97{NBSP}m²",
+    ]
+    assert lines["rooms"].others == ["IAD n°\u00a02 : 6"]
+
+
+@pytest.mark.parametrize(
+    ("origin", "withdrawn_at", "text"),
+    [
+        (Origin.FIELD, None, "annonce sur IAD n°\u00a01"),
+        (Origin.TEXT, None, "lu dans le texte, annonce sur IAD n°\u00a01"),
+        (Origin.FIELD, START, "annonce sur IAD n°\u00a01, plus en ligne"),
+        (Origin.TEXT, START, "lu dans le texte, annonce sur IAD n°\u00a01, plus en ligne"),
+    ],
+)
+def test_what_only_another_listing_says_is_said_to_be_its_own(origin, withdrawn_at, text):
+    quote = "un terrain de 480 m²" if origin is Origin.TEXT else None
+    other = a_listing(
+        Fact("land_area", 480, origin, quote=quote), options={"withdrawn_at": withdrawn_at}
+    )
+    line = together(a_listing(), other)["land_area"]
+    assert (line.text, line.origin, line.quote) == (f"480{NBSP}m²", text, quote)
+
+
+def test_what_an_alert_says_is_not_said_to_come_from_the_list_of_its_site():
+    fact = Fact("land_area", 480, Origin.ADDRESS)
+    seen = {"source": "leboncoin", "channel": Channel.MAIL}
+    (line,) = [line for line in alone(fact, options=seen) if line.name == "land_area"]
+    assert line.origin == "alerte du site"
+    beside = together(a_listing(), a_listing(fact, options=seen))["land_area"].origin
+    assert beside == "alerte du site, annonce sur IAD n°\u00a01"
+
+
+def test_a_listing_no_longer_online_contradicts_no_one():
+    """Its agency may have corrected it since, somewhere that Scout does not look."""
+    gone = a_listing(living_area=80, options={"withdrawn_at": START})
+    assert together(a_listing(living_area=95), gone)["living_area"].others == []
+
+
+def test_what_belongs_to_a_listing_is_not_a_difference():
+    """Each has its price, its photos and its seller: the page shows the prices elsewhere."""
+    own = {"price": 300_000, "photo_count": 4, "seller": "professional"}
+    lines = together(
+        a_listing(**own), a_listing(**{"price": 310_000, "photo_count": 9, "seller": "private"})
+    )
+    assert [lines[name].others for name in own] == [[]] * 3
+    assert lines["price"].text == f"300{NBSP}000{NBSP}€"
 
 
 @pytest.mark.parametrize(
@@ -173,10 +277,10 @@ def test_a_title_made_to_be_slow_is_read_at_once(start, again):
     """Anybody writes a title. Tried in every way, this one would hold the page for ever."""
     site = f"{start}{again * 5_000}vue sur mer"
     home = a_listing(kind="house", city="Bord a", living_area=120, options={"title": site})
-    started = perf_counter()
+    started = process_time()
     assert wording.title(home) == site
     assert wording.title(replace(home, title=f"{start}{again * 5_000}"))
-    assert perf_counter() - started < 5
+    assert process_time() - started < 5
 
 
 @pytest.mark.parametrize(

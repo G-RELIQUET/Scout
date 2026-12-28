@@ -25,6 +25,7 @@ from tests.brain.fake_claude import (
     ACCOUNT,
     COMMAND,
     PRIVATE,
+    SPENT,
     TOKENS,
     FakeClaude,
     result,
@@ -115,11 +116,18 @@ def test_a_question_and_its_answer(claude, fake):
     assert options[0] == "-p"
     assert options[options.index("--output-format") + 1] == "json"
     assert options[options.index("--model") + 1] == "haiku"
+    assert options[options.index("--effort") + 1] == "low"
     assert options[options.index("--system-prompt") + 1] == "Réponds."
     assert json.loads(options[options.index("--json-schema") + 1]) == SCHEMA
     assert "--disable-slash-commands" in options
     assert options[-len(ISOLATED) :] == ISOLATED
     assert not any("Maison" in option for option in options)
+
+
+def test_a_harder_question_is_thought_over(claude, fake):
+    ask(claude, effort="high")
+    options = fake.received("ask")[0]["arguments"]
+    assert options[options.index("--effort") + 1] == "high"
 
 
 @pytest.mark.parametrize("listing", ["/usage", " /usage", "\n/usage"])
@@ -145,6 +153,23 @@ def test_the_model_that_answered_is_told_from_the_helpers(claude, fake, asked):
     used = {"claude-opus-5-6": {}, "claude-sonnet-5-6": {}, "claude-haiku-5-5": {}}
     fake.prints("ask", result("", structured_output={}, usage=TOKENS, modelUsage=used))
     assert asked in ask(claude, model=asked).model
+
+
+def test_what_the_command_asks_for_itself_is_counted_too(claude, fake):
+    title = {"inputTokens": 1260, "outputTokens": 24, "costUSD": 0.0002}
+    used = {"claude-haiku-5-5": title, "claude-sonnet-5-6": SPENT}
+    fake.prints("ask", result("", structured_output={}, usage=TOKENS, modelUsage=used))
+    reply = ask(claude, model="sonnet")
+    assert (reply.input_tokens, reply.output_tokens) == (1477 + 1260, 75 + 24)
+    fake.prints("ask", result("", structured_output={}, usage=TOKENS))
+    reply = ask(claude, model="sonnet")
+    assert (reply.input_tokens, reply.output_tokens) == (1477, 75)
+
+
+def test_a_question_is_not_read_twice_to_give_it_a_title(claude, fake, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CODE_DISABLE_TERMINAL_TITLE", "0")
+    ask(claude)
+    assert fake.received("ask")[0]["gives_a_title"] is False
 
 
 def test_what_the_answer_does_not_say_stays_unknown(claude, fake):
@@ -180,6 +205,14 @@ def test_the_command_runs_in_an_empty_folder_without_other_ways_to_pay(
     assert run["attaches_files"] is False  # what the user chose for themselves doesn't count
     assert Path(run["folder"]) == (tmp_path / "empty").resolve()
     assert run["files"] == []
+
+
+def test_what_the_user_set_for_their_own_work_changes_nothing_here(claude, fake, monkeypatch):
+    monkeypatch.setenv("MAX_THINKING_TOKENS", "60000")
+    monkeypatch.setenv("MAX_STRUCTURED_OUTPUT_RETRIES", "50")
+    ask(claude)
+    (run,) = fake.received("ask")
+    assert (run["thinking"], run["answers_at_most"]) == (None, "3")
 
 
 def test_signing_in_happens_in_the_terminal_of_the_user(claude, fake, capfd):

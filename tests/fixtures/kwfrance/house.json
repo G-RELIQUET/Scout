@@ -1,0 +1,21 @@
+{
+ "prodId": {
+  "VM99001": {
+   "prod_ref": "VM99001", "ref": "99001", "prod_type": "house", "type_house": "02",
+   "title_auto": "Maison 5 pièces à Saint-Nazaire",
+   "details": {"fr": "Une chambre et sa salle d’eau au rez-de-chaussée, trois autres à l’étage."},
+   "legal": {"fr": "Honoraires à la charge du vendeur. <br>DPE en cours. Les informations sur les risques auxquels ce bien est exposé sont disponibles sur le site Géorisques."},
+   "city": "Saint-Nazaire", "cp": "44600", "geoloc": {"cp": "44600", "city": "Saint-Nazaire"},
+   "surface": 112.75, "land": 420, "rooms": 5, "rooms2": 4, "sdb": 1, "sde": 1, "wc": 2,
+   "floor": 0, "floors": 0, "levels": 2, "storey": 3, "lift": 0, "balcony": 0, "balcony2": 0, "terrasse2": 25,
+   "garden": 1, "garden2": 280, "pool": 1, "cave": 2, "attic": 2, "park_int": 1, "park_ext": 0,
+   "exposition": 11, "view": 12, "works": 4, "heat": [8, 1], "heat_type": 1, "year": 1968,
+   "charges": 0, "promo": 0, "time_online": 1791819000,
+   "photos": ["https://img.netty.example/16/VM99001/VM99001_2_original.jpg"]
+  }
+ },
+ "type": {
+  "exposition": {"11": {"label": {"fr": "Traversant", "en": "Double exposure"}, "value": 11, "place": 0}},
+  "view": {"12": {"label": {"fr": "Panoramique", "en": "Panoramic"}, "value": 12, "place": 0}}
+ }
+}

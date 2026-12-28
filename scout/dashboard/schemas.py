@@ -9,12 +9,17 @@ zero: the pages write « non précisé ».
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints
 
-from scout.core.criteria import Level
+from scout.brain.understand_search import LONGEST
+from scout.core.agency import Standing
+from scout.core.capture import CaptureStatus
+from scout.core.criteria import Level, TravelMode
 from scout.core.decision import Choice, Refusal
 from scout.core.errors import ToFix
-from scout.core.listing import EnergyClass, Kind
+from scout.core.listing import Channel, EnergyClass, Kind
+from scout.core.mailbox import MailboxStatus
+from scout.core.public import Service
 from scout.core.state import LoopStatus, PauseReason, RequestPurpose, RunOutcome, SourceStatus
 from scout.core.verdict import Finding, Outcome
 from scout.store.board import Tab
@@ -36,7 +41,7 @@ class Problem(Sent):
     """The body of every answer that isn't a success. French, to be shown as it is."""
 
     message: str
-    problems: list[ToFix] = []  # in the form of a search, ``message`` included
+    problems: list[ToFix] = []  # in the form of a search or a mailbox, ``message`` included
 
 
 class Option(Sent):
@@ -48,10 +53,10 @@ class Option(Sent):
 
 
 class Reason(Sent):
-    """One criterion held against the property."""
+    """One criterion, or one free wish, held against the property."""
 
     key: str
-    label: str  # « Prix »
+    label: str  # « Prix », or the wish as the user wrote it
     level: Level
     finding: Finding
     strict: bool
@@ -64,9 +69,9 @@ class SearchVerdict(Sent):
     search: str  # its name
     outcome: Outcome
     label: str  # « retenue », « à vérifier », « écartée »
-    score: int | None  # 0 to 100. None until milestone 4
-    summary: str | None
-    reasons: list[Reason]  # in the order of the criteria
+    score: int | None  # 0 to 100. None when it is discarded, or known by its address only
+    summary: str | None  # one sentence by Claude. None as long as it has not read the listing
+    reasons: list[Reason]  # in the order of the criteria, then the wishes
 
 
 class DecisionSent(Sent):
@@ -76,6 +81,10 @@ class DecisionSent(Sent):
     reason_label: str | None
     note: str
     decided_at: datetime
+
+
+class DecisionSaved(DecisionSent):
+    id: int  # of the property that holds it: maybe another one, if the page is old
 
 
 class Link(Sent):
@@ -91,6 +100,16 @@ class Place(Sent):
 
     search_id: int
     tab: Tab
+
+
+class TripTime(Sent):
+    """How long it takes to come from a home to a place that counts for the user."""
+
+    name: str  # in their own words: « Travail »
+    by: TravelMode
+    time: str | None  # « 20 min », « plus de 3 h »
+    rough: bool  # nobody says where the home is exactly: some minutes more or less
+    missing: str | None  # French, why there is no time
 
 
 class EstateCard(Sent):
@@ -111,16 +130,54 @@ class EstateCard(Sent):
     rooms: int | None
     bedrooms: int | None
     energy_class: EnergyClass | None
+    trips: list[TripTime]  # those of the search on the screen, in its order
     photo: str | None
     photo_count: int | None
     links: list[Link]  # one per listing, online first
     online: bool  # at least one of them
-    opened: bool  # False: known by its address only, its page has not been read yet
+    lost: bool  # no longer online, but only because Scout has not seen it for a month
+    channel: Channel  # « mail »: known by an alert only, for Scout never opens its page
+    opened: bool  # False: known by its address or by an alert only, its page was not read
+    unreadable: bool  # known by its address only too: Scout could not read its page
     first_seen_at: datetime
     published_at: datetime | None
     drawer: Place | None  # where it waits, or would without its decision. None: nowhere
     verdict: SearchVerdict | None  # for the search on the screen
     decision: DecisionSent | None
+
+
+class LoweredHome(EstateCard):
+    """A property that costs less than before."""
+
+    says: str  # « Au lieu de 320 000 €, soit −6,6 % »
+    clues: list[str]  # « 2ᵉ baisse », « En vente depuis 74 jours »
+    dropped_at: datetime
+    is_new: bool  # the user has not seen this price on the page of the drops
+
+
+class MaybeSame(Sent):
+    """Two homes that may be one, put back on sale for less. The user alone can tell."""
+
+    now: EstateCard
+    was: EstateCard  # no longer for sale
+    listing_id: int  # of ``now``: the one to put with the other, when they are the same
+    says: str  # « 21 000 € de moins, soit −6,6 % »
+    reasons: list[str]  # what they have in common, in French
+
+
+class Lowered(Sent):
+    estates: list[LoweredHome]
+    total: int
+    maybe: list[MaybeSame]  # the last ones only: at the most ten
+
+
+class SeenHome(Received):
+    id: int
+    dropped_at: datetime  # of the last drop that the page shows
+
+
+class SeenReceived(Received):
+    homes: list[SeenHome] = Field(max_length=500)
 
 
 class Refused(Sent):
@@ -144,13 +201,14 @@ class Tracked(Sent):
 
 
 class FactLine(Sent):
-    """One thing that the listing says, ready to be read."""
+    """One thing that the listings say of the home, ready to be read."""
 
     name: str
     label: str  # « Surface habitable »
     text: str  # « 92 m² », « sud, ouest », « oui »
-    origin: str  # « champ de l'annonce », « lu dans le texte », « adresse de la page »
+    origin: str  # « champ de l'annonce », « lu dans le texte », « annonce sur IAD »
     quote: str | None
+    others: list[str]  # what other listings say instead: « IAD : 95 m² »
 
 
 class Price(Sent):
@@ -162,19 +220,23 @@ class ListingSent(Sent):
     """One listing of the property, on one site."""
 
     id: int
-    source: str
+    source: str  # « IAD », or « IAD n° 2 » when two of its agents sell it
     url: str | None
     title: str
-    description: str
+    description: str  # its first lines only, when the site asks for it
+    reserve: str | None  # French: what the site asks about its texts. None: nothing
     online: bool
+    lost: bool  # not seen for a month: its site can't be read any more, or is turned off
+    channel: Channel
     opened: bool
+    unreadable: bool
     published_at: datetime | None
     first_seen_at: datetime
     last_seen_at: datetime
     withdrawn_at: datetime | None
     photos: list[str]
-    facts: list[FactLine]
     prices: list[Price]  # oldest first
+    joined: str | None  # French: why Scout takes it for the same home as another one there
 
 
 class Missing(Sent):
@@ -182,13 +244,133 @@ class Missing(Sent):
 
     label: str  # « Étage », « DPE »
     quote: str | None  # the sentence of a description that speaks of it. The user reads it
+    further: bool  # or it does, but in the part that its site asks not to show
+
+
+class Apart(Sent):
+    """Another home, that the user has separated from this one. The page of each says it."""
+
+    id: int  # of the property
+    listing_id: int  # one of its listings: enough to put them all back
+    sources: list[str]  # the site of each of those that were here: « Safti »
+
+
+class Spot(Sent):
+    """Where a home is, as far as anyone tells."""
+
+    latitude: float
+    longitude: float
+    around: int  # it is within so many metres of there
+    says: str  # « Position approximative, à un kilomètre près. »
+
+
+class Pin(Sent):
+    """A place that counts for the user, on the map of a home."""
+
+    name: str
+    latitude: float
+    longitude: float
+    time: str | None
+
+
+class MarketSent(Sent):
+    """The price of a home held against the past sales of its town, in euros per m²."""
+
+    says: str  # « 8 % de plus que les ventes récentes »
+    asked: int
+    low: int  # a quarter of the sales are below
+    usual: int
+    high: int  # a quarter are above
+    sales: str  # « 170 maisons de 108 à 180 m² vendues dans cette commune, … »
+    source: str  # who publishes them, and until when
+
+
+class DangerSent(Sent):
+    finding: Finding  # ``met``: nothing is known there. ``not_met``: it is
+    text: str
+
+
+class Around(Sent):
+    """What public data say around a home. What lacks says why: ``no_…`` is French."""
+
+    spot: Spot | None
+    pins: list[Pin]
+    trips: list[TripTime]  # of every search that the user has going
+    trips_source: str | None
+    market: MarketSent | None
+    no_market: str | None
+    dangers: list[DangerSent]
+    no_dangers: str | None
+    dangers_source: str | None  # with the day it was asked
+    dangers_page: str | None  # the report itself, for a person to read
+
+
+class HomeOnMap(Sent):
+    """A property to sort, or that the user follows."""
+
+    id: int
+    title: str
+    price: int | None
+    living_area: float | None
+    spot: Spot
+    tab: Tab | None  # the drawer where it waits. None: the user has already chosen
+    outcome: Outcome | None  # for the search on the screen. None: of no concern to it
+    choice: Choice | None
+    online: bool
+
+
+class Circle(Sent):
+    latitude: float
+    longitude: float
+    meters: int
+
+
+class Area(Sent):
+    """Where a search looks: around a place, or within reach of an address. One of the two."""
+
+    name: str  # « 15 km autour de Nantes », « Travail : 30 min en voiture au plus »
+    circle: Circle | None = None
+    outline: list[tuple[float, float]] | None = None  # latitude and longitude, in order
+
+
+class MapSent(Sent):
+    homes: list[HomeOnMap]
+    nowhere: int  # more homes, of which nothing says for sure in what town they are
+    hidden: int  # more homes, beyond what a map can show
+    pins: list[Pin]  # the places that count for this search
+    areas: list[Area]
+
+
+class PriceStep(Sent):
+    price: int
+    since: datetime
+    words: str  # « Remis en vente pour 21 000 € de moins (−6,6 %) »
+
+
+class Bargain(Sent):
+    """What helps to negotiate the price of a home. Clues, never advice."""
+
+    says: str | None  # « 35 000 € de moins que son prix le plus haut, soit −10,9 % »
+    steps: list[PriceStep]  # oldest first. Empty when the price never moved
+    clues: list[str]
 
 
 class EstatePage(Sent):
     card: EstateCard
     listings: list[ListingSent]  # in the order of ``card.links``
+    facts: list[FactLine]  # all that they state
     missing: list[Missing]
     verdicts: list[SearchVerdict]  # one per search that it concerns
+    outside: str | None  # why it concerns none of them, when it is for sale
+    around: Around
+    bargain: Bargain | None  # None: nothing pleads for a better price
+    apart: list[Apart]
+
+
+class HomeSent(Sent):
+    """Where a listing is, once the user has separated it from others, or put it back."""
+
+    id: int  # of the property
 
 
 class DecisionReceived(Received):
@@ -217,7 +399,6 @@ class CriterionForm(Sent):
     communes            ``{"communes": [{"insee": "44109", "name": "Nantes",
                         "postcode": "44000"}]}``
     within              ``{"center": PLACE, "kilometers": 15}``
-    travel_time         ``{"to": PLACE, "minutes": 30, "by": "car"}``, or "walk"
     words               ``{"required": ["véranda"], "forbidden": []}``
     ==================  ===============================================================
 
@@ -238,14 +419,12 @@ class CriterionForm(Sent):
         "from_floor",
         "communes",
         "within",
-        "travel_time",
         "words",
     ]
     options: list[Option]
     bounds: list[Literal["minimum", "maximum"]]
     unit: str  # « m² », « places », or empty
     ready: bool  # False: this version of Scout can't judge it yet, and the form says so
-    strict: bool  # False: it can't discard what a listing leaves out until texts are read
 
 
 ShortText = Annotated[str, StringConstraints(min_length=1, max_length=300)]
@@ -258,12 +437,32 @@ class CriterionReceived(Received):
     setting: dict[str, Any]
 
 
+class TripsForm(Sent):
+    """What the form offers for the places that count."""
+
+    most: int  # trips in one search
+    minutes: list[Option]  # the longest times that one may ask for, « 1 h 15 » for 75
+    by: list[Option]
+
+
+class TripReceived(Received):
+    """A place that counts for the user, and how long it may take to come to it."""
+
+    name: str = Field(max_length=40)  # in their own words: « Travail »
+    to: dict[str, Any]  # PLACE
+    by: TravelMode = TravelMode.CAR
+    minutes: int | None = None  # one of ``TripsForm.minutes``
+    level: Level = Level.IGNORED  # which only shows the time
+    strict: bool = False
+
+
 class SearchReceived(Received):
     """What the form sends, and what an exported file holds."""
 
     name: str = Field(max_length=80)
     active: bool = True
     wishes: list[ShortText] = Field([], max_length=20)
+    trips: list[TripReceived] = Field([], max_length=20)
     criteria: list[CriterionReceived] = Field(max_length=100)
 
 
@@ -272,13 +471,27 @@ class SearchSent(Sent):
     name: str
     active: bool
     wishes: list[str]
-    criteria: list[dict[str, Any]]  # as in ``SearchReceived``
+    trips: list[dict[str, Any]]  # as in ``SearchReceived``, like the criteria
+    criteria: list[dict[str, Any]]
     summary: str  # all that it requires: « Maison, Nantes, 350 000 € maximum · pièces : 3 … »
 
 
 class SearchSaved(Sent):
     search: SearchSent
     control: int  # what was asked of the loop. ``GET /api/controls/{id}`` gives its answer
+
+
+class SentenceReceived(Received):
+    """What the user looks for, in their own words. Claude turns it into a search."""
+
+    text: str = Field(min_length=1, max_length=LONGEST)
+
+
+class UnderstoodSent(Sent):
+    """A form to check, then to save: nothing is saved yet."""
+
+    search: dict[str, Any]  # as ``SearchReceived``. It may lack what every search needs
+    unclear: list[str]  # what was left aside or guessed: the words of the user, and why
 
 
 class TownSent(Sent):
@@ -310,18 +523,52 @@ class SourceSent(Sent):
     enabled: bool
     status: SourceStatus
     problem: str | None  # French. None when all is well
+    reserve: str | None  # French: what it asks about its texts. None: nothing
     paused_until: datetime | None
     tried_at: datetime | None
     surveyed_at: datetime | None
     listed: int | None  # listings for sale on the whole site
     unplaced: int | None  # those whose town Scout did not recognise
     online: int  # listings in Scout, still online
-    pages_today: int  # opened in the last 24 hours
+    # How much of what the user looks for was read, in percent, on a site that is read one
+    # town after the other. None when all of it was, and for the other sites.
+    progress: int | None
+    pages_today: int  # opened in the last 24 hours, those of results included
     pages_limit: int
 
 
 class SourceReceived(Received):
     enabled: bool
+
+
+class AgencySent(Sent):
+    """A local agency near the searches, and whether its site can be read."""
+
+    site: SourceSent
+    town: str | None  # of its office nearest to the searches
+    standing: Standing
+    looked_at: datetime | None  # None: not yet
+    notice: str | None  # the address of its legal notice
+    clause: str | None  # the sentence that closes it. None with ``conditions``: no notice found
+
+
+class AgenciesSent(Sent):
+    enabled: bool  # the user's choice for all of them at once
+    agencies: list[AgencySent]  # the nearest first
+
+
+class ServiceSent(Sent):
+    """A public service that Scout asks around the homes."""
+
+    key: Service
+    name: str  # « Trajets »
+    use: str  # what it is for
+    sees: str  # what it learns of the user and of the homes, in one sentence
+    enabled: bool
+    status: SourceStatus
+    problem: str | None  # French. None when all is well
+    paused_until: datetime | None
+    tried_at: datetime | None
 
 
 class RequestSent(Sent):
@@ -346,8 +593,15 @@ class GaugeSent(Sent):
     read_at: datetime
 
 
+class UsageSent(Sent):
+    """What Claude did for Scout in the last seven days."""
+
+    read: int  # listings
+    questions: int
+    tokens: int  # those of the questions and of the answers together
+
+
 class RunSent(Sent):
-    task: str
     started_at: datetime
     finished_at: datetime | None
     outcome: RunOutcome | None  # None: going on
@@ -355,6 +609,7 @@ class RunSent(Sent):
     found: int
     new: int
     opened: int
+    joined: int  # found to be about a home that Scout already had
     errors: list[str]
 
 
@@ -362,25 +617,145 @@ class StatusSent(Sent):
     version: str
     demo: bool  # the listings are invented: ``scout demo``
     alive: bool  # the loop runs
+    mute: bool  # although it runs, it gives no more news
     status: LoopStatus | None  # None: it never ran
     sentence: str  # « Scout est en marche. Il retournera voir les sites demain à 9 h 00. »
     pause_reason: PauseReason | None
     resume_at: datetime | None
     lacks: Literal["search", "site"] | None  # none is left, so it does nothing: see ``sentence``
-    working_on: list[str]
+    searching: bool  # a pass over the sites goes on
+    reading: bool  # Claude reads what was found, or says what it thinks of it
     starting: bool  # a pass is about to begin: something was asked, or none was ever made
     looked: bool  # a pass went to its end since there is a search. Else a list is empty for now
     judged_at: datetime | None  # when Scout last judged again, for criteria had changed
+    last_pass_at: datetime | None  # when one ended, of any task: a list may have changed
     next_pass_at: datetime | None
+    next: str | None  # « Scout retournera voir les sites demain à 9 h 00. » None: not known
     seen_at: datetime | None  # last sign of life
     gauge: GaugeSent | None  # as the loop last read it
+    usage: UsageSent
     five_hour_max_percent: int
     weekly_max_percent: int
+    brain_problem: str | None  # French: why Claude is asked nothing for now. Among ``problems``
     problems: list[str]  # French: what goes wrong, sources in trouble included, not said above
     sites: list[str]  # the names of those that the user left on
     unread: list[str]  # the names of those that Scout could not read the last time
     resting: list[str]  # among them, those that refused: left alone, there is nothing to mend
-    runs: list[RunSent]  # the last ten, most recent first
+    runs: list[RunSent]  # the last ten over the sites, most recent first
+    new_drops: int  # homes that cost less than before, and that the user has not seen yet
+
+
+# --- What the user sends, and the alerts ---------------------------------------
+
+
+class TextReceived(Received):
+    """A listing pasted by hand."""
+
+    text: str
+    url: Annotated[str, StringConstraints(max_length=4_000)] = ""  # "": not said
+
+
+class PageReceived(Received):
+    """The page that the user is looking at, from the extension."""
+
+    url: str = Field(max_length=4_000)
+    title: str = Field("", max_length=300)
+    html: str = Field(min_length=1, max_length=2_000_000)
+
+
+class Accepted(Sent):
+    """It waits to be read. ``message`` says when it will be, in French."""
+
+    id: int
+    message: str
+
+
+class CaptureSent(Sent):
+    """One thing that the user sent, and what came of it."""
+
+    id: int
+    channel: Channel  # « extension » or « paste »
+    site: str | None  # « Leboncoin », « agence.example ». None: a text without an address
+    url: str | None
+    title: str  # of the listing once it is read, else of the page. "" when nobody knows
+    sent_at: datetime
+    status: CaptureStatus
+    for_claude: bool  # it waits for Claude, who may be on a pause
+    estate_id: int | None  # the property that came of it
+    problem: str | None  # French: why none did
+
+
+class BrowserReceived(Received):
+    name: str = Field(min_length=1, max_length=60)  # « Chrome sur Mac »
+    extension: str = Field(min_length=16, max_length=100)  # what it calls itself, always the same
+
+
+class BrowserSent(Sent):
+    id: int
+    name: str
+    paired_at: datetime
+    last_sent_at: datetime | None
+
+
+class BrowserPaired(BrowserSent):
+    token: str  # said once, to the extension. It lets it send pages, and nothing else
+
+
+class ProofReceived(Received):
+    """Before it sends anything, an extension makes sure that Scout is the one who listens: when
+    it has stopped, any program of this computer may take its place."""
+
+    asked: str = Field(min_length=16, max_length=100)  # drawn at random, for this time alone
+
+
+class ProofSent(Sent):
+    """``scout.store.captures.Browsers.proofs``, of the address where Scout is, a space, and what
+    was asked: another program can't have Scout answer in its place, from another address."""
+
+    proofs: list[str]
+
+
+class AlertsSent(Sent):
+    """What one of the big sites wrote to the mailbox in the last thirty days."""
+
+    key: str
+    label: str
+    home: str  # where the user goes to ask for its alerts
+    received: int  # messages
+    last_at: datetime | None
+    found: int  # listings that they gave
+    unread: int  # listings, or whole messages, that Scout can't read
+    waiting: int  # listings that Claude has yet to read
+    # Messages with no listing at all. When none has any, the site may be asking the user to
+    # confirm the alert.
+    empty: int
+
+
+class MailboxSent(Sent):
+    """Never its password: nobody can read it back."""
+
+    address: str
+    server: str
+    status: MailboxStatus
+    problem: str | None  # French, shown as it is
+    connected_at: datetime
+    read_at: datetime | None  # the last time that all of it was read
+    reading: bool  # the loop is at it now
+    alerts: list[AlertsSent]  # the four sites that Scout knows best, then those that wrote
+    lost: int  # messages of these thirty days that its server never managed to hand over
+
+
+class MailboxReceived(Received):
+    address: str = Field(max_length=254)
+    # Asked for again with each change: whoever may only change the server would else be sent it.
+    password: SecretStr = Field(min_length=1, max_length=200)
+    server: str = Field("", max_length=253)  # "": the one that Scout knows for this address
+
+
+class MailboxSaved(Sent):
+    mailbox: MailboxSent
+    control_id: int | None  # the loop tries it at once: see ``ControlSent``. None: it is stopped
+    warning: str | None  # French: the keychain still holds the password of the one before
 
 
 class ControlReceived(Received):

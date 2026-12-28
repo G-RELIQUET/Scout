@@ -8,10 +8,11 @@ Chaque jalon livre quelque chose d'utilisable et se termine par une validation.
 | 1. Socle | Une boucle qui tourne à vide et s'arrête à 80 % | Écrit, en essai |
 | 2. Collecte | Cinq réseaux d'agences en base, sans IA | Écrit, en essai |
 | 3. Tableau de bord | Régler sa recherche et trier | Écrit, en essai |
-| 4. Lecture par Claude | Descriptions lues, notes expliquées | À venir |
-| 5. Grands portails | Leboncoin, SeLoger et autres, par alertes e-mail et par extension | À venir |
-| 6. Couverture maximale | Jusqu'à dix-neuf réseaux, les agences locales, doublons regroupés | À venir |
-| 7. Données publiques | Prix du marché, risques, temps de trajet, carte | À venir |
+| 4. Lecture par Claude | Descriptions lues, notes expliquées | Écrit, en essai |
+| 5. Grands portails | Leboncoin, SeLoger et autres, par alertes e-mail et par extension | Écrit, en essai |
+| 6. Couverture maximale | Dix-sept réseaux, les agences locales, doublons regroupés | Écrit, en essai |
+| 7. Données publiques | Prix du marché, risques, temps de trajet, carte | Écrit, en essai |
+| Baisses de prix | Les biens qui coûtent moins qu'avant, même remis en vente | Écrit, en essai |
 | 8. Version 1.0 | Installation sans terminal | À venir |
 
 ## Ordre et travail en parallèle
@@ -24,7 +25,7 @@ Chaque jalon livre quelque chose d'utilisable et se termine par une validation.
 
 Les jalons 2 et 3 avancent en même temps : ils ne se rejoignent que par la base et le vocabulaire commun. Les jalons 5, 6 et 7 aussi. Chacun garde sa propre validation.
 
-À l'intérieur d'un jalon, le travail se divise en lots qui ne touchent pas aux mêmes fichiers. Une source d'annonces, un lecteur d'alerte ou une page du tableau de bord forme un lot : c'est aussi la bonne taille pour une première contribution.
+À l'intérieur d'un jalon, le travail se divise en lots qui ne touchent pas aux mêmes fichiers. Une source d'annonces, un lecteur de sites d'agences ou une page du tableau de bord forme un lot : c'est aussi la bonne taille pour une première contribution.
 
 ## Jalon 0. Cadrage
 
@@ -110,8 +111,8 @@ Safti ouvre la voie : ville et date dans le plan de site, données complètes su
 
 - Lecture d'une [adresse e-mail dédiée](sources.md#alertes-e-mail-et-accès-à-la-messagerie), en lecture seule.
 - Lecture des alertes de Leboncoin, SeLoger, PAP et Bien'ici.
-- Extension pour Chrome et Firefox : un clic envoie l'annonce affichée.
-- Ajout d'une annonce par copier-coller.
+- Extension : un clic envoie l'annonce affichée. Pour Chrome, Edge et les navigateurs qui en dérivent ; pour Firefox, une fois signée ([jalon 8](#jalon-8-version-10)).
+- Ajout d'une annonce par copier-coller, avec n'importe quel navigateur.
 - Guides illustrés : créer ses alertes, installer l'extension.
 
 **Fini quand**
@@ -125,9 +126,9 @@ Safti ouvre la voie : ville et date dans le plan de site, données complètes su
 
 **Contenu**
 
-- La [deuxième vague](sources.md#deuxième-vague-jalon-6) de réseaux.
-- Les agences locales : découverte autour de la zone de recherche, contrôle de leurs conditions, lecture générique.
-- Regroupement du même bien publié sur plusieurs sites, annulable d'un clic.
+- La [deuxième vague](sources.md#deuxième-vague-jalon-6) de réseaux, soit douze de plus.
+- Les [agences locales](architecture.md#les-agences-locales) : annuaire livré avec Scout, contrôle de leurs conditions, lecture générique.
+- [Regroupement](architecture.md#le-même-bien-sur-plusieurs-sites) du même bien publié sur plusieurs sites, annulable d'un clic.
 - Demandes d'accord aux réseaux qui interdisent les robots.
 
 **Fini quand**
@@ -143,10 +144,29 @@ Safti ouvre la voie : ville et date dans le plan de site, données complètes su
 
 - Prix au m² comparé aux ventes récentes de la commune.
 - Risques connus à proximité.
-- Temps de trajet vers une adresse.
+- Temps de trajet vers plusieurs adresses à la fois, par exemple le travail et la famille.
 - Carte.
 
 **Fini quand** chaque fiche affiche ces informations avec leur source et leur date, ou indique pourquoi elles manquent.
+
+## Baisses de prix
+
+Ajouté le 27 décembre 2026, entre les jalons 7 et 8.
+
+**Contenu**
+
+- Une page « Baisses de prix », et le nombre de nouvelles baisses dans le menu.
+- Le prix suivi par bien : baissé, remis en vente sous une autre annonce, ou moins cher dans une autre agence.
+- Une question quand Scout n'est pas sûr que deux annonces parlent du même bien.
+- « Pour négocier », sur la fiche : les prix et leurs dates, la durée de la vente, l'écart avec le marché.
+
+**Fini quand**
+
+- une baisse simulée de chacune des trois sortes arrive sur la page au passage suivant ;
+- un bien écarté pour une autre raison que son prix n'y revient jamais ;
+- une question à laquelle on a répondu n'est plus posée.
+
+La notification sur l'ordinateur vient avec le jalon 8.
 
 ## Jalon 8. Version 1.0
 
@@ -156,7 +176,7 @@ Safti ouvre la voie : ville et date dans le plan de site, données complètes su
 - Lancement au démarrage, mise à jour.
 - Premier lancement guidé, connexion à Claude comprise.
 - Extension publiée dans les boutiques de Chrome et de Firefox.
-- Notification système, guide utilisateur.
+- Notification système, baisses de prix comprises, et guide utilisateur.
 - Audit de sécurité et avis d'un juriste sur la collecte.
 
 **Fini quand** une personne sans connaissance technique installe Scout, le connecte à Claude et voit ses premières annonces, seule.

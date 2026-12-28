@@ -12,9 +12,12 @@ from scout.core.criteria import Search
 from scout.core.errors import SiteUnreachableError
 from scout.core.geo import Towns
 from scout.core.listing import Listing
+from scout.core.pairs import Comparison
+from scout.core.public import Known
 from scout.core.state import SourceInfo
 from scout.core.verdict import Verdict
 from scout.search.sources.base import Fetch, Source, Target
+from scout.search.sources.city_page import TownSource
 from scout.store import Store
 
 log = logging.getLogger(__name__)
@@ -24,7 +27,8 @@ T = TypeVar("T")
 
 DAY = timedelta(days=1)
 
-Judge = Callable[[Search, Listing, Towns, datetime], Verdict]
+Judge = Callable[[Search, Listing, Towns, datetime, Known], Verdict]
+Compare = Callable[[Listing, Listing], Comparison]
 
 
 class Doors(Protocol):
@@ -41,6 +45,7 @@ class Kit:
     towns: Towns
     clock: Clock
     judge: Judge  # ``scout.search.rules.judge``
+    compare: Compare  # ``scout.search.group.compare``
 
 
 @dataclass(slots=True, kw_only=True)
@@ -48,14 +53,17 @@ class Visit:
     """One site during one pass: what to work with, then what came out of it."""
 
     kit: Kit
-    source: Source
+    source: Source | TownSource
     fetch: Fetch
     target: Target
+    began: datetime
     answered: bool = False  # it gave its list
     found: int = 0  # listings of this list that the searches look at
     new: int = 0  # those put online since the last pass
     opened: int = 0  # pages it sent
+    joined: int = 0  # among these, listings of a home that Scout already had
     unreadable: int = 0  # the last ones in a row that show no listing, whatever the pass
+    puzzled: bool = False  # among those, one that Scout can't read. The others are gone
     works: bool = False  # one page at least showed its listing
     gone: list[Listing] = field(default_factory=list)  # led nowhere, since that page
     silence: tuple[Listing, SiteUnreachableError] | None = None  # in place of the last page

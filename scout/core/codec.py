@@ -8,7 +8,7 @@ state of the loop, Claude's answers. Strict on purpose: a wrong type is a
 import math
 from collections.abc import Iterable, Mapping
 from dataclasses import fields, is_dataclass
-from datetime import datetime
+from datetime import date, datetime
 from enum import Enum
 from functools import cache
 from types import NoneType, UnionType
@@ -25,6 +25,8 @@ def to_plain(value: Any) -> Any:
         return value
     if isinstance(value, datetime):
         return to_text(value)
+    if isinstance(value, date):
+        return value.isoformat()
     if is_dataclass(value) and not isinstance(value, type):
         return {f.name: to_plain(getattr(value, f.name)) for f in fields(value)}
     if isinstance(value, Mapping):
@@ -39,7 +41,7 @@ def to_plain(value: Any) -> Any:
 def from_plain(kind: Any, value: Any) -> Any:
     """Read ``value`` as ``kind``, or raise ``ValueError``.
 
-    Kinds: str, int, float, bool, datetime, enums, dataclasses, ``X | None``,
+    Kinds: str, int, float, bool, date, datetime, enums, dataclasses, ``X | None``,
     ``frozenset[X]``, ``tuple[X, ...]``, ``Mapping[str, X]`` and ``Any``.
     A value that already has the right type is accepted as it is.
     """
@@ -117,4 +119,17 @@ def _moment(value: Any) -> datetime:
     return value if isinstance(value, datetime) else from_text(_text(value))
 
 
-_SCALARS = {str: _text, bool: _flag, int: _whole, float: _decimal, datetime: _moment}
+def _day(value: Any) -> date:
+    if isinstance(value, datetime):
+        raise ValueError("expected a day, got a moment")
+    return value if isinstance(value, date) else date.fromisoformat(_text(value))
+
+
+_SCALARS = {
+    str: _text,
+    bool: _flag,
+    int: _whole,
+    float: _decimal,
+    date: _day,
+    datetime: _moment,
+}

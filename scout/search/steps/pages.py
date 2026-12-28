@@ -10,6 +10,7 @@ from itertools import zip_longest
 from scout.core.decision import KEPT_CHOICES
 from scout.core.errors import (
     DailyLimitError,
+    NoHomeError,
     PageClosedError,
     PageGoneError,
     SiteBrokenError,
@@ -18,20 +19,24 @@ from scout.core.errors import (
     SoldError,
     StoreError,
 )
-from scout.core.listing import Channel, Listing, ListingDraft
+from scout.core.geo import Towns
+from scout.core.listing import Channel, Listing, ListingDraft, merge
 from scout.search.sources.base import Page
+from scout.search.steps.grouping import find_home
 from scout.search.steps.judging import (
     active_searches,
     almost_affordable,
     judge_property,
+    look_for,
     may_please,
 )
 from scout.search.steps.kit import DAY, Visit, aside
-from scout.search.words import with_words
+from scout.search.words import says_sold, with_words
 
 log = logging.getLogger(__name__)
 
 _IN_A_ROW = 5  # pages that show no listing: it is not them any more, it is the site
+_WITNESSES = 3  # pages that were read before, asked for again to know which of the two it is
 _LOST = (
     "Scout ne reconnaît plus les pages de ce site : elles ont changé, ou il est en panne."
     " Scout garde ce qu'il connaît, et réessaiera au prochain passage. Si cela dure, mettez"
@@ -51,7 +56,7 @@ async def open_pages(visit: Visit) -> None:
         if not isinstance(error, SiteBrokenError):
             raise error  # maybe the connection: this page is not at fault
         await aside(_show_as_it_is, visit, listing)
-    await aside(_settle, visit)
+    await _settle(visit)
 
 
 def _plan(visit: Visit) -> tuple[list[Listing], list[Listing], int]:
@@ -61,16 +66,28 @@ def _plan(visit: Visit) -> tuple[list[Listing], list[Listing], int]:
     news = [one for one in unopened if not one.starting_stock]
     stock = [one for one in unopened if one.starting_stock]
     to_follow = store.listings.to_follow(visit.key, now - DAY)
-    searches = active_searches(visit.kit)
+    active = active_searches(visit.kit)
     too_dear = [
         one
         for one in store.listings.too_dear(visit.key, now - 7 * DAY)
-        if almost_affordable(searches, one)
+        if almost_affordable(active, one)
     ]
+    too_dear += store.listings.refused_for_its_price(visit.key, now - 7 * DAY)
     # Whichever is the longest, it does not keep the others waiting.
     turns = zip_longest(to_follow, stock, too_dear)
     others = {one.id: one for turn in turns for one in turn if one is not None}
     return news, list(others.values()), store.requests.pages_in_a_day(visit.key, now)
+
+
+def is_still_asked(visit: Visit) -> bool:
+    """Whether the user still wants this site read, for no more than this pass looks for.
+
+    When a search now looks elsewhere, the site has to be surveyed again.
+    """
+    if not visit.kit.store.sources.get(visit.key).enabled:
+        return False
+    scope = look_for(visit.kit, visit.kit.store.searches.all(active_only=True)).scope
+    return visit.target.scope.covers(scope)
 
 
 async def _open_each(visit: Visit, listings: Iterable[Listing], reserve: int = 0) -> None:
@@ -81,25 +98,24 @@ async def _open_each(visit: Visit, listings: Iterable[Listing], reserve: int = 0
             return
         await _open(visit, listing)
         if visit.unreadable >= _IN_A_ROW:
-            await aside(_settle, visit)  # which stops there
+            await _settle(visit)  # which stops there when the site is at fault
 
 
 def _next(visit: Visit, queue: deque[Listing]) -> Listing | None:
     """The first one still worth opening: the user may have changed everything since the last."""
-    kit = visit.kit
-    if not kit.store.sources.get(visit.key).enabled:
+    if not is_still_asked(visit):
         return None
-    searches = active_searches(kit)
-    if not all(visit.target.scope.covers(target.scope) for _, target in searches):
-        return None  # one now looks elsewhere: the site has to be surveyed again
+    kit = visit.kit
+    active = active_searches(kit)
     while queue:
         listing = queue.popleft()
         if listing.channel is not Channel.SITE:  # sent by the user: Scout never opens those
             continue
         decision = kit.store.decisions.get(listing.property_id)
-        if decision is not None and decision.choice not in KEPT_CHOICES:
+        unwanted = decision is not None and decision.choice not in KEPT_CHOICES
+        if unwanted and not (decision.is_for_its_price and listing.opened_at is not None):
             continue  # discarded by the user meanwhile
-        if listing.opened_at is not None or may_please(kit, searches, listing):
+        if listing.opened_at is not None or may_please(kit, active, listing):
             return listing
     return None
 
@@ -110,6 +126,10 @@ async def _open(visit: Visit, listing: Listing) -> None:
     except PageClosedError:  # nothing was asked
         return await aside(_show_as_it_is, visit, listing)
     except SiteUnreachableError as error:
+        if await aside(visit.kit.store.listings.silent, listing.id, visit.kit.clock.now()):
+            await aside(_show_as_it_is, visit, listing)  # it had its second chance
+            if visit.works:
+                return None  # the others do answer
         if visit.silence is not None:  # two in a row: it is the site, or the connection
             raise
         visit.silence = listing, error
@@ -136,9 +156,12 @@ def _read(visit: Visit, listing: Listing, page: Page) -> None:
         _site_works(visit)  # first: this page, the proof, comes back after a power cut
         # The address stays the one of the list: the next survey is compared with it.
         draft = replace(draft, url=listing.url)
+        if says_sold(draft, visit.source.info.label):
+            raise SoldError("Ce bien est vendu, ou sous compromis.")
         draft = with_words(draft, draft.known.kind or listing.known.kind)
+        draft = _well_placed(draft, listing, kit.towns)
         saved = kit.store.listings.save(draft, kit.clock.now(), whole_page=True)
-    except SoldError:
+    except (SoldError, NoHomeError):  # the page itself says so
         _site_works(visit)
         _close(visit, listing)
     except PageGoneError:
@@ -148,8 +171,22 @@ def _read(visit: Visit, listing: Listing, page: Page) -> None:
     except Exception as error:  # noqa: BLE001, logged by _give_up
         return _give_up(visit, listing, error)
     else:
-        judge_property(kit, saved.listing.property_id)
+        if saved.has_changed:  # maybe the home of another listing
+            visit.joined += find_home(kit, saved.listing)
+        else:
+            judge_property(kit, saved.listing.property_id)
     _count_unreadable(visit, 0)
+
+
+def _well_placed(draft: ListingDraft, listing: Listing, towns: Towns) -> ListingDraft:
+    """Without a position that its own town denies: the distance to an address rests on it.
+
+    Some pages leave the town to their address, which only the ``listing`` holds.
+    """
+    if draft.known.latitude is None or towns.agree(merge((*listing.facts, *draft.facts))):
+        return draft
+    spot = ("latitude", "longitude")
+    return replace(draft, facts=tuple(one for one in draft.facts if one.name not in spot))
 
 
 def _lead_nowhere(visit: Visit, listing: Listing) -> None:
@@ -165,11 +202,47 @@ def _site_works(visit: Visit) -> None:
         _close(visit, visit.gone.pop())
 
 
-def _settle(visit: Visit) -> None:
+async def _settle(visit: Visit) -> None:
     """Decide on those that led nowhere, when no other page comes to tell.
 
-    ``SiteChangedError`` when the site no longer shows any listing.
+    Is it them, or the site? One that was read before tells: the lists of some sites keep
+    dozens of homes that are gone. ``SiteChangedError`` when it shows no listing any more.
     """
+    is_doubtful = not visit.works or visit.unreadable >= _IN_A_ROW
+    if visit.gone and is_doubtful and not visit.puzzled:
+        try:
+            if await _still_shows_what_it_did(visit):
+                log.warning("%s: %s pages lead nowhere, not the site", visit.key, len(visit.gone))
+                await aside(_site_works, visit)
+                return await aside(_count_unreadable, visit, 0)
+        except DailyLimitError:  # nobody knows: they are asked again tomorrow
+            visit.gone.clear()
+            return await aside(_count_unreadable, visit, 0)
+    await aside(_conclude, visit)
+
+
+async def _still_shows_what_it_did(visit: Visit) -> bool:
+    for witness in await aside(_witnesses, visit):
+        try:
+            page = await visit.fetch.page(witness.url)
+            if (await aside(visit.source.read_page, page)).external_id == witness.external_id:
+                return True
+        except (SoldError, NoHomeError):  # its page still speaks of it
+            await aside(_close, visit, witness)
+            return True
+        except (PageClosedError, PageGoneError, SiteChangedError):
+            continue
+    return False
+
+
+def _witnesses(visit: Visit) -> list[Listing]:
+    """The last ones that were read, except those that lead nowhere now."""
+    gone = {one.id for one in visit.gone}
+    last = visit.kit.store.listings.last_read(visit.key, _WITNESSES + len(gone))
+    return [one for one in last if one.id not in gone][:_WITNESSES]
+
+
+def _conclude(visit: Visit) -> None:
     is_lost = visit.unreadable >= _IN_A_ROW
     if visit.works and not is_lost:
         return _site_works(visit)
@@ -186,9 +259,12 @@ def _give_up(visit: Visit, listing: Listing, error: Exception) -> None:
     log.error("%s: this page can't be read: %s", visit.key, listing.url, exc_info=error)
     _show_as_it_is(visit, listing)
     _count_unreadable(visit, visit.unreadable + 1)
+    visit.puzzled = True
 
 
 def _count_unreadable(visit: Visit, in_a_row: int) -> None:
+    if not in_a_row:
+        visit.puzzled = False
     if in_a_row != visit.unreadable:
         visit.unreadable = in_a_row
         visit.kit.store.sources.unreadable(visit.key, in_a_row)

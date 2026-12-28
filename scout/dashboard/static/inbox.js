@@ -7,10 +7,10 @@
 
 import {
   api, asked, attempt, button, count, empty, euros, fill, h, icon, link, number, once, onOthers,
-  onStatus, path, refill, start, tellOthers, when, write,
+  onStatus, path, refill, start, tellOthers, write,
 } from "/static/base.js";
 import {
-  draft, drawerAddress, DRAWERS, estateAddress, estateRow, figures, named, price, queue, reach,
+  comesFrom, draft, drawerAddress, DRAWERS, estateAddress, estateRow, figures, named, price, queue, reach,
   readOn, REFUSALS, skeletonRows, titleLink, wayBack,
 } from "/static/estate.js";
 
@@ -55,6 +55,7 @@ async function render(main) {
   const active = searches.filter((one) => one.active);
   if (!active.length) return fill(main, title, nothingAsked(searches.length));
   search = active.find((one) => String(one.id) === asked("search")) ?? active[0];
+  map.href = path("/carte", { search: search.id });
 
   const place = recall();
   const { refusals } = await extend(place?.rows);
@@ -71,7 +72,10 @@ async function render(main) {
 
 const head = (title, active) =>
   h("div", { class: "head" },
-    title,
+    h("div", { class: "title" },
+      title,
+      link("/ajouter", [icon("add"), h("span", {}, "Ajouter une annonce")]),
+    ),
     active.length > 1 && h("nav", { class: "row", "aria-label": "Vos recherches" },
       active.map((one) => link(here({ search: one.id }), one.name, "small", one === search))),
     wanted(),
@@ -114,8 +118,11 @@ function toggleKeys(event) {
 
 const told = h("p", { class: "hidden-text", role: "status" });
 const news = h("div", { class: "news", role: "status" });
+const map = link("/carte", [icon("map"), h("span", {}, "Carte")], "small");
+map.addEventListener("click", () => comesFrom(location.pathname + location.search));
 const notices = h("div", { class: "told" },
   h("div", { class: "slot" }, h("p", { class: "soft" }, TABS[tab][0]), news),
+  map,
   button("small", [icon("keyboard"), h("span", {}, "Raccourcis clavier")], toggleKeys,
     { "aria-expanded": false, "aria-controls": "keys" }),
 );
@@ -249,14 +256,15 @@ async function sort(item, choice = null, reason = null) {
 }
 
 /** A note written before its property was sorted goes with the choice. It comes back with an
- *  undo, for the server then forgets it. */
+ *  undo, for the server then forgets it. The property may have been put with another one since
+ *  the list was drawn: the server says which one holds the choice, for the next click. */
 async function save(item, wanted) {
-  const address = `/estates/${item.card.id}/decision`;
+  const address = `/estates/${item.home ?? item.card.id}/decision`;
   const typed = draft(item.card.id);
   if (wanted) {
     item.note = typed.get() ?? item.note;
     const body = { ...wanted, note: item.note };
-    await api(address, { method: "PUT", body, keepalive: true });
+    ({ id: item.home } = await api(address, { method: "PUT", body, keepalive: true }));
     typed.clear();
   } else {
     if (item.note) typed.set(item.note);
@@ -419,17 +427,24 @@ function showWhole({ key, target }) {
 
 // --- While the page stays open ---
 
-/** Every ten seconds. What a pass found is told once it ends, or at once to who waits for it. So
- *  are other criteria, once Scout has judged with them. The list does not move. */
+const AGAIN = "Actualiser la liste";
+let wasReading = false;
+
+/** Every ten seconds. What a pass found, be it over the sites or the alerts, is told once it ends,
+ *  or at once to who waits for it. So are other criteria, once Scout has judged with them, what
+ *  Claude thinks of a property on the screen, and those that have left the drawer. The list does
+ *  not move. */
 async function follow(latest) {
   status = latest;
-  const ended = status.runs.find((run) => run.finished_at)?.finished_at ?? "never";
+  const ended = status.last_pass_at ?? "never";
   const judged = Date.parse(status.judged_at) || 0;
   lastEnd ??= ended;
   judgedAt ??= judged;
   stale ||= judged > judgedAt && items.size > 0;
-  const waiting = status.working_on.length > 0 && !news.hasChildNodes() && done();
-  if (ended !== lastEnd || judged > judgedAt || waiting) {
+  const waiting = status.searching && !news.hasChildNodes() && done();
+  const read = status.reading || wasReading;
+  wasReading = status.reading;
+  if (ended !== lastEnd || judged > judgedAt || waiting || read) {
     // When it fails, the top bar says that the dashboard is silent: asked again later.
     await inTurn(look)
       .then(() => ([lastEnd, judgedAt] = [ended, judged]))
@@ -460,9 +475,31 @@ async function look() {
   const unknown = page.estates.filter((card) => !items.has(card.id)).length;
   const more = Math.max(beyond() - rest, rest > 0 ? 0 : unknown);
   const fresh = tab === "new" ? more : counts.new - before;
-  if (stale) tell("Vos critères ont changé", tab, "Mettre à jour");
+  if (stale) tell("Vos critères ont changé", tab, AGAIN);
   else if (fresh > 0) tell(count(fresh, "nouvelle annonce", "nouvelles annonces"), "new");
   else if (tab === "stock" && more > 0) tell(`${count(more, "annonce")} de plus`, tab);
+  else {
+    const read = page.estates.filter(isRead).length;
+    const gone = goneFrom(page).length;
+    if (read) tell(`Claude a lu ${count(read, "annonce")}`, tab, AGAIN);
+    else if (gone) tell(`${count(gone, "bien n'est", "biens ne sont")} plus ici`, tab, AGAIN);
+  }
+}
+
+/** Those still to sort on the screen that the drawer no longer holds: withdrawn by their site, or
+ *  judged otherwise. Only known when it comes whole. */
+function goneFrom({ estates }) {
+  if (estates.length < total) return [];
+  const there = new Set(estates.map((card) => card.id));
+  const left = ({ card, saved, wanted }) => !saved && !wanted && !there.has(card.id);
+  return [...items.values()].filter(left);
+}
+
+/** Whether Claude has weighed this property since it was drawn, still to sort. */
+function isRead({ id, verdict }) {
+  const item = items.get(id);
+  return Boolean(item) && !item.wanted && verdict.summary
+    && verdict.summary !== item.card.verdict.summary;
 }
 
 /** The link stays in place as long as it leads there: a click on it may be half done. */
@@ -511,12 +548,11 @@ function ending() {
     return empty("sign", title, `${left} pour d'autres raisons.`,
       link(here(), "Voir toutes les annonces écartées"));
   }
-  const { alive, lacks, sentence, starting, looked, next_pass_at, sites, unread } = status;
+  const { alive, lacks, sentence, starting, looked, next, sites, unread } = status;
   const paused = status.status === "paused";
-  const busy = starting || status.working_on.length > 0;
+  const busy = sites.length > 0 && (starting || status.searching);
   const nothing = Object.values(counts).every((many) => many === 0);
   const wider = link(searchPage("radius"), "Élargir ma recherche");
-  const next = next_pass_at && `Scout retournera voir les sites ${when(next_pass_at)}.`;
   const other = ["new", "stock"].find((one) => one !== tab && counts[one] > 0);
   let [, title] = TABS[tab];
   let text = [busy ? "Scout cherche en ce moment." : next];
@@ -531,7 +567,7 @@ function ending() {
     } else if (alive) ways.push(link("/sources", "Voir les sources"));
   } else if (busy && (nothing || !looked)) {
     title = looked ? "Recherche en cours" : "Première recherche en cours";
-    const all = sites.length ? LIST.format(sites) : "les sites d'annonces";
+    const all = LIST.format(sites);
     text = [`Scout parcourt ${all} : comptez quelques minutes. Ce qui s'y trouve déjà se range`,
       "dans « Déjà en ligne ». Ce qui paraîtra ensuite arrivera dans « Nouvelles »."];
   } else if (nothing && unread.length) {
@@ -542,6 +578,9 @@ function ending() {
       ? "La page « Sources » dit ce qui arrive à chacun."
       : `${LIST.format(unread)} ${lost}.`);
     ways = [link("/sources", "Voir les sources"), !none && wider];
+  } else if (nothing && !sites.length) { // the user has turned them off, for the alerts alone
+    title = "Aucune annonce à trier pour le moment";
+    ways = [link("/sources", "Voir les sources"), wider];
   } else if (nothing && looked) {
     title = "Aucune annonce à trier dans cette zone";
     ways = [wider];

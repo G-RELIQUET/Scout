@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+<url><loc>https://www.agence.example/property/</loc></url>
+<url><loc>https://www.agence.example/property/vendu-maison-avec-jardin-bouguenais/</loc></url>
+<url><loc>https://www.agence.example/property/location-studio-centre-angers/</loc></url>
+<url><loc>https://www.agence.example/property/garage-ferme-saint-herblain/</loc></url>
+<url><loc>https://www.agence.example/property/maison-familiale-quatre-chambres/</loc><image:image><image:loc>https://www.agence.example/wp-content/uploads/a.jpg</image:loc></image:image></url>
+<url><loc>https://www.agence.example/property/appartement-t3-avec-balcon/</loc></url>
+<url><loc>https://www.agence.example/property/longere-et-son-verger/</loc></url>
+<url><loc>https://www.agence.example/property/terrain-a-batir-carquefou-44470/</loc></url>
+</urlset>

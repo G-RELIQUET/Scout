@@ -5,16 +5,19 @@ import re
 from collections.abc import Iterator
 from contextlib import suppress
 from html.parser import HTMLParser
+from itertools import islice
 from time import monotonic
 from typing import Any
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, NavigableString, Tag
 from bs4.builder import ParserRejectedMarkup
 
 from scout.core.errors import SiteChangedError
 
 _JSON_LD = re.compile(r"\s*application/ld\+json\b", re.I)
 _LONGEST_READING = 10  # seconds
+_DEEPEST = 500  # tags inside one another: 89 on the deepest of 4 500 real pages
+_LONGEST_LINE = 300  # tags and pieces of text
 
 
 def read_html(text: str) -> BeautifulSoup:
@@ -25,11 +28,34 @@ def read_html(text: str) -> BeautifulSoup:
     """
     try:
         _Stopwatch().read(text)
-        return BeautifulSoup(text, "html.parser")
+        return _Soup(text, "html.parser")
     except (ParserRejectedMarkup, AssertionError, TimeoutError) as error:
         raise SiteChangedError(
             "Une page de ce site est illisible. Si ce message revient, mettez Scout à jour."
         ) from error
+
+
+def one_line(element: Tag | None) -> str:
+    """The words of a small part of a page: a price, a cell, a link. Of a large one, the first."""
+    if element is None:
+        return ""
+    inside = islice(element.descendants, _LONGEST_LINE)
+    return " ".join(" ".join(one for one in inside if type(one) is NavigableString).split())
+
+
+class _Soup(BeautifulSoup):
+    """A page whose tags don't go down without an end.
+
+    A tag that never closes holds all that follows it. With thousands of them, asking each one
+    for its words, or for what is around it, would take hours. So, as browsers do, a new tag
+    closes the last one beyond a depth that no page needs.
+    """
+
+    def handle_starttag(self, *args: Any, **kwargs: Any) -> Tag | None:
+        if len(self.tagStack) > _DEEPEST:
+            self.endData()
+            self.popTag()
+        return super().handle_starttag(*args, **kwargs)
 
 
 class _Stopwatch(HTMLParser):

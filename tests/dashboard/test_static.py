@@ -5,12 +5,14 @@ page that breaks one of these rules is not an error for Python: it is just blank
 """
 
 import re
+from hashlib import sha256
 
 import pytest
 from bs4 import BeautifulSoup
 
 from scout.core.decision import CHOICE_LABELS, REFUSAL_LABELS, Choice
 from scout.dashboard.app import PAGES, STATIC
+from scout.dashboard.auth import WITH_A_MAP
 
 HTML = sorted(STATIC.glob("*.html"))
 SCRIPTS = sorted(STATIC.glob("*.js"))
@@ -18,6 +20,22 @@ STYLES = sorted(STATIC.glob("*.css"))
 EVERYTHING = [*HTML, *SCRIPTS, *STYLES, *sorted(STATIC.glob("*.svg"))]
 
 SVG = "http://www.w3.org/2000/svg"  # a name, not an address that is opened
+LINKS = (
+    "https://www.openstreetmap.org/copyright",  # the licence of the list of agencies
+    "https://accounts.google.com/signup",  # where one makes the address for the alerts
+    "https://myaccount.google.com/apppasswords",  # where Gmail makes a password for a program
+    "https://myaccount.google.com/signinoptions/two-step-verification",  # what it asks for first
+)
+"""Opened by a click of the user alone, in another tab. Any other address comes from the API."""
+GROUND = "https://data.geopf.fr/wmts?"
+"""The ground of the maps, in ``atlas.js``: with the photos, all that a page takes elsewhere."""
+LEAFLET = {
+    "leaflet.js": "db49d009c841f5ca34a888c96511ae936fd9f5533e90d8b2c4d57596f4e5641a",
+    "leaflet.css": "337bfca5cabd03b39815b2700febe2b3b7edf55921c59cd49f88ecb328212303",
+    "LICENSE.txt": "bbc959aaef7488b38942e7f05cfd1244351f8bce54261951ea17dd7cf60f894b",
+}
+"""What the ``dist`` folder of leaflet 1.9.4 holds on npm, and its licence, with the line ends of
+this repository. To check a new version: ``npm pack leaflet``, then « \r » removed."""
 
 RAW_HTML = re.compile(
     r"\b(?:inner|outer)HTML\s*\+?=|insertAdjacentHTML\(|\bdocument\.write|setHTMLUnsafe\("
@@ -39,6 +57,11 @@ def test_every_page_and_what_they_share_are_there():
 @named(EVERYTHING)
 def test_nothing_comes_from_elsewhere(file):
     text = file.read_text(encoding="utf-8").replace(SVG, "")
+    for link in LINKS:
+        text = text.replace(f'"{link}"', "")
+    if file.name == "atlas.js":
+        assert text.count(GROUND) == 1
+        text = text.replace(GROUND, "")
     assert re.findall(r"(?:https?:)?//[\w.-]+\.[a-z]{2,}[^\s\"']*", text) == []
 
 
@@ -116,6 +139,25 @@ def test_styles_stay_in_the_folder(file):
     assert [address for address in addresses if not address.startswith("/static/")] == []
     assert all((STATIC / address.removeprefix("/static/")).is_file() for address in addresses)
     assert text.count("{") == text.count("}")
+
+
+def test_the_code_of_others_is_what_they_published_and_nothing_more():
+    """The only code that nobody here has written: its authors may be named, not trusted blindly."""
+    found = {file.name: sha256(file.read_bytes()) for file in (STATIC / "leaflet").iterdir()}
+    assert {name: one.hexdigest() for name, one in found.items()} == LEAFLET
+    licence = (STATIC / "leaflet" / "LICENSE.txt").read_text(encoding="utf-8")
+    assert licence.startswith("BSD 2-Clause License") and "Volodymyr Agafonkin" in licence
+
+
+def test_only_the_pages_with_a_map_load_what_draws_it():
+    """The others may not create the policy that it needs: they would stay blank."""
+    maps = {STATIC / PAGES[address] for address in WITH_A_MAP}
+    pages = {file.with_suffix(".js").name for file in maps}
+    for file in SCRIPTS:
+        if "/static/atlas.js" in file.read_text(encoding="utf-8"):
+            assert file.name in pages
+    for file in HTML:
+        assert ("/static/leaflet/leaflet.css" in file.read_text(encoding="utf-8")) <= (file in maps)
 
 
 def test_a_font_goes_with_its_licence():

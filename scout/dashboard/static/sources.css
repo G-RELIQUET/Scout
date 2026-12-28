@@ -1,91 +1,440 @@
-/* « Sources »: one container for each site. Its name and its switch, then how it is doing. */
+/* « Sources »: the networks in one grey container, a line for each, then the local agencies, then
+   the big sites. */
 
 h1 + .text {
-  margin-block: var(--s4) var(--s1);
+  max-width: none; /* on one line where there is room, however many sites it counts */
+  margin-top: var(--s4);
   color: var(--soft);
   font-size: var(--h2);
   font-weight: 550;
   line-height: 1.25;
   letter-spacing: -0.028em;
+
+  & + .text {
+    margin-top: var(--s3);
+  }
 }
-.sites {
-  display: grid;
-  gap: var(--s3);
-  margin-top: var(--s6);
+section {
+  --gap: var(--s2);
+  margin-top: var(--s7);
+
+  & > .stack {
+    --gap: var(--s5);
+  }
+  & .notice {
+    margin-top: var(--s2);
+  }
 }
-.site {
+
+/* A line for a site, or for something to do. */
+.sites,
+.steps {
   --fill: var(--raised);
-  display: grid;
-  gap: var(--s3) var(--s6);
-  padding: var(--s5);
+  padding: var(--s2) var(--s5);
   border-radius: var(--card);
   background: var(--sunken);
 
-  & > .stack {
-    --gap: var(--s2);
-    max-width: 80ch;
+  & > li {
+    display: grid;
+    column-gap: var(--s4);
+    align-items: start;
+    padding-block: var(--s3);
   }
-  & .stack .stack {
-    --gap: var(--s2);
+  & > li + li {
+    border-top: 1px solid var(--strong);
   }
-  & > .stack > .stack > p.small,
-  & details {
-    margin-left: calc(1.25rem + var(--s2)); /* under the words, not under the sign */
+}
+
+/* --- A site on a line ---------------------------------------------------------------------- */
+
+.sites {
+  --name: 14rem;
+
+  &:empty {
+    display: none;
   }
+  & > li {
+    position: relative; /* « Détails » stands at the end of its first line */
+    grid-template-columns: 3rem var(--name) minmax(0, 1fr) 5rem;
+  }
+  /* Scout does not read it: neither a switch nor details. */
+  & > .away {
+    grid-template-columns: var(--name) minmax(0, 1fr);
+  }
+  /* Among others that have a switch, the names stay in line. */
+  &:has(.switch) > .away {
+    grid-template-columns: 3rem var(--name) minmax(0, 1fr);
+
+    & .name {
+      grid-column: 2;
+    }
+  }
+  & :is(.name, .state) {
+    align-self: baseline;
+  }
+}
+.lines .sites {
+  --name: 19rem;
+}
+/* What a public service is for, and what it sees: under its state, in the same column. */
+.sites .about {
+  grid-column: 3;
+  max-width: 80ch;
+  margin-top: var(--s1);
 }
 .name {
   display: flex;
-  align-items: center;
-  align-self: start;
-  gap: var(--s4);
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--s2);
+  padding-top: 0.125rem;
+  font-size: var(--h3);
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.016em;
+  overflow-wrap: anywhere;
 
-  & h2 {
-    font-size: 1.375rem;
-  }
   & label {
     cursor: pointer;
   }
 }
-.line {
+.town {
+  color: var(--soft);
+  font-size: var(--small);
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.line,
+.words {
   display: flex;
-  gap: var(--s2);
+  gap: 0 var(--s2);
+}
+.line .sign {
+  margin-top: calc((1lh - 1.25rem) / 2); /* a line is not higher with its sign than without */
+}
+.words {
+  flex-wrap: wrap; /* the rest goes as a whole under what matters */
+  align-items: baseline;
+  align-self: baseline;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.state > .small {
+  max-width: 80ch;
+  margin: var(--s1) 0 0 calc(1.25rem + var(--s2)); /* under the words, not under the sign */
+}
+/* What empties the field is under it, in words. This one is blue. */
+::-webkit-search-cancel-button {
+  display: none;
+}
 
-  & .sign {
-    margin-top: 0.125rem;
+/* --- Its details --------------------------------------------------------------------------- */
+
+.sites details {
+  grid-column: 1 / -1;
+
+  & > .stack {
+    --gap: var(--s3);
+    padding: var(--s3) 0 var(--s4) 4rem; /* under its name */
+  }
+  & > .stack > .stack {
+    --gap: var(--s2);
+  }
+  & p {
+    max-width: 80ch;
+    font-size: var(--small);
+  }
+  & :is(h4, h5) {
+    margin-top: var(--s2);
+    font-size: 1rem;
+    font-weight: 650;
+  }
+}
+.sites summary {
+  position: absolute;
+  top: var(--s3);
+  right: 0;
+  color: var(--soft);
+  font-size: var(--small);
+
+  &:hover {
+    color: var(--ink);
+  }
+}
+.table {
+  max-width: 48rem;
+
+  & :is(th, td) {
+    border-color: var(--strong);
+  }
+  /* The day, above its lines. */
+  & tbody th {
+    padding-top: var(--s5);
+  }
+  & tbody th::first-letter {
+    text-transform: uppercase;
   }
 }
 
-details h3 {
+/* --- The local agencies ---------------------------------------------------------------------- */
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s4) var(--s6);
+  min-height: 2.75rem; /* that of the field, which may come later */
+
+  & .field {
+    grid-template-columns: auto 18rem;
+    align-items: center;
+    gap: var(--s4);
+  }
+}
+.all {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+  font-weight: 600;
+  cursor: pointer;
+}
+.groups > details {
+  border-top: 1px solid var(--line);
+
+  &:last-of-type {
+    border-bottom: 1px solid var(--line);
+  }
+  & > .stack {
+    --gap: var(--s4);
+    padding-bottom: var(--s3);
+  }
+  & > .stack > p {
+    margin-left: var(--s5); /* in line with the names below it */
+  }
+}
+/* Like those of « Ma recherche »: the whole line opens the group. */
+.groups > details > summary {
+  display: grid;
+  grid-template-columns: auto 17rem 2.5rem minmax(0, 1fr);
+  column-gap: var(--s3);
+  width: auto;
+  padding-block: var(--s4);
+  font-weight: 400;
+
+  & .count {
+    justify-self: start;
+  }
+}
+/* The room of the button is there before it: what follows does not move when it comes. */
+.next {
+  min-height: 2.25rem;
   margin-top: var(--s3);
 }
-details > .stack {
-  padding-block: var(--s2);
+
+/* --- The big sites --------------------------------------------------------------------------- */
+
+.opener,
+.steps,
+.again {
+  --gap: var(--s4);
 }
-/* The day, above its lines. */
-tbody th {
-  padding-top: var(--s5);
+/* The address, and how it is doing. */
+.mail {
+  --gap: var(--s2);
+
+  & .tools {
+    justify-content: start;
+    gap: var(--s2) var(--s4);
+  }
+  & .tools > :last-child {
+    margin-left: auto;
+  }
+  & > :last-child:not(:has(:not([hidden]))) {
+    display: none;
+  }
 }
-tbody th::first-letter {
-  text-transform: uppercase;
+.address {
+  font-size: var(--h3);
+  font-weight: 650;
+  letter-spacing: -0.016em;
+  overflow-wrap: anywhere;
+  user-select: all; /* one click takes it whole */
 }
-.site .table :is(th, td) {
-  border-color: var(--strong);
-}
-summary {
+.sign[data-finding="trying"] {
   color: var(--soft);
-  font-size: var(--small);
+  animation: turn 1.6s linear infinite;
 }
-summary:hover {
-  color: var(--ink);
+/* What to do, once: a number where a site has its switch. */
+.steps {
+  & > li {
+    grid-template-columns: 1.5rem 18rem minmax(0, 1fr);
+    padding-block: var(--s5);
+  }
+  & .name {
+    padding-top: 0;
+  }
+  & p {
+    max-width: 65ch;
+  }
 }
-.portals {
-  --gap: var(--s3);
-  margin-top: var(--s7);
+.number {
+  color: var(--soft);
+  font-size: var(--h3);
+  font-weight: 650;
+  line-height: 1.35;
+}
+/* What to give again, under what is wrong. */
+.again {
+  --fill: var(--raised);
+  padding: var(--s5);
+  border-radius: var(--card);
+  background: var(--sunken);
+}
+form .field {
+  max-width: 26rem;
+}
+:is(.steps, .again) .button {
+  overflow-wrap: anywhere; /* a small phone, with letters twice as large */
+}
+/* A refusal is read in full on a small phone too: there, its button goes below. */
+.say {
+  & .pill {
+    flex-wrap: wrap;
+    justify-content: end;
+    max-height: calc(100dvh - 2 * var(--s5)); /* it scrolls, with letters twice as large */
+    overflow-y: auto;
+  }
+  & p {
+    flex: 1 1 12rem;
+  }
 }
 
-@media (width >= 48rem) {
-  .site {
-    grid-template-columns: 17rem minmax(0, 1fr);
-    padding: var(--s6);
+/* --- Narrow windows -------------------------------------------------------------------------- */
+
+@media (width < 64rem) {
+  .sites {
+    & > li {
+      grid-template-columns: 3rem minmax(0, 1fr) 5rem;
+    }
+    & > .away {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    &:has(.switch) > .away {
+      grid-template-columns: 3rem minmax(0, 1fr);
+    }
+    &:has(.switch) .state {
+      grid-column: 2 / -1; /* under the name */
+    }
+    &:has(.switch) .about {
+      grid-column: 2 / -1;
+    }
+  }
+  .steps > li {
+    grid-template-columns: 1.5rem minmax(0, 1fr);
+    row-gap: var(--s3);
+
+    & > .stack {
+      grid-column: 2;
+    }
+  }
+  .words {
+    flex-direction: column; /* as many lines for each site */
+  }
+}
+@media (width < 44rem) {
+  .mail .tools {
+    & > .address {
+      flex-basis: 100%;
+    }
+    & > :last-child {
+      margin-left: 0;
+    }
+  }
+  .tools .field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s2);
+    width: 100%;
+  }
+  .groups > details > summary {
+    grid-template-columns: auto auto minmax(2rem, 1fr); /* the count always has its room */
+
+    & .told {
+      grid-column: 2 / -1;
+    }
+  }
+}
+@media (width < 36rem) {
+  .sites,
+  .steps {
+    padding-inline: var(--s4);
+  }
+  .sites {
+    & > li {
+      column-gap: var(--s3);
+      font-size: var(--small);
+    }
+    &:has(.switch) :is(.away .name, .state) {
+      grid-column: 1 / -1; /* the whole width */
+    }
+    &:has(.switch) .state {
+      margin-top: var(--s1);
+    }
+    &:has(.switch) .about {
+      grid-column: 1 / -1;
+    }
+    & details > .stack {
+      padding-left: 0;
+    }
+  }
+  .steps > li {
+    column-gap: var(--s2);
+
+    & > .stack {
+      grid-column: 1 / -1;
+    }
+  }
+  .again {
+    padding: var(--s4);
+  }
+}
+/* A small phone, or a page enlarged four times: the mark alone, at the end of the line. */
+@media (width < 24rem) {
+  .sites > li:not(.away) {
+    grid-template-columns: 3rem minmax(0, 1fr) 1.5rem;
+  }
+  .sites summary {
+    align-items: center;
+    justify-content: center;
+    width: 1.75rem;
+    height: 1.75rem;
+
+    & > span {
+      position: absolute;
+      clip-path: inset(50%);
+      width: 1px;
+      overflow: hidden;
+    }
+  }
+}
+/* A small phone, with letters twice as large: the name under the switch, the count under it. */
+@media (width < 18rem) {
+  .sites {
+    padding-inline: var(--s3);
+
+    & > li:not(.away) > .name {
+      grid-column: 1 / -1;
+      margin-top: var(--s2);
+    }
+  }
+  .steps > li {
+    grid-template-columns: minmax(0, 1fr); /* the number above its title */
+  }
+  .groups > details > summary {
+    grid-template-columns: auto minmax(0, 1fr);
+
+    & .count {
+      grid-column: 2;
+    }
   }
 }

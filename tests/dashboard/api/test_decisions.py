@@ -8,6 +8,7 @@ from datetime import timedelta
 import pytest
 
 from scout.core.clock import from_text
+from scout.core.pairs import Comparison, Judge, Likeness
 from tests.fakes import START
 
 HOUR = timedelta(hours=1)
@@ -25,8 +26,15 @@ def decide(client):
     return send
 
 
+def put_together(store, *homes: int) -> None:
+    one, other = (store.board.estate(home).listings[0] for home in homes)
+    assert store.homes.settle(one, other, Comparison(Likeness.SAME), Judge.RULES, START)
+
+
 def test_a_choice_comes_back_with_its_french_name(add, decide):
-    assert decide(add(), "discarded", reason="price", note="  Trop de bruit aussi ") == {
+    home = add()
+    assert decide(home, "discarded", reason="price", note="  Trop de bruit aussi ") == {
+        "id": home,
         "choice": "discarded",
         "label": "écarté",
         "reason": "price",
@@ -96,6 +104,32 @@ def test_there_is_nothing_to_decide_about_an_unknown_property(client):
     response = client.put("/api/estates/42/decision", json={"choice": "visited"})
     assert response.status_code == 404
     assert response.json()["message"].startswith("Ce bien n'existe plus.")
+
+
+def test_an_old_page_says_where_its_choice_went(add, decide, store):
+    """This home was put with another one since. The next request can go to the right one."""
+    home, address = add(), add()
+    put_together(store, home, address)
+    assert decide(address, "to_contact")["id"] == home
+    assert store.decisions.get(home).choice == "to_contact"
+
+
+def test_an_old_page_does_not_replace_a_choice_that_it_does_not_show(add, decide, client, store):
+    home, address = add(), add()
+    decide(home, "visit_planned", note="Samedi, 10 h")
+    before = store.decisions.get(home)
+    put_together(store, home, address)
+    wanted = {"choice": "discarded", "note": "Non."}
+    for response in (
+        client.put(f"/api/estates/{address}/decision", json=wanted),
+        client.delete(f"/api/estates/{address}/decision"),
+    ):
+        assert response.status_code == 409
+        assert response.json()["message"] == (
+            "Vous avez déjà trié ce bien, vu dans une autre annonce : « visite prévue »."
+            " Rechargez la page."
+        )
+    assert store.decisions.get(home) == before
 
 
 @pytest.mark.parametrize("wrong", [{"choice": "bought"}, {"choice": "visited", "note": "a" * 5001}])

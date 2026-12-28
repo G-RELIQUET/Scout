@@ -2,11 +2,11 @@
 
 **Un agent open source qui cherche votre logement à votre place, avec votre abonnement Claude.**
 
-> **Projet en construction.** Scout relève déjà les annonces de cinq réseaux d'agences (Safti, IAD, Orpi, Foncia, Citya), les compare à vos critères et les présente dans son tableau de bord. Il ne sait pas encore lire les descriptions avec Claude, ni recevoir les annonces de Leboncoin et de SeLoger.
+> **Projet en construction.** Scout relève déjà les annonces de dix-sept réseaux d'agences et de notaires, et celles d'une partie des agences indépendantes de votre secteur. Il reçoit celles de Leboncoin, SeLoger, PAP et Bien'ici par leurs alertes e-mail, ou quand vous les lui envoyez. Il les compare toutes à vos critères, fait lire leurs descriptions à Claude, réunit celles d'un même bien et les présente dans son tableau de bord, avec le temps de trajet vers vos adresses, les ventes passées de la commune et les risques connus.
 
 Vous décrivez votre recherche une fois. Tant qu'il tourne sur votre ordinateur, Scout relève les nouvelles annonces plusieurs fois par jour, écarte celles qui ne correspondent pas, dit pourquoi il garde les autres, et les range dans un tableau de bord.
 
-![La page « Nouveautés » : de grandes photos de maisons à trier, avec leur prix, leur ville et leur DPE](docs/images/nouveautes.png)
+![La page « Nouveautés » : de grandes photos de maisons à trier, avec leur prix, leur ville, leur DPE, la part de la recherche qu'elles remplissent et une phrase de Claude](docs/images/nouveautes.png)
 
 *La démonstration, `scout demo` : ces annonces et leurs photos sont inventées.*
 
@@ -15,7 +15,8 @@ Vous décrivez votre recherche une fois. Tant qu'il tourne sur votre ordinateur,
 1. **Vous décrivez votre recherche**, en une phrase ou dans un formulaire : ville ou périmètre, prix, surface, chambres, jardin, balcon, DPE, et une trentaine d'autres critères.
 2. **Scout relève les annonces** des réseaux d'agences et des agences de votre secteur. Pour Leboncoin, SeLoger, PAP et Bien'ici, il lit les alertes e-mail envoyées à une adresse réservée. Une extension de navigateur lui transmet l'annonce que vous regardez, là où les conditions du site le permettent.
 3. **Claude lit les descriptions** pour trouver ce que les filtres habituels ignorent : exposition, travaux, vis-à-vis, calme.
-4. **Vous triez** dans le tableau de bord. Chaque annonce arrive avec sa note, ses raisons et le lien vers l'original.
+4. **Les services publics complètent** : le temps de trajet vers votre travail ou votre famille, le prix comparé aux ventes passées de la commune, les risques connus.
+5. **Vous triez** dans le tableau de bord, en liste ou sur une carte. Un bien qui vous intéresse baisse de prix, même remis en vente sous une autre annonce ? Scout vous le signale. Chaque annonce arrive avec la part de votre recherche qu'elle remplit, ses raisons et le lien vers l'original.
 
 ## Installation
 
@@ -31,7 +32,7 @@ Pour voir Scout à l'œuvre sans rien chercher : `scout demo` ouvre le tableau d
 
 ## Ses principes
 
-- **Chez vous.** Scout tourne sur votre machine et y enregistre ses données. Pas de compte Scout, pas de serveur Scout, aucun accès à votre boîte mail personnelle. Aujourd'hui, aucune annonce n'est envoyée à Claude. Quand il lira les descriptions, leur texte et vos souhaits iront chez Anthropic.
+- **Chez vous.** Scout tourne sur votre machine et y enregistre ses données. Pas de compte Scout, pas de serveur Scout, aucun accès à votre boîte mail personnelle. Claude, chez Anthropic, reçoit le texte des annonces qui peuvent vous convenir, les alertes et les pages envoyées que Scout ne sait pas lire seul, vos souhaits, vos critères (sans votre budget ni le lieu cherché) et la phrase où vous décrivez votre recherche. Les [services publics](docs/installation.md#les-services-publics) voient les adresses de vos trajets, sans leur nom, et l'endroit des biens qui peuvent vous convenir.
 - **Sans facture en plus.** Scout utilise votre abonnement Claude. Claude limite ce qu'un abonné peut consommer par tranche de 5 heures : Scout s'arrête à 80 % de cette limite, pour vous en laisser.
 - **Correct avec les sites.** Il se présente, respecte `robots.txt` (le fichier où un site indique ce qu'un robot peut lire), va lentement et s'arrête au premier refus. Il écarte les sites dont les conditions interdisent les robots ou l'extraction. Il ne contourne aucune protection.
 - **Honnête.** Une information absente est affichée comme absente.
@@ -41,9 +42,12 @@ Pour voir Scout à l'œuvre sans rien chercher : `scout demo` ouvre le tableau d
 | Document | Contenu |
 |---|---|
 | [Installation](docs/installation.md) | Installer Scout, le mettre à jour, l'enlever |
+| [Recevoir les alertes](docs/guides/alertes.md) | Leboncoin, SeLoger, PAP et Bien'ici : une adresse réservée, à brancher une fois |
+| [Envoyer une annonce](docs/guides/extension.md) | L'extension du navigateur : un clic, et l'annonce affichée arrive dans Scout |
 | [Cadrage](docs/cadrage.md) | Le projet, les décisions, les questions ouvertes, les risques |
 | [Critères](docs/criteres.md) | Tout ce que l'on pourra demander à Scout |
 | [Sources](docs/sources.md) | Les sites étudiés, le cadre légal, les règles de collecte |
+| [Repères techniques](docs/reperes.md) | Site par site, où sont les annonces et ce qui surprend dans les pages |
 | [Architecture](docs/architecture.md) | Les deux moitiés, la boucle, le garde-fou, les données |
 | [Design](docs/design.md) | Les règles du tableau de bord : signes, couleurs, textes, accessibilité |
 | [Jalons](docs/roadmap.md) | Ce qui sera livré, dans quel ordre |

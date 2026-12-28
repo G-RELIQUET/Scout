@@ -8,12 +8,16 @@ a line never ends in the middle.
 
 import re
 import unicodedata
-from datetime import datetime, timedelta, tzinfo
+from datetime import date, datetime, timedelta, tzinfo
+
+from scout.core.errors import TRIES_AGAIN
 
 _NARROW = "\u202f"
 _WIDE = "\u00a0"
 _LIGATURES = {"œ": "oe", "Œ": "OE", "æ": "ae", "Æ": "AE"}
 _BETWEEN_WORDS = re.compile(r"[\W_]+")
+_NAMES = ("Scout ", "Gmail ", "GMX ", "La Poste ", "Orange ", "Yahoo ")
+"""A problem may begin with one of these: it keeps its capital."""
 _NEAR = {-1: "hier", 0: "aujourd'hui", 1: "demain"}
 _DAYS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 _MONTHS = (
@@ -45,14 +49,23 @@ def when(moment: datetime, now: datetime, zone: tzinfo | None = None) -> str:
     « vendredi 25 décembre à 23 h 00 », with the year only when it differs:
     « vendredi 1er janvier 2027 à 8 h 00 ». Days are counted in ``zone``.
     """
-    date, today = moment.astimezone(zone).date(), now.astimezone(zone).date()
-    day = _NEAR.get((date - today).days)
+    that, today = moment.astimezone(zone).date(), now.astimezone(zone).date()
+    day = _NEAR.get((that - today).days)
     if day is None:
-        rank = "1er" if date.day == 1 else date.day
-        day = f"{_DAYS[date.weekday()]} {rank} {_MONTHS[date.month - 1]}"
-        if date.year != today.year:
-            day += f" {date.year}"
+        day = f"{_DAYS[that.weekday()]} {day_of(that)}"
+        if that.year == today.year:
+            day = day.removesuffix(f" {that.year}")
     return f"{day} à {clock_time(moment, zone)}"
+
+
+def day_of(day: date) -> str:
+    """« 5 janvier 2027 », « 1er mai 2027 »."""
+    return f"{'1er' if day.day == 1 else day.day} {month_of(day)}"
+
+
+def month_of(day: date) -> str:
+    """« juin 2026 »."""
+    return f"{_MONTHS[day.month - 1]} {day.year}"
 
 
 def duration(length: timedelta) -> str:
@@ -66,6 +79,14 @@ def duration(length: timedelta) -> str:
     if hours < 24:
         return f"{hours}{_WIDE}h{_WIDE}{minutes:02}" if minutes else _count(hours, "heure")
     return _count(hours // 24, "jour")
+
+
+def in_short(minutes: int) -> str:
+    """« 20 min », « 1 h », « 1 h 15 »."""
+    hours, left = divmod(minutes, 60)
+    if not hours:
+        return f"{left}{_WIDE}min"
+    return f"{hours}{_WIDE}h{_WIDE}{left:02}" if left else f"{hours}{_WIDE}h"
 
 
 def percent(value: float) -> str:
@@ -90,8 +111,13 @@ def euros(value: float) -> str:
 
 def about(name: str, sentence: str) -> str:
     """« Safti : ce site ne répond pas. » Only a name keeps its capital after a colon."""
-    is_named = sentence.startswith("Scout ")
+    is_named = sentence.startswith(_NAMES)
     return f"{name} : {sentence if is_named else sentence[:1].lower() + sentence[1:]}"
+
+
+def without_promise(text: str) -> str:
+    """What to say of a Scout that is stopped, or on a pause: it tries nothing by itself."""
+    return text.replace(f" {TRIES_AGAIN}", "")
 
 
 def bare(text: str) -> str:

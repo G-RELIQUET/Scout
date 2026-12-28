@@ -118,7 +118,7 @@ def test_a_flat_is_read_whole():
         bedrooms=2,
         bathrooms=2,
         outdoor_spaces=frozenset({OutdoorSpace.BALCONY, OutdoorSpace.TERRACE}),
-        parking_spaces=2,
+        parking=True,
         storage_rooms=frozenset({StorageRoom.CELLAR}),
         floor=5,
         top_floor=True,
@@ -139,6 +139,32 @@ def test_a_flat_is_read_whole():
     assert f"{draft.published_at:%Y-%m-%d}" == "2026-09-02"
     assert draft.photos == (), "the site does not let them show elsewhere"
     assert "NEGOCIATEUR" not in repr(draft)
+
+
+@pytest.mark.parametrize(
+    ("garage", "box", "expected"),
+    [
+        ('"available":true,"number":2', '"available":true,"number":1', (3, None)),
+        ('"available":true,"number":2', '"available":false,"number":1', (2, None)),
+        ('"available":true', '"available":false', (None, True)),
+        ('"available":true,"number":0', '"available":false', (None, True)),
+        ('"available":true,"number":2', '"available":true', (None, True)),  # two, and how many?
+        ('"available":false', '"available":false', (None, None)),
+    ],
+)
+def test_garages_and_boxes_are_counted_together(garage, box, expected):
+    known = read(
+        FLAT,
+        "flat.html",
+        (data('"garage":{"available":true,"number":1}'), data(f'"garage":{{{garage}}}')),
+        (data('"parking":{"available":true,"label":"Oui"}'), data(f'"box":{{{box}}}')),
+    ).known
+    assert (known.parking_spaces, known.parking) == expected
+
+
+def test_an_attic_is_a_storage_room():
+    change = (data('"cave"'), data('"grenier"'))
+    assert read(FLAT, "flat.html", change).known.storage_rooms == {StorageRoom.ATTIC}
 
 
 def test_a_home_sold_with_its_tenant_says_so():

@@ -141,10 +141,15 @@ class Foncia(SitemapSource):
                 ),
                 pool=_has(features, "piscine") or None,
                 # « parkingCollectif » tells of the building, not of a place that is sold.
-                parking_spaces=labels.total(
-                    _count(features, "garage"), _count(features, "parking")
+                **labels.parking(
+                    *(_spaces(features, name) for name in ("garage", "box", "parking"))
                 ),
-                storage_rooms=labels.ticked({StorageRoom.CELLAR: _has(features, "cave")}),
+                storage_rooms=labels.ticked(
+                    {
+                        StorageRoom.CELLAR: _has(features, "cave"),
+                        StorageRoom.ATTIC: _has(features, "grenier"),
+                    }
+                ),
                 floor=floor,
                 # For a house, the number of floors is not that of a building.
                 top_floor=floor == floors
@@ -194,9 +199,7 @@ def _has(features: Any, name: str) -> bool:
     return dig(features, name, "available") is True
 
 
-def _count(features: Any, name: str) -> int:
-    """How many the home has: 1 when the box is ticked without a number."""
-    if not _has(features, name):
-        return 0
+def _spaces(features: Any, name: str) -> int | bool:
+    """How many the home has. True when the box is ticked without a number."""
     held = dig(features, name, "number")
-    return held if isinstance(held, int) and held > 0 else 1
+    return _has(features, name) and (held if isinstance(held, int) and held > 0 else True)

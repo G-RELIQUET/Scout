@@ -1,10 +1,12 @@
 """Every request Scout sends to a site."""
 
+import json
 import sqlite3
+from collections.abc import Collection
 from datetime import datetime, timedelta
 
 from scout.core.clock import from_text, to_text
-from scout.core.state import Request, RequestPurpose
+from scout.core.state import PAGES, Request, RequestPurpose
 from scout.store.database import Database, decode
 
 
@@ -37,16 +39,19 @@ class Requests:
             ).fetchone()
         return None if row["moment"] is None else from_text(row["moment"])
 
-    def pages_in_a_day(self, site: str, now: datetime) -> int:
+    def pages_in_a_day(
+        self, site: str, now: datetime, purposes: Collection[RequestPurpose] = PAGES
+    ) -> int:
         """How many pages were asked for in the 24 hours before ``now``, whatever came back.
 
         One dated later left while the clock of the computer was wrong.
         """
+        a_day_ago = to_text(now - timedelta(days=1))
         with self._database.read() as connection:
             (count,) = connection.execute(
-                "SELECT count(*) FROM requests WHERE site = ? AND purpose = ?"
-                " AND sent_at > ? AND sent_at <= ?",
-                (site, RequestPurpose.PAGE, to_text(now - timedelta(days=1)), to_text(now)),
+                "SELECT count(*) FROM requests WHERE site = ? AND sent_at > ? AND sent_at <= ?"
+                " AND purpose IN (SELECT value FROM json_each(?))",
+                (site, a_day_ago, to_text(now), json.dumps(sorted(purposes))),
             ).fetchone()
         return count
 

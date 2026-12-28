@@ -20,6 +20,7 @@ from typing import Any
 
 from scout.core.codec import to_plain
 from scout.core.errors import (
+    TRIES_AGAIN,
     BrainError,
     BrainReplyError,
     ClaudeMissingError,
@@ -44,7 +45,7 @@ SIGNED_OUT = (
     "Claude Code n'est relié à aucun compte, ou sa connexion a expiré."
     " Pour vous connecter, lancez la commande « scout login »."
 )
-_TOO_SLOW = "Claude Code n'a pas répondu à temps. Scout réessaiera tout seul."
+_TOO_SLOW = f"Claude Code n'a pas répondu à temps. {TRIES_AGAIN}"
 
 _SIGN_IN_AGAIN = re.compile(
     r"Not logged in|Failed to authenticate|Please run /login|.* · Please run /login$"
@@ -55,6 +56,12 @@ From https://code.claude.com/docs/en/errors; a « /login » elsewhere means noth
 _QUICK = 30.0  # seconds, for what doesn't ask Claude anything
 
 _KEPT_VARIABLES = ("CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_GIT_BASH_PATH")
+_SET_VARIABLES = {
+    "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1",  # see ``_as_plain_text``
+    # Or it reads every question a second time, to give a title to a session nobody keeps.
+    "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1",
+    "MAX_STRUCTURED_OUTPUT_RETRIES": "3",  # answers in all, until one has the imposed format
+}
 
 _AT_SIGN = re.compile("[@\ufe6b\uff20]")  # the usual one and its two look-alikes
 
@@ -223,6 +230,7 @@ class Claude:
         system: str,
         schema: Mapping[str, Any],
         model: str,
+        effort: str = "low",
         seconds: float = 120.0,
     ) -> Reply:
         """One question, one answer in the imposed format (``structured_output``).
@@ -230,6 +238,10 @@ class Claude:
         ``prompt`` goes through standard input: it is long and untrusted, and a
         command line is short and visible to other programs. ``_as_plain_text``
         makes it harmless: where the text says « @ », a quote of it says « (at) ».
+        ``system`` and ``schema`` do go on that line: Scout's own words, never those of
+        a listing nor of the user, and under 32 767 characters together, for Windows.
+
+        ``effort`` is how much Claude thinks before it answers, from "low" to "max".
 
         ``ClaudeSignedOutError`` when the account must be connected again,
         ``BrainReplyError`` for any other failure, a timeout or an answer without
@@ -242,6 +254,8 @@ class Claude:
             "json",
             "--model",
             model,
+            "--effort",
+            effort,
             "--system-prompt",
             system,
             "--json-schema",
@@ -261,7 +275,7 @@ class Claude:
             raise ClaudeSignedOutError(SIGNED_OUT)
         status = _count(answer, "api_error_status")
         log.warning("claude -p: exit code %s, server status %s, no usable answer", code, status)
-        problem = "Claude n'a pas donné de réponse utilisable. Scout réessaiera tout seul."
+        problem = f"Claude n'a pas donné de réponse utilisable. {TRIES_AGAIN}"
         if answer:
             raise WastedCallError(problem, reply)
         raise BrainReplyError(problem)  # the command itself refused: Claude was never asked
@@ -370,14 +384,21 @@ def _as_plain_text(prompt: str) -> str:
 
 
 def _clean_environment() -> dict[str, str]:
-    """What the command needs, without what would replace the subscription."""
+    """What the command needs, without what would replace the subscription.
+
+    Nor what the user set for their own work with Claude, which would weigh on every
+    question of Scout.
+    """
     kept = {
         name: value
         for name, value in os.environ.items()
         if name in _KEPT_VARIABLES
-        or not (name == "CLAUDECODE" or name.startswith(("ANTHROPIC_", "CLAUDE_CODE_")))
+        or not (
+            name in ("CLAUDECODE", "MAX_THINKING_TOKENS")
+            or name.startswith(("ANTHROPIC_", "CLAUDE_CODE_"))
+        )
     }
-    return {**kept, "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1"}
+    return kept | _SET_VARIABLES
 
 
 def _read_object(output: bytes) -> dict[str, Any]:
@@ -391,17 +412,29 @@ def _read_object(output: bytes) -> dict[str, Any]:
 
 def _read_reply(answer: Mapping[str, Any], asked: str) -> Reply:
     models = _part(answer, "modelUsage")
-    usage = _part(answer, "usage")
     return Reply(
         data=answer.get("structured_output"),
         # Several models when the command used another one for itself.
         model=min(models, key=lambda name: asked not in name, default=asked),
-        input_tokens=_count(
-            usage, "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"
+        input_tokens=_spent(
+            answer,
+            ("inputTokens", "cacheCreationInputTokens", "cacheReadInputTokens"),
+            ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"),
         ),
-        output_tokens=_count(usage, "output_tokens"),
+        output_tokens=_spent(answer, ("outputTokens",), ("output_tokens",)),
         duration_ms=_count(answer, "duration_ms") or 0,
     )
+
+
+def _spent(answer: Mapping[str, Any], by_model: Sequence[str], usage: Sequence[str]) -> int | None:
+    """Tokens, whatever model they went to: the subscription pays for all of them.
+
+    « usage » leaves out what the command asked for itself. It serves when it is all there is.
+    """
+    models = _part(answer, "modelUsage")
+    counts = [_count(_part(models, name), *by_model) for name in models]
+    known = [count for count in counts if count is not None]
+    return sum(known) if known else _count(_part(answer, "usage"), *usage)
 
 
 def _part(answer: Mapping[str, Any], name: str) -> Mapping[str, Any]:

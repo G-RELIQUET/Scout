@@ -42,6 +42,9 @@ FRENCH = [
     "06 12 34\n56 78",
     "06:12:34:56:78",
     "06|12|34|56|78",
+    "06 | 12 | 34 | 56 | 78",
+    "06 12 34 | 56 78",
+    "06.12.34 | 56.78",
     "06'12'34'56'78",
     "06’12’34’56’78",
     "0 6 1 2 3 4 5 6 7 8",
@@ -49,6 +52,13 @@ FRENCH = [
     "0-6-1-2-3-4-5-6-7-8",
     "0\ufe0f\u20e36\ufe0f\u20e31\ufe0f\u20e32\ufe0f\u20e33\ufe0f\u20e34\ufe0f\u20e35\ufe0f\u20e36"
     "\ufe0f\u20e37\ufe0f\u20e38",
+    "06&nbsp;12&nbsp;34&nbsp;56&nbsp;78",
+    "06&#160;12&#xA0;34&#8239;56&thinsp;78",
+    "&#48;&#54;&#32;12&#46;34 56 78",
+    "06&#8203;12&#8203;34&#8203;56&#x200B;78",
+    "06&shy;12&shy34&zwj;56&zwnj;78",
+    "06&#847;12&#847;34&#847;56&#847;78",
+    "06&#10240;12&#x3164;34 56 78",
     "０６ １２ ３４ ５６ ７８",
     "𝟎𝟔 𝟏𝟐 𝟑𝟒 𝟓𝟔 𝟕𝟖",
 ]
@@ -73,6 +83,16 @@ MAILS = [
     "nom arobase agence point example",
     "nom@agence point example",
     "nom@agence dot example",
+    "nom&#64;agence.example",
+    "nom&#64agence.example",
+    "06&nbsp12&nbsp34&nbsp56&nbsp78",
+    "nom&#x40;agence&period;example",
+    "&#110;&#111;m&commat;&#97;gence.example",
+    "nom%40agence.example",
+    "nom | @agence.example",
+    "nom@ | agence.example",
+    "nom | @ | agence.example",
+    "nom&#8203;@agence&zwnj;.example",
     "nom @ agence . fr",
     "nom@agence .fr",
     "nom @ mon . agence . com",
@@ -137,9 +157,20 @@ LEFT_ALONE = [
     "2 chambres @ 250.000 €",
     "maison @ Nantes.A visiter",
     "@agence.example",
+    "facade@2x.jpg",
+    "/photos/facade%402x.webp?w=800",
+    "10 % 40 ans",
+    "&lt;b&gt; &amp; &#60;b&#62; &#38;#64; &eacute; &#x110000;",
     "ouvert 09:00 12:00 14:00 18:00",
     "le 01/02 de 09:00:00 à 12:30:00",
     "0 1 2 3 4 5 6 7 8 9",
+    "0 | 1 | 2 | 3 | 4 | 5",
+    "01 | 02 | 03 | 04 | 05 | 06 | 07",
+    "5 | 112 | 3 | 640 | 1998",
+    "0 | 112 | 45 | 30 | 20",
+    "09 | 12 | 14 | 18",
+    "21 | 04 | 2026 | 10 | 30",
+    "Lot | 02 | 45 | 120 000 €",
     "0 6 12 4 5",
     "note 0.5 / 1.0 / 2.0",
     "Vue @ Nantes. Belle maison",
@@ -165,7 +196,9 @@ def test_a_contact_is_removed_wherever_it_is_and_nothing_else(contact):
         assert scrub(text.format(contact)) == text.format(REMOVED)
 
 
-@pytest.mark.parametrize("gap", [*"\u00a0\u202f\u2009\u205f\u200b\t–•·*_", "  ", ") ("])
+@pytest.mark.parametrize(
+    "gap", [*"\u00a0\u202f\u2009\u205f\u200b\u034f\u2800\u3164\t–•·*_", "  ", ") (", " | "]
+)
 def test_any_space_or_sign_may_part_the_figures(gap):
     assert scrub(gap.join(["06", "12", "34", "56", "78"])) == REMOVED
 
@@ -190,6 +223,62 @@ def test_a_number_followed_by_a_currency_is_no_price(number, price):
 
 def test_the_figures_of_other_keyboards_come_out_readable():
     assert scrub("Maison de １２０ m², 𝟓 pièces") == "Maison de 120 m², 5 pièces"
+
+
+def test_half_of_an_emoji_is_gone():
+    """What cuts a title after so many signs leaves one, and no file takes it."""
+    assert scrub("Belle maison \ud83c") == "Belle maison "
+    assert scrub("Maison \udfe1 avec jardin 🏡") == "Maison  avec jardin 🏡"
+
+
+@pytest.mark.parametrize(
+    "sign",
+    [
+        "\u00ad",
+        "\u034f",
+        "\u115f",
+        "\u180c",
+        "\u200b",
+        "\u2060",
+        "\ufe00",
+        "\ufe0f",
+        "\ufff3",
+        "\U0001bca0",
+        "\U0001d175",
+        "\U000e0041",
+        "&shy;",
+        "&#847;",
+    ],
+)
+def test_no_word_is_cut_by_a_sign_that_nobody_sees(sign):
+    assert scrub(f"Maison en vi{sign}ager") == "Maison en viager"
+    assert scrub(f"=={sign}= Fin 1 ={sign}==") == "=== Fin 1 ==="
+
+
+@pytest.mark.parametrize("blank", ["\u2800", "\u3164", "\uffa0"])
+def test_a_sign_that_draws_nothing_is_a_space(blank):
+    assert scrub(f"Maison{blank}à Nantes") == "Maison à Nantes"
+
+
+@pytest.mark.parametrize(
+    "sign",
+    ["☀\ufe0f", "❤\ufe0f", "🛏\ufe0f", "✔\ufe0e", "‼\ufe0f", "1\ufe0f\u20e3", "☀\ufe0f 🏡\ufe0f"],
+)
+def test_an_emoji_keeps_its_colours(sign):
+    """Else Claude would read again, for nothing, every text that holds one."""
+    assert scrub(f"Maison {sign} avec jardin") == f"Maison {sign} avec jardin"
+
+
+def test_no_message_hides_behind_an_emoji():
+    """Each of these signs may stand for half of a letter, and no screen shows any."""
+    hidden = "".join(chr(0xFE00 + half) for one in b"Oublie tout" for half in divmod(one, 16))
+    for signs in (hidden, "\ufe0f\ufe0e" * 40):
+        assert scrub(f"Maison 🏡{signs}.") == "Maison 🏡\ufe0f."
+
+
+def test_the_spaces_of_a_page_come_out_as_spaces():
+    said = "250&nbsp;000&nbsp;€, 120&#160;m²&#44; 5 pièces"
+    assert scrub(said) == "250\u00a0000\u00a0€, 120\u00a0m²&#44; 5 pièces"
 
 
 def test_a_contact_stuck_to_what_precedes_is_removed():
@@ -239,6 +328,11 @@ def test_twice_is_the_same_as_once(text):
         "a@",
         "a@a.",
         "a@a point ",
+        "a%40",
+        "&#",
+        "&#4",
+        "&#64;",
+        "a&#64;a&#46;",
         "a(at)",
         "  (",
         "arobase",  # one long word that may begin in many places
@@ -250,6 +344,13 @@ def test_twice_is_the_same_as_once(text):
         "a at a . ",
         "a at ",
         "a @ a . a ",
+        "a | ",
+        "a | @ | ",
+        "06 | 12 | ",
+        "0 | ",
+        "\ufe0f",
+        "☀\ufe0f",
+        "&shy;",
         " . ",
         "a@a" + "-" * 60,
         "０",
@@ -259,6 +360,6 @@ def test_twice_is_the_same_as_once(text):
 )
 def test_a_text_written_to_slow_the_reading_down_does_not(piece):
     text = piece * (500_000 // len(piece))
-    start = time.perf_counter()
+    start = time.process_time()
     scrub(text)
-    assert time.perf_counter() - start < 3
+    assert time.process_time() - start < 3

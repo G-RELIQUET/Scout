@@ -1,0 +1,31 @@
+{
+ "id": "appartement-sous-les-toits",
+ "title": "Appartement sous les toits",
+ "description": "Pourquoi passer par nous ? Parce que depuis trois générations, notre maison familiale connaît chaque rue, chaque notaire et chaque artisan du secteur. Nos bureaux, installés au rez-de-chaussée d'un bel hôtel particulier de la Grand-Place, vous accueillent du lundi au samedi. Vente, location, gestion, syndic : tout se fait sur place, et nos clients reviennent. 97 % d'avis positifs, cela ne s'invente pas.\n\nCharmant appartement sous les toits, 3e et dernier étage sans ascenseur d'un immeuble de caractère de 1910, rue piétonne. 95 m² au sol pour 71,40 m² carrez. Pièce de vie de 45 m² avec poutres et velux, coin cuisine aménagé, chambre, mezzanine pouvant accueillir un couchage, salle d'eau, WC. Très bon état, double vitrage. Chauffage : convecteurs. Une cave. Pas de place de parking, abonnement possible au parking public voisin. Faibles charges (55 € / mois). Pas de travaux votés. DPE : E. GES : B. Agence Duval & Associés.\n\nBien soumis au statut de la copropriété. Conformément à la loi, l'acquéreur reçoit avant toute signature le règlement, les trois derniers procès-verbaux d'assemblée générale, le carnet d'entretien et l'état des impayés. Aucune procédure n'est en cours au titre des articles 29-1 A et 29-1 de la loi du 10 juillet 1965. Le diagnostic technique global a été présenté à l'assemblée ; le plan pluriannuel de travaux est consultable chez le syndic.\n\nLe quartier a tout pour plaire : marché couvert le jeudi et le dimanche, trois écoles, collège à 600 m, médiathèque, piscine municipale et terrain de football. Un grand parc de 4 hectares avec étang et parcours de santé se trouve à cinq minutes à pied. Le bus 12 rejoint la gare en un quart d'heure, et l'accès à la rocade est immédiat. Un parking relais gratuit de 200 places facilite la vie de ceux qui travaillent en ville.",
+ "fields": {},
+ "says": {
+  "floor": 3,
+  "top_floor": true,
+  "lift": false,
+  "year_built": 1910,
+  "living_area": 71.4,
+  "bathrooms": 1,
+  "condition": "good",
+  "heating": [
+   "electric"
+  ],
+  "storage_rooms": [
+   "cellar"
+  ],
+  "parking_spaces": 0,
+  "condo_fees": 660,
+  "energy_class": "E",
+  "ghg_class": "B"
+ },
+ "open": [
+  "bedrooms",
+  "newness",
+  "rooms"
+ ],
+ "checked": false
+}

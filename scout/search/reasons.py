@@ -9,10 +9,13 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any
 
-from scout.core.french import euros, measure, number
+from scout.core.criteria import MINUTES, Trip
+from scout.core.french import euros, in_short, measure, number, percent
+from scout.core.geo import Towns
 from scout.core.listing import (
     LABELS,
     Condition,
+    Facts,
     Heating,
     Kind,
     Newness,
@@ -24,8 +27,11 @@ from scout.core.listing import (
     Transaction,
     View,
 )
+from scout.core.market import beside_the_sales
+from scout.core.mentions import SAID
+from scout.core.risks import Danger
+from scout.core.travel import BY, Ride
 
-NOT_YET = "Scout ne sait pas encore vérifier ce critère"
 WHATEVER = "non précisé, mais tous les choix vous conviennent"
 NOT_A_WORD = "l'annonce ne parle de rien de ce que vous excluez"
 
@@ -62,6 +68,8 @@ SILENCE: Mapping[str, str] = {
     "ghg_class": "GES non précisé",
     "heating": "chauffage non précisé",
     "year_built": "année de construction non précisée",
+    "risks": "risques non précisés",
+    "market_gap": "prix du marché non précisé",
     "seller": "vendeur non précisé",
     "words": "texte de l'annonce non lu",
     "with_photos": "photos non précisées",
@@ -72,7 +80,7 @@ SILENCE: Mapping[str, str] = {
 
 def to_read(key: str) -> str:
     """Before the sentence that speaks of it: « stationnement à vérifier, le texte dit : »."""
-    return f"{SILENCE[key].partition(' non précisé')[0]} à vérifier, le texte dit :"
+    return f"{SILENCE[key].partition(' non précisé')[0]} à vérifier, {SAID}"
 
 
 def listed(names: Collection[str], link: str) -> str:
@@ -195,6 +203,66 @@ DISTANCE = Scale(
     too_much="{} au maximum",
 )
 AGE = Scale(lambda count: f"en ligne depuis {days(count)}", number, too_much="{} au maximum")
+
+
+def gap(share: float, limit: float) -> str:
+    """« 8 % de plus que les ventes récentes, 5 % au maximum ». ``share``: 0.08 for 8 %."""
+    shown = rounded(share * 100, limit)
+    said = beside_the_sales(shown)
+    return f"{said}, {percent(limit)} au maximum" if shown > 0 else said
+
+
+def ride(trip: Trip, taken: Ride) -> str:
+    """« Travail : 45 min en voiture, 30 min au maximum »."""
+    about = "environ " if taken.margin else ""
+    said = (
+        f"{about}{in_short(taken.minutes)}" if taken.minutes else f"plus de {in_short(MINUTES[-1])}"
+    )
+    said = f"{trip.name} : {said} {BY[trip.by]}"
+    if trip.minutes is None:
+        return said
+    limit = in_short(trip.minutes)
+    match taken.within(trip.minutes):
+        case True:
+            return f"{said}, pour {limit} au maximum"
+        case False:
+            return f"{said}, {limit} au maximum"
+    return f"{said}, trop près de {limit} pour trancher sans l'adresse exacte"
+
+
+def dangers(them: Iterable[Danger]) -> str:
+    """« inondation (exposition forte) et pollution »."""
+    said = [f"{one.name} ({one.level})" if one.level else one.name for one in them]
+    return listed(said, "et")
+
+
+def in_a_line(known: Facts, towns: Towns) -> str:
+    """« Maison, Rezé, 112 m², terrain de 640 m², 5 pièces, DPE C, 389 000 € », for Claude.
+
+    In Scout's words alone, whatever a site wrote: the name of a town is that of the map.
+    """
+    names = {town.name for town in towns.of(known)}
+    said = [
+        LABELS.get(known.kind, "bien"),
+        *(names if len(names) == 1 else ()),
+        *(
+            say(value)
+            for value, say in (
+                (known.living_area, LIVING_AREA.say),
+                (known.land_area, LAND_AREA.say),
+                (known.rooms, ROOMS.say),
+                (known.bedrooms, BEDROOMS.say),
+                (known.floor, FLOOR.say),
+                (known.year_built, YEAR_BUILT.say),
+                (known.energy_class, "DPE {}".format),
+                (known.ghg_class, "GES {}".format),
+                (known.price, PRICE.say),
+            )
+            if value is not None
+        ),
+    ]
+    line = ", ".join(said)
+    return line[:1].upper() + line[1:]
 
 
 # --- Lists ------------------------------------------------------------------------

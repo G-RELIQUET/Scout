@@ -2,7 +2,7 @@
 
 import itertools
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import httpx2
@@ -13,13 +13,13 @@ from fastapi.testclient import TestClient
 from scout.core.criteria import Level
 from scout.core.geo import load_towns
 from scout.core.listing import Fact
+from scout.core.pairs import Comparison, Judge, Likeness
 from scout.core.settings import ClaudeSettings, SearchSettings, Settings
 from scout.core.verdict import Finding, Judgment, Outcome, Verdict
 from scout.dashboard.api import install
 from scout.dashboard.api.tools import Tools
 from scout.store import Store
-from scout.store.database import Database
-from tests.fakes import START, FakeClock, a_listing, a_search
+from tests.fakes import START, FakeBrain, FakeClock, FakeVault, a_listing, a_search
 
 SETTINGS = Settings(
     claude=ClaudeSettings(five_hour_max_percent=70, weekly_max_percent=60),
@@ -42,6 +42,8 @@ class Outside:
 
     loop_runs: bool = False
     web: Callable[[httpx2.Request], httpx2.Response] = _nowhere
+    brain: FakeBrain = field(default_factory=FakeBrain)
+    vault: FakeVault = field(default_factory=FakeVault)
 
 
 @pytest.fixture
@@ -72,6 +74,8 @@ def client(store, clock, outside) -> Iterator[TestClient]:
             settings=SETTINGS,
             loop_is_running=lambda: outside.loop_runs,
             web=web,
+            brain=outside.brain,
+            vault=outside.vault,
         )
         install(app, tools)
         with TestClient(app) as client:
@@ -111,26 +115,23 @@ def add(store, clock, search_id) -> Callable[..., int]:
 
 
 @pytest.fixture
-def read_by_claude(tmp_path) -> Callable[[int], None]:
-    """The descriptions of a property were read, as they will be from milestone 4 on."""
+def read_by_claude(store, clock) -> Callable[[int], None]:
+    """Claude has read the descriptions of a property, and found nothing to add."""
 
     def read(home: int) -> None:
-        with Database(tmp_path / "scout.db").write() as connection:
-            connection.execute(
-                "UPDATE listings SET read_at = last_seen_at WHERE property_id = ?", (home,)
-            )
+        for listing in store.board.estate(home).listings:
+            store.listings.read(listing, [], clock.now())
 
     return read
 
 
 @pytest.fixture
-def join(tmp_path) -> Callable[[int, int], None]:
-    """The listings of the second property are found to be of the first one."""
+def join(store, clock) -> Callable[..., None]:
+    """The listing of the second property is found to be about the home of the first one."""
 
-    def together(first: int, second: int) -> None:
-        with Database(tmp_path / "scout.db").write() as connection:
-            connection.execute(
-                "UPDATE listings SET property_id = ? WHERE property_id = ?", (first, second)
-            )
+    def together(first: int, second: int, judge: Judge = Judge.RULES, *reasons: str) -> None:
+        one, other = (store.board.estate(home).listings[0] for home in (first, second))
+        found = Comparison(Likeness.SAME, reasons)
+        assert store.homes.settle(one, other, found, judge, clock.now()) == {first}
 
     return together

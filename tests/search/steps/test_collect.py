@@ -8,6 +8,7 @@ import pytest
 
 from scout.core.criteria import Communes, Criterion, Level
 from scout.core.errors import (
+    DailyLimitError,
     PageClosedError,
     PageGoneError,
     SiteBrokenError,
@@ -193,6 +194,39 @@ def test_a_site_in_trouble_says_so_and_stops_nobody(two_sites, failure, status, 
     assert two_sites.state("deux").status is SourceStatus.WORKING
     # What it gave before is still online: a failure is not an empty list.
     assert two_sites.online("un") == {"A1"}
+
+
+def test_the_limit_of_the_day_met_before_the_end_of_a_list_is_no_trouble(two_sites):
+    two_sites.collect()
+    two_sites.sites[0].failure = DailyLimitError("Assez de pages pour aujourd'hui.")
+    assert two_sites.collect(after=HOUR) == RunReport(found=1)
+    state = two_sites.state("un")
+    assert (state.status, state.problem) == (SourceStatus.WORKING, None)
+    assert state.surveyed_at == START, "and its list is still to be read"
+    assert two_sites.online("un") == {"A1"}
+
+
+def test_a_list_that_waits_for_tomorrow_keeps_no_page_waiting(world, site):
+    site.sell("A1", "A2")
+    world.limit = 1
+    world.collect()
+    (first,) = world.sent
+    world.limit = 300
+    site.failure = DailyLimitError("La liste attendra demain.")
+    assert world.collect(after=HOUR) == RunReport(opened=1)
+    assert sorted(world.sent) == ["A1", "A2"]
+    assert world.sent[0] == first
+    state = world.state()
+    assert (state.problem, state.surveyed_at, state.tried_at) == (None, START, START)
+
+
+def test_a_limit_that_is_reached_everywhere_is_not_a_broken_connection(two_sites):
+    for site in two_sites.sites:
+        site.failure = DailyLimitError("Assez de pages pour aujourd'hui.")
+    assert two_sites.collect() == RunReport()
+    two_sites.sites[0].failure = SILENT
+    with pytest.raises(SiteUnreachableError, match="connexion"):
+        two_sites.collect(after=HOUR)
 
 
 @pytest.mark.parametrize("closed", [False, True])

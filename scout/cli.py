@@ -20,12 +20,14 @@ from typing import NoReturn
 from scout import __version__
 from scout.brain.guard import Guard, Permission, Ruling
 from scout.brain.runtime import Account, Claude
+from scout.core.agency import AgencyState, Standing
 from scout.core.clock import Clock, SystemClock
 from scout.core.codec import to_plain
 from scout.core.errors import BrainError, ClaudeMissingError, ClaudeSignedOutError, ScoutError
-from scout.core.french import about, duration, number, percent, when
+from scout.core.french import about, duration, number, percent, when, without_promise
 from scout.core.lock import is_held
 from scout.core.logs import start_logging
+from scout.core.mailbox import MailboxState, MailboxStatus
 from scout.core.paths import Home, find_home, prepare
 from scout.core.settings import ClaudeSettings, load_settings
 from scout.core.state import (
@@ -35,6 +37,7 @@ from scout.core.state import (
     Run,
     RunOutcome,
     SourceState,
+    TaskName,
     Window,
 )
 from scout.search.service import serve
@@ -69,12 +72,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     ``scout status``
         Whether the loop is alive, paused or stopped, and until when; the real
         gauge, read on the spot, with its reset times; the limits the loop obeys;
-        the sites and those in trouble; the last passes; what the user has to fix.
+        the sites and those in trouble; how the mailbox kept for the alerts is doing, but
+        never its address; the last pass of each task; what the user has to fix.
         Works while the loop runs, and before its first run. ``--json`` prints the
         same for programs::
 
             {"version", "home", "loop": {"alive", "snapshot"}, "claude": {"found",
              "signed_in", "plan"}, "gauge", "permission", "limits", "sites",
+             "agencies": {"near", "read"},
+             "mailbox": null or {"status", "problem", "read_at"},
              "last_runs", "problems"}
 
     ``scout login``
@@ -232,7 +238,8 @@ def _status(home: Home, asked: argparse.Namespace) -> int:
         # Accents are escaped: the other program may expect another encoding than the console's.
         print(json.dumps(to_plain(_for_programs(findings)), indent=2))
     else:
-        print("\n".join(_for_people(findings)))
+        lines = _for_people(findings)
+        print("\n".join(lines if findings.goes_on else map(without_promise, lines)))
     return 0
 
 
@@ -248,6 +255,8 @@ class _Findings:
     alive: bool | None = None
     snapshot: LoopSnapshot | None = None
     sites: list[SourceState] | None = None
+    agencies: list[AgencyState] = field(default_factory=list)  # near the searches
+    mailbox: MailboxState | None = None  # none is connected
     last_runs: list[Run] | None = None
     limits: ClaudeSettings | None = None
     claude_found: bool = True
@@ -260,6 +269,11 @@ class _Findings:
         """What the running loop says of itself, unless it has gone silent."""
         snapshot = self.snapshot
         return snapshot if self.alive and snapshot and snapshot.is_alive(self.now) else None
+
+    @property
+    def goes_on(self) -> bool:
+        """Neither stopped, silent nor paused: Scout tries again by itself what has failed."""
+        return self.news is not None and self.news.status is LoopStatus.RUNNING
 
     def note(self, problem: str | None) -> None:
         if problem and problem not in self.problems:
@@ -306,8 +320,20 @@ def _look_at_the_loop(findings: _Findings) -> None:
             )
     with findings.noting_problems():
         findings.sites = store.sources.all()
+        if store.agencies.are_wanted():
+            findings.agencies = store.agencies.all()
     with findings.noting_problems():
-        findings.last_runs = store.runs.latest(5)
+        findings.mailbox = box = store.mailbox.state()
+        if box and box.problem and box.status is MailboxStatus.REFUSED:
+            findings.note(about("Boîte aux alertes", box.problem))
+    with findings.noting_problems():
+        findings.last_runs = _last_passes(store)
+
+
+def _last_passes(store: Store) -> list[Run]:
+    """The last one of each task, the most recent first: some have one every minute."""
+    last = [run for task in TaskName for run in store.runs.latest(1, task)]
+    return sorted(last, key=lambda run: run.started_at, reverse=True)
 
 
 def _look_at_the_settings(findings: _Findings) -> None:
@@ -355,6 +381,7 @@ def _empty_folder(home: Home) -> Iterator[Path]:
 
 def _for_programs(findings: _Findings) -> dict[str, object]:
     account, ruling, limits = findings.account, findings.ruling, findings.limits
+    box = findings.mailbox
     return {
         "version": __version__,
         "home": str(findings.home.root),
@@ -372,8 +399,12 @@ def _for_programs(findings: _Findings) -> dict[str, object]:
             "weekly_max_percent": limits.weekly_max_percent,
         },
         "sites": findings.sites,
+        "agencies": {"near": len(findings.agencies), "read": _readable(findings)},
+        "mailbox": box and {"status": box.status, "problem": box.problem, "read_at": box.read_at},
         "last_runs": findings.last_runs,
-        "problems": findings.problems,
+        "problems": findings.problems
+        if findings.goes_on
+        else [without_promise(one) for one in findings.problems],
     }
 
 
@@ -388,6 +419,8 @@ def _for_people(findings: _Findings) -> Iterator[str]:
         yield "Claude : inconnu"
     yield from _describe_limits(findings)
     yield from _describe_sites(findings)
+    yield from _describe_agencies(findings)
+    yield from _describe_mailbox(findings)
     yield from _describe_runs(findings)
     yield f"Données : {findings.home.data}"
     for problem in findings.problems:
@@ -418,8 +451,18 @@ def _describe_loop(findings: _Findings) -> str:
     if news.status is LoopStatus.PAUSED:
         resume = f". Reprise {when(news.resume_at, now)}" if news.resume_at else ""
         return f"en pause{_PAUSES[news.pause_reason]}{resume}"
-    if news.working_on:
+    if TaskName.SITES in news.working_on:
         return "en marche, recherche en cours"
+    if TaskName.AGENCIES in news.working_on:
+        return "en marche, tour des agences locales en cours"
+    if TaskName.MAILBOX in news.working_on:
+        return "en marche, lecture de vos alertes en cours"
+    if TaskName.CAPTURES in news.working_on:
+        return "en marche, lecture de vos envois en cours"
+    if TaskName.READING in news.working_on:
+        return "en marche, lecture des annonces en cours"
+    if TaskName.PUBLIC in news.working_on:
+        return "en marche, services publics interrogés en ce moment"
     if news.next_pass_at:
         return f"en marche, prochain passage {when(news.next_pass_at, now)}"
     return "en marche"
@@ -480,11 +523,46 @@ def _describe_sites(findings: _Findings) -> Iterator[str]:
             yield f"  {about(site.info.label, site.problem)}{resume}"
 
 
+def _describe_agencies(findings: _Findings) -> Iterator[str]:
+    near, many = len(findings.agencies), _readable(findings)
+    if near:
+        yield f"Agences locales : {many} lue{_s(many)} sur {near} autour de votre recherche"
+
+
+def _readable(findings: _Findings) -> int:
+    return sum(
+        one.look.standing is Standing.READ and one.state.enabled for one in findings.agencies
+    )
+
+
+def _describe_mailbox(findings: _Findings) -> Iterator[str]:
+    """Never its address: this text is made to be sent to whoever helps."""
+    box = findings.mailbox
+    if box is None:
+        return
+    read = (
+        f"dernière lecture {when(box.read_at, findings.now)}" if box.read_at else "pas encore lue"
+    )
+    yield f"Boîte aux alertes : {read}"
+    if box.problem and box.status is not MailboxStatus.REFUSED:  # else it is to be fixed
+        yield f"  {box.problem}"
+
+
 _OUTCOMES = {
     RunOutcome.DONE: "terminé",
     RunOutcome.FAILED: "échec",
     RunOutcome.INTERRUPTED: "interrompu",
     RunOutcome.TOO_LONG: "trop long, arrêté avant la fin",
+}
+
+
+_TASKS = {
+    TaskName.SITES: "sites",
+    TaskName.AGENCIES: "agences locales",
+    TaskName.READING: "lecture par Claude",
+    TaskName.MAILBOX: "boîte aux alertes",
+    TaskName.CAPTURES: "annonces envoyées",
+    TaskName.PUBLIC: "services publics",
 }
 
 
@@ -494,7 +572,8 @@ def _describe_runs(findings: _Findings) -> Iterator[str]:
         return
     yield "Derniers passages :"
     for run in findings.last_runs:
-        yield f"  {run.task}, {when(run.started_at, findings.now)} : {_describe_run(run, findings)}"
+        name = _TASKS.get(run.task, run.task)
+        yield f"  {name}, {when(run.started_at, findings.now)} : {_describe_run(run, findings)}"
         for error in run.report.errors:
             yield f"    {error}"
 
@@ -506,10 +585,12 @@ def _describe_run(run: Run, findings: _Findings) -> str:
         text = _OUTCOMES[run.outcome]
     if run.outcome is RunOutcome.DONE and run.finished_at:
         text += f" en {duration(run.finished_at - run.started_at)}"
-    found, new = run.report.found, run.report.new
+    found, new, joined = run.report.found, run.report.new, run.report.joined
     if found:
         text += f", {number(found)} annonce{_s(found)} trouvée{_s(found)}"
         text += f", {number(new)} nouvelle{_s(new)}"
+    if joined:
+        text += f", {number(joined)} d'un bien déjà connu"
     return text
 
 

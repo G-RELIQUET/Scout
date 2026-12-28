@@ -13,8 +13,10 @@ from types import SimpleNamespace
 import pytest
 
 from scout.core.errors import StoreError
+from scout.core.pairs import Comparison, Judge, Likeness
 from scout.store import Store
 from scout.store.database import MIGRATIONS, Database, is_empty, is_outdated, upgrade
+from tests.fakes import START
 
 ROOT = Path(__file__).parents[2]
 
@@ -436,14 +438,31 @@ with Database(Path(sys.argv[1])).write() as connection:
         assert value(connection) == 0
 
 
+def of_an_earlier_scout(path: Path, folder: Path, milestone: int) -> Path:
+    """Data without anything that came after this milestone: there is one migration in each."""
+    folder.mkdir()
+    for step in sorted(MIGRATIONS.glob("*.sql"))[:milestone]:
+        shutil.copy(step, folder)
+    upgrade(path, folder)
+    return path
+
+
+def save_a_listing(connection: sqlite3.Connection, number: int) -> None:
+    """In the words of the very first Scout."""
+    now = "2026-12-23T09:00:00Z"
+    connection.execute("INSERT INTO properties (id, created_at) VALUES (?, ?)", (number, now))
+    connection.execute(
+        "INSERT INTO listings (id, property_id, source, external_id, channel, title, description,"
+        " first_seen_at, last_seen_at, starting_stock)"
+        " VALUES (?1, ?1, 'exemple', ?2, 'site', 'Maison inventée', '', ?3, ?3, 1)",
+        (number, f"A{number}", now),
+    )
+    connection.execute("INSERT INTO prices VALUES (?1, ?1, 350000, ?2)", (number, now))
+
+
 @pytest.fixture
 def outdated(path, tmp_path) -> Path:
-    """Data of the very first Scout, without anything that came later."""
-    first = tmp_path / "first"
-    first.mkdir()
-    shutil.copy(MIGRATIONS / "0001_initial.sql", first)
-    upgrade(path, first)
-    return path
+    return of_an_earlier_scout(path, tmp_path / "first", 1)
 
 
 def test_whoever_only_looks_is_told_that_the_data_is_outdated(outdated):
@@ -468,13 +487,18 @@ def test_a_loop_that_has_just_created_its_data_prevents_nothing(path):
 def test_what_the_first_scout_saved_is_still_there(outdated):
     """The real upgrade, on real rows: what was read before is read the same after."""
     with Database(outdated).write() as connection:
-        connection.execute("INSERT INTO properties (created_at) VALUES ('2026-12-23T09:00:00Z')")
-        connection.execute(
-            "INSERT INTO listings (property_id, source, external_id, channel, title, description,"
-            " first_seen_at, last_seen_at, starting_stock) VALUES (1, 'exemple', 'A1', 'site',"
-            " 'Maison inventée', '', '2026-12-23T09:00:00Z', '2026-12-23T09:00:00Z', 1)"
-        )
-        connection.execute("INSERT INTO prices VALUES (1, 1, 350000, '2026-12-23T09:00:00Z')")
+        save_a_listing(connection, 1)
     listing = Store.open(outdated).listings.get(1)
     assert (listing.title, listing.photos) == ("Maison inventée", ())
     assert [point.price for point in listing.prices] == [350_000]
+
+
+def test_a_home_known_before_they_could_be_put_together_keeps_its_address(path, tmp_path):
+    """The one that the user has kept in their browser."""
+    with Database(of_an_earlier_scout(path, tmp_path / "third", 3)).write() as connection:
+        for number in (1, 2):
+            save_a_listing(connection, number)
+    store = Store.open(path)
+    one, other = store.listings.get(1), store.listings.get(2)
+    assert store.homes.settle(one, other, Comparison(Likeness.SAME), Judge.RULES, START) == {1}
+    assert store.board.estate(2).id == 1

@@ -22,12 +22,14 @@ from starlette.websockets import WebSocketDisconnect
 
 from scout.core.errors import StoreError
 from scout.dashboard import auth
-from scout.dashboard.auth import MAX_BODY, TICKET_LASTS, Gate, Keys
+from scout.dashboard.auth import MAX_BODY, MAX_PAGE, TICKET_LASTS, Gate, Keys
 from tests.fakes import FakeClock
 
 SECOND = timedelta(seconds=1)
 HERE = "http://127.0.0.1:5757"
 WINDOWS = sys.platform == "win32"
+EXTENSION = "chrome-extension://" + "abcdefghijklmnop" * 2
+TOKEN = "t" * 43  # that of the browser number 3
 
 
 @pytest.fixture
@@ -273,12 +275,14 @@ def visits() -> list[str]:
 def gate(keys, visits) -> Gate:
     async def inside(scope, receive, send) -> None:
         """Stands for the whole of Scout. Its own headers do not count."""
-        body = await Request(scope, receive).body()
-        visits.append(f"{scope['method']} {scope['path']}")
+        request = Request(scope, receive)
+        body = await request.body()
+        by = getattr(request.state, "browser", None)
+        visits.append(f"{scope['method']} {scope['path']}" + (f" by {by}" if by else ""))
         answer = JSONResponse({"size": len(body)}, headers={"Cache-Control": "public"})
         await answer(scope, receive, send)
 
-    return Gate(inside, keys, 5757)
+    return Gate(inside, keys, 5757, {TOKEN: 3}.get)
 
 
 @pytest.fixture
@@ -567,9 +571,157 @@ def test_a_body_arrives_whole(browser, ours):
     assert response.json() == {"size": 1000}
 
 
+def test_a_body_sent_one_letter_at_a_time_takes_no_more_room(browser, ours, keys):
+    received = []
+
+    async def inside(scope, receive, send) -> None:
+        received.append(await receive())
+        await JSONResponse({})(scope, receive, send)
+
+    pieces = [part(1)] * 5_000 + [part(0, more=False)]
+    ask(Gate(inside, keys, 5757, {}.get), *pieces, headers=[OURSELVES])
+    assert received == [part(5_000, more=False)]
+
+
+def test_a_body_that_never_ends_is_not_waited_for(keys, visits, gate, monkeypatch):
+    """Without any key, a program could hold as many as it likes."""
+    monkeypatch.setattr(auth, "PATIENCE", 0.05)
+    answers, sent = [], iter([part(10)])
+
+    async def receive() -> Message:
+        return next(sent, None) or await asyncio.Event().wait()
+
+    async def send(message: Message) -> None:
+        answers.append(message)
+
+    scope = {"type": "http", "method": "POST", "path": "/api/session", "headers": [OURSELVES]}
+    asyncio.run(gate(scope, receive, send))
+    assert (answers[0]["status"], visits) == (408, [])
+    assert "trop de temps" in json.loads(answers[1]["body"])["message"]
+
+
 def test_half_a_body_is_not_taken_for_a_whole_one(gate, visits):
     with pytest.raises(ClientDisconnect):
         ask(gate, part(10), {"type": "http.disconnect"}, headers=[OURSELVES])
+    assert visits == []
+
+
+# --- What an extension may do -----------------------------------------------------
+
+
+def extension(origin: str = EXTENSION, token: str = TOKEN, **more: str) -> dict[str, str]:
+    return {"origin": origin, "authorization": f"Bearer {token}"} | more
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        extension(),
+        extension(**fetched("none", "cors")),
+        extension(**fetched("cross-site", "cors")),
+        extension("moz-extension://0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"),
+    ],
+)
+def test_an_extension_with_the_token_of_its_browser_may_send_a_page(browser, visits, headers):
+    assert browser.post("/api/pages", headers=headers).status_code == 200
+    assert visits == ["POST /api/pages by 3"]
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "https://evil.example",
+        "null",
+        "",
+        HERE,
+        "chrome-extension://abc",
+        f"{EXTENSION}q",
+        f"{EXTENSION}.evil.example",
+        f"https://evil.example/{EXTENSION}",
+        EXTENSION.upper(),
+        "chrome-extension://" + "1" * 32,
+        "moz-extension://evil",
+        f"{EXTENSION}, https://evil.example",
+    ],
+)
+def test_a_token_is_of_no_use_to_a_site(browser, visits, origin):
+    for path in ("/api/pages", "/api/proofs"):
+        assert browser.post(path, headers=extension(origin)).status_code == 403
+    assert visits == []
+
+
+def test_an_extension_asks_who_listens_before_it_shows_its_token(browser, visits):
+    """Of a program that is not Scout, it could not take the token back."""
+    assert browser.post("/api/proofs", headers={"origin": EXTENSION}).status_code == 200
+    assert browser.get("/api/proofs", headers={"origin": EXTENSION}).status_code == 403
+    assert visits == ["POST /api/proofs"]
+
+
+def test_the_pages_of_scout_have_no_proof_to_ask_for(browser, visits, ours):
+    assert browser.post("/api/proofs", headers=ours).status_code == 403
+    assert browser.post("/api/proofs", headers=ours | {"origin": HERE}).status_code == 403
+    assert visits == []
+
+
+def test_a_page_comes_from_one_extension_and_no_less(gate, visits):
+    token = (b"authorization", f"Bearer {TOKEN}".encode())
+    origin = (b"origin", EXTENSION.encode())
+    for origins in ([], [origin, origin], [origin, (b"origin", b"https://evil.example")]):
+        code, _ = ask(gate, path="/api/pages", headers=[OURSELVES, token, *origins])
+        assert (code, visits) == (403, [])
+
+
+@pytest.mark.parametrize(
+    "authorization", ["", "Bearer", "Bearer ", "Basic TOKEN", "Bearer TOKENx", "Bearer KEY"]
+)
+def test_an_extension_without_its_token_sends_nothing(gate, visits, key, authorization):
+    """Not even with the key. And nothing is read of what it sends: ``ask`` would fail."""
+    held = authorization.replace("TOKEN", TOKEN).replace("KEY", key).encode()
+    headers = [OURSELVES, (b"origin", EXTENSION.encode()), (b"authorization", held)]
+    code, _ = ask(gate, path="/api/pages", headers=headers)
+    assert (code, visits) == (401, [])
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/api/pages"),
+        ("POST", "/api/pages/"),
+        ("POST", "/api/captures"),
+        ("GET", "/api/captures"),
+        ("POST", "/api/browsers"),
+        ("GET", "/api/listings"),
+        ("POST", "/api/session"),
+        ("PUT", "/api/mailbox"),
+        ("GET", "/"),
+    ],
+)
+def test_an_extension_may_do_nothing_else(browser, visits, key, method, path):
+    for held in (TOKEN, key):
+        assert browser.request(method, path, headers=extension(token=held)).status_code == 403
+    assert visits == []
+
+
+def test_the_token_of_a_browser_is_not_the_key(browser, visits):
+    headers = {"authorization": f"Bearer {TOKEN}"}
+    assert browser.get("/api/listings", headers=headers).status_code == 401
+    assert visits == []
+
+
+def test_a_page_may_be_bigger_than_the_rest(browser, visits):
+    sent = b"x" * MAX_PAGE
+    assert browser.post("/api/pages", content=sent, headers=extension()).json() == {
+        "size": MAX_PAGE
+    }
+    refused = browser.post("/api/pages", content=sent + b"x", headers=extension())
+    assert refused.status_code == 413
+    assert "5 Mo au plus" in refused.json()["message"]
+    assert len(visits) == 1
+
+
+def test_a_page_too_is_only_taken_at_our_address(browser, visits):
+    headers = extension(host="evil.example")
+    assert browser.post("/api/pages", headers=headers).status_code == 421
     assert visits == []
 
 
@@ -622,6 +774,19 @@ def check_protection(response) -> None:
     assert response.headers.get_list("cache-control") == [kept]
 
 
+def test_only_a_page_with_a_map_may_create_a_policy_and_a_single_one(browser):
+    """Leaflet asks for it. Nothing else changes, and no other address has it."""
+    no_policy, one_policy = "; trusted-types 'none'", "; trusted-types default"
+    strict = EVERYWHERE["content-security-policy"]
+    assert strict.endswith(no_policy)
+    for path in ("/bien", "/bien?id=12", "/carte", "/carte?search=3"):
+        headers = browser.get(path).headers
+        assert headers["content-security-policy"] == strict.removesuffix(no_policy) + one_policy
+        assert all(headers[name] == EVERYWHERE[name] for name in EVERYWHERE if name[0] != "c")
+    for path in ("/", "/bien/", "/bienvenue", "/carte/x", "/static/map.js", "/%62ien/"):
+        assert browser.get(path).headers["content-security-policy"] == strict
+
+
 def test_the_start_and_the_end_of_the_server_go_through(keys):
     heard = []
 
@@ -630,6 +795,6 @@ def test_the_start_and_the_end_of_the_server_go_through(keys):
             heard.append((await receive())["type"])
             await send({"type": f"lifespan.{step}.complete"})
 
-    with TestClient(Gate(inside, keys, 5757)):
+    with TestClient(Gate(inside, keys, 5757, {}.get)):
         pass
     assert heard == ["lifespan.startup", "lifespan.shutdown"]

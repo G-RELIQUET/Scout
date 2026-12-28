@@ -1,0 +1,115 @@
+/* The correction sheet: a listing on the left, what it says on the right. */
+
+body {
+  padding-top: 0;
+}
+.page {
+  padding-bottom: 9rem; /* the pill never hides the last fact */
+}
+.sheet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 30rem);
+  gap: var(--s6) var(--s7);
+  align-items: start;
+}
+.listing {
+  position: sticky;
+  top: var(--s5);
+  max-height: calc(100dvh - 10rem);
+  overflow: auto;
+  padding: var(--s5) var(--s6);
+  border-radius: var(--card);
+  background: var(--sunken);
+
+  & .prose {
+    margin-top: var(--s4);
+    font-size: 1.0625rem;
+    line-height: 1.7;
+  }
+  & mark {
+    transition: background-color var(--quick);
+  }
+  & mark.on {
+    background: var(--ink);
+    color: var(--paper);
+  }
+}
+.facts {
+  display: grid;
+
+  & > li {
+    border-top: 1px solid var(--line);
+  }
+  & > li.doubt {
+    margin-block: var(--s2);
+    padding-inline: var(--s4);
+    border: 2px solid var(--ink);
+    border-radius: var(--card);
+  }
+  & > li.doubt + li:not(.doubt) {
+    border-top-color: transparent;
+  }
+  & summary {
+    width: 100%;
+    padding-block: var(--s3);
+    font-weight: 400;
+  }
+  & summary strong {
+    font-weight: 650;
+  }
+  & details > .stack {
+    padding: 0 0 var(--s4) 1.6em;
+  }
+  & .choices label {
+    min-height: 2.25rem;
+    font-size: var(--small);
+  }
+  & .button.small {
+    --fill: none;
+    border-color: var(--line);
+  }
+  & .answers {
+    display: grid;
+    gap: var(--s2);
+  }
+  & .answers li {
+    display: flex;
+    gap: var(--s3);
+    align-items: center;
+  }
+  & .answers .button {
+    flex: none;
+  }
+}
+.known summary {
+  color: var(--soft);
+}
+.next {
+  position: fixed;
+  inset: auto 0 var(--s5);
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap; /* on a phone */
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2) var(--s4);
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--s4));
+  margin-inline: auto;
+  white-space: nowrap;
+  padding: var(--s3) var(--s3) var(--s3) var(--s5);
+  border-radius: 2rem;
+  background: var(--raised);
+  box-shadow: var(--float);
+}
+
+@media (max-width: 60rem) {
+  .sheet {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .listing {
+    max-height: 45dvh;
+    top: 0;
+    z-index: 4;
+  }
+}

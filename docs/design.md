@@ -8,7 +8,7 @@ On choisit un logement avec les yeux. Scout laisse donc la couleur aux photos : 
 
 | Élément | Règle |
 |---|---|
-| Photo | Grande, à coins ronds, sans bordure ni ombre. Le texte vient dessous |
+| Photo | Grande, à coins ronds, sans bordure ni ombre. Le texte vient dessous. Deux petites pastilles sombres seulement : la part de la recherche que le bien remplit en haut à gauche (« 95 % »), le nombre de photos en bas à droite |
 | Titre | Très grand, gras, serré. Un seul par page |
 | Bloc gris | Réunit ce qui va ensemble, sans bordure. Ce qui se pose dessus est blanc |
 | Bouton | Toujours rond. Noir pour ce que la personne est venue faire, gris pour le reste |
@@ -52,6 +52,7 @@ Une page n'ajoute dans son propre fichier que ce qui lui est particulier.
 - Un bouton dit ce qu'il fait : « Garder », « Chercher maintenant ».
 - Une panne dit ce qui se passe, puis quoi faire. Jamais un code d'erreur seul.
 - Ce que l'annonce ne dit pas est « non précisé ». Ne rien supposer.
+- Un mot pour une chose. « Note » désigne le texte que la personne écrit, jamais la [note](criteres.md#la-note) d'un bien : celle-ci se dit « Répond à 95 % de votre recherche ».
 - Nombres, prix, surfaces et dates passent par `base.js` dans les pages (`euros`, `area`, `count`, `when`…) et par `scout/core/french.py` en Python.
 - Dans le code, tapez des apostrophes et des espaces ordinaires. La page met seule les apostrophes courbes et les espaces insécables.
 
@@ -61,7 +62,53 @@ Chaque liste et chaque bloc existe en cinq versions : en chargement, vide, en pa
 
 Un geste ne fait rien disparaître : l'annonce triée laisse la place à une carte de même hauteur, qui garde sa photo, dit ce qui s'est passé et propose « Annuler ». Rien ne bouge sous la souris.
 
+Une longue liste se replie. « Sources » montre les réseaux un par un, puis les agences par groupes fermés, avec leur nombre : on ouvre celui qui intéresse. Ce qui a un problème passe en premier à l'ouverture. Ensuite, aucune ligne ne change de place : celle qui change de groupe dit où elle est partie, et les nouvelles attendent derrière un bouton, « Voir 3 agences de plus ».
+
 L'état se met à jour toutes les dix secondes. Cela ne doit ni déplacer la page, ni prendre la main sur ce que l'utilisateur écrit, ni faire relire par un lecteur d'écran ce qui n'a pas changé (`write`).
+
+## Montrer ce qui vient de Claude
+
+Claude se trompe parfois, met quelques secondes à répondre et peut manquer.
+
+- **Avant** : la page dit ce qui part chez Claude, à côté du bouton qui l'envoie.
+- **Pendant** : elle dit combien de temps compter. Le reste de la page marche toujours, et ce que la personne y change n'est pas remplacé sans lui demander.
+- **Après** : ce que Claude a compris se relit et se corrige. Rien n'est enregistré avant l'accord de la personne. Ce qu'il a laissé de côté est affiché, avec la raison.
+- **Preuve** : un avis porte les mots de l'annonce. Sans eux, c'est « rien trouvé dans son texte » : Claude a pu passer à côté.
+- **Signature** : la page d'un bien dit que son résumé est écrit par Claude.
+- **Sans Claude** : la page dit ce qui manque, et comment faire sans lui.
+
+## La carte et « Autour de ce bien »
+
+- Le fond de carte vient de l'IGN, en gris : la couleur reste aux photos. Sans lui, une phrase le dit et les repères restent.
+- Un bien est une pastille de prix : blanche, noire quand la personne l'a gardé. Trop près d'une autre, elle devient un point. Des biens au même endroit exactement n'en font qu'une, « 3 biens », qui les nomme tous.
+- Une adresse qui compte est une pastille noire à son nom. La zone cherchée n'est qu'un trait fin et un voile.
+- Une position sûre à un kilomètre ou à la commune près se montre par un rond large, jamais par un point.
+- Une petite carte dans une page ne retient ni la molette ni, sur un téléphone, le doigt qui fait défiler.
+- Ce qui manque est dit avec sa raison. « Rien de connu » n'est jamais « aucun risque ».
+- Les temps de trajet tiennent sur une ligne sous les surfaces, avec une voiture ou un marcheur. « ? » quand le temps manque.
+
+## Les baisses de prix (« Baisses »)
+
+- Le nombre dans le menu est noir, sans rouge : une bonne nouvelle, pas une alarme. Dans une fenêtre très étroite, il devient un point.
+- Une ligne dit l'ancien prix et le pourcentage. Des étiquettes disent le reste : nouvelle baisse, remis en vente, depuis combien de jours.
+- Un bien écarté parce que trop cher porte un bouton de plus, « Toujours trop cher » : il s'en va, et ne revient que s'il baisse encore.
+- « Nouvelle baisse » reste affiché jusqu'à la prochaine visite de la page. Rien ne bouge sous les yeux : ce qui arrive entre-temps s'annonce en haut, avec « L'afficher ».
+- Dans le doute, une question et deux annonces côte à côte : « C'est le même bien » ou « Ce sont deux biens ». Celle qui est partie est grise.
+- « Pour négocier » donne des repères, jamais un conseil ni une promesse.
+- Six pages dans le menu : dans une fenêtre étroite, on lit « Recherche », et un lecteur d'écran dit toujours « Ma recherche ».
+
+## Les trajets (« Ma recherche »)
+
+- « Vos trajets » suit « Où ? ». Une adresse par bloc, même grille qu'un critère : les trois niveaux à droite, absents tant que le temps est « Seulement l'afficher ».
+- Une adresse retirée laisse une ligne grise à sa place, avec « Annuler », jusqu'à l'enregistrement. Le clavier va sur la ligne, pas sur le bouton.
+- À cinq adresses, « Ajouter une adresse » laisse la place à la raison.
+- Service d'adresses en panne : la recherche s'enregistre sans ce trajet, qui reste à l'écran, et la page le dit.
+- Avant d'écrire des adresses dans un fichier, demander : sans (bouton noir), avec, ou annuler.
+
+## Les services publics (« Sources »)
+
+- « Données publiques » : une ligne par service, comme un site. Dessous, à quoi il sert et ce qu'il voit, toujours affichés.
+- Scout arrêté, en pause ou muet : aucune promesse de nouvel essai (`waiting`, `sources.js`).
 
 ## Prévoir les gestes rapides
 
@@ -89,12 +136,12 @@ On trie vite, dans plusieurs onglets, et on ferme la page sans attendre.
 
 ## Fermé aux textes des annonces
 
-N'importe qui peut écrire une annonce. Aucun texte ne devient donc du code : les éléments se créent un par un avec `h`. `innerHTML`, scripts et styles dans la page sont interdits, et le navigateur les refuse. Les photos viennent de leur propre site, qui ne sait pas d'où vient la visite. Celles de la démonstration sont dessinées par Scout (`scout/demo_photos.py`).
+N'importe qui peut écrire une annonce. Aucun texte ne devient donc du code : les éléments se créent un par un avec `h`. `innerHTML`, scripts et styles dans la page sont interdits, et le navigateur les refuse. Les photos viennent de leur propre site, qui ne sait pas d'où vient la visite. Celles de la démonstration sont dessinées par Scout (`scout/demo/photos.py`).
 
 ## Voir et vérifier
 
 ```sh
-scout demo           # des annonces inventées, un site qui refuse
+scout demo           # des annonces inventées, des agences de toute sorte, un site qui refuse
 scout demo --blank   # comme au premier jour, sans recherche
 ```
 

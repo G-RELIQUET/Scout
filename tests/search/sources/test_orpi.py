@@ -167,7 +167,7 @@ def test_what_was_left_empty_is_not_stated():
 
 
 def test_a_new_home_and_a_life_annuity_are_told():
-    known = read(FLAT, "flat.html", new=True, isLifeAnnuity=True, generalCondition="new").known
+    known = read(FLAT, "flat.html", new=True, isLifeAnnuity=True, generalCondition=None).known
     assert known.newness is Newness.NEW
     assert known.condition is None
     assert known.sale_forms == frozenset({SaleForm.LIFE_ANNUITY})
@@ -194,8 +194,37 @@ def test_a_price_on_request_is_left_out():
     assert read(FLAT, "flat.html", price=0).known.price is None
 
 
-def test_a_garage_alone_is_one_place():
-    assert read(FLAT, "flat.html", nbParkingSpaces=None).known.parking_spaces == 1
+@pytest.mark.parametrize(
+    ("spaces", "garage", "expected"),
+    [(2, True, (2, None)), (None, True, (None, True)), (0, False, (None, None))],
+)
+def test_a_garage_that_nobody_counted_may_be_a_double_one(spaces, garage, expected):
+    known = read(FLAT, "flat.html", nbParkingSpaces=spaces, garage=garage).known
+    assert (known.parking_spaces, known.parking) == expected
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("new", Condition.GOOD),  # also said of an old house that has been done up
+        ("mint", Condition.GOOD),
+        ("fair", Condition.TO_REFRESH),
+        ("poor", Condition.MAJOR_WORKS),
+        ("haunted", None),
+    ],
+)
+def test_the_state_of_a_home_is_a_code(code, expected):
+    known = read(FLAT, "flat.html", generalCondition=code).known
+    assert (known.condition, known.newness) == (expected, None)
+
+
+@pytest.mark.parametrize(("charge", "fees"), [(1_260, 1_260), (0, None), (None, None)])
+def test_the_fees_are_those_of_a_year(charge, fees):
+    assert read(FLAT, "flat.html", condoCharge=charge).known.condo_fees == fees
+
+
+def test_a_zero_is_a_box_that_nobody_filled_in():
+    assert read(FLAT, "flat.html", nbWashrooms=0).known.bathrooms is None
 
 
 @pytest.mark.parametrize(

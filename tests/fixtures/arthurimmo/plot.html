@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="fr"><head><title>Annonce inventée</title>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebPage","name":"Annonce inventée"}</script>
+</head><body>
+<ul class="text-xs"><li><a href="/">Accueil</a></li><li><a href="/immobilier/tout/immo-clisson-44190">Clisson (44190)</a></li></ul>
+<div class="flex flex-wrap items-center justify-between">
+<h1 class="font-semibold">
+Vente                          Terrain
+                    1640 m2                     à Clisson
+</h1>
+<div class="flex-shrink-0 mt-2">
+<div class="text-4xl font-semibold">
+98 000 €
+</div>
+<div class="flex space-x-3"><button type="button" title="Partager cette annonce"></button></div>
+</div>
+</div>
+<div class="mt-8 grid gap-4">
+<div class="relative max-h-full rounded-37">
+<img class="object-cover rounded-37" src="https://media.studio-net.example/biens/9900003/a?width=1920&amp;height=1440" />
+<a href="https://www.arthurimmo.com/annonces/achat/terrain/clisson-44190/9900003/photos.htm" class="absolute inset-0"></a>
+</div>
+<div class="relative max-h-full rounded-37">
+<div class="h-full w-full rounded-37"><img class="object-cover blur" src="https://media.studio-net.example/biens/9900003/b?width=1920&amp;height=1440" /></div>
+<a href="https://visite.example/1" target="_blank" class="absolute inset-0"><p class="text-xl">Visite virtuelle</p></a>
+</div>
+<div class="relative rounded-37">
+<img class="object-cover" src="https://media.studio-net.example/biens/9900003/b?width=1920&amp;height=1440" />
+</div>
+</div>
+<h2 class="text-[21px]">Détails de l&#039;annonce</h2>
+<div>Référence TEST-3 - Mise à jour le 01/12/2026</div>
+<div class="mt-4" x-data="{ clamped: false }">
+<div class="text-gray-900" :class="{'line-clamp-4': !clamped}" x-ref="content">
+<!-- NOTE: strange but fix initial clamped value on FF -->
+<p x-init="clamped = $el.scrollHeight > $el.clientHeight">
+Terrain plat inventé, hors lotissement.<br />
+Libre de constructeur.
+</p>
+</div>
+<button x-show="!clamped">
+Voir plus
+</button>
+</div>
+<h2 class="text-[21px]">Caractéristiques de ce bien</h2>
+<ul class="mt-4 grid">
+<li class="flex items-center justify-between">
+<div class="text-gray-900">Surface terrain</div>
+<div class="text-gray-900">1 640 m²</div>
+</li>
+<li class="flex items-center justify-between">
+<div class="text-gray-900">Référence</div>
+<div class="text-gray-900">TEST-3</div>
+</li>
+</ul>
+<h2 class="text-[21px]">À propos du prix</h2>
+<div class="my-4 text-2xl">
+98 000 €
+</div>
+<ul class="space-y-2">
+<li class="flex items-center justify-between">
+<div class="text-gray-900">Honoraires à charge acquéreur</div>
+<div class="text-gray-900"><a href="https://fichiers.example/bareme.pdf">Barème des honoraires</a></div>
+</li>
+<li class="flex items-center justify-between">
+<div class="text-gray-900">Pourcentage honoraires</div>
+<div class="text-gray-900">6.5 % TTC</div>
+</li>
+<li class="flex items-center justify-between">
+<div class="text-gray-900">Prix hors honoraires</div>
+<div class="text-gray-900">92 000 €</div>
+</li>
+</ul>
+<h2 class="text-[21px]">Bilan énergétique</h2>
+<div class="my-8 grid">
+<button type="button"><div class="flex-1">Consommations énergétiques</div><div>N/C</div></button>
+<button type="button"><div class="flex-1">Emissions GES</div><div>N/C</div></button>
+</div>
+<h2 class="text-[21px]">Ce bien vous est proposé par</h2>
+<div><img src="https://media.apimo.example/user/camille.jpg" /><div>Camille Exemple</div><a href="tel:0639981234">06 39 98 12 34</a></div>
+<h2 class="text-4xl">Annonces similaires</h2>
+<div class="bg-white shadow-xl">
+<div class="relative">
+<img x-ref="photo0" loading="lazy" src="https://media.studio-net.example/biens/9900099/z?width=330&amp;height=250" alt="" />
+<a href="https://www.arthurimmo.com/annonces/achat/terrain/clisson-44190/9900099.htm" class="absolute inset-0"></a>
+</div>
+<h2 class="text-lg"><a href="https://www.arthurimmo.com/annonces/achat/terrain/clisson-44190/9900099.htm">Terrain <span>|</span> 310 m²</a></h2>
+<div class="text-lg text-orange-500">147 000 €</div>
+<div class="line-clamp-3"><p class="">Une autre annonce inventée, plus grande.</p></div>
+</div>
+</body></html>

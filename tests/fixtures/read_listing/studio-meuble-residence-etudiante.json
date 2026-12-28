@@ -1,0 +1,24 @@
+{
+ "id": "studio-meuble-residence-etudiante",
+ "title": "Studio meublé résidence étudiante",
+ "description": "Placement clé en main ! Studio meublé de 18,50 m² dans une résidence étudiante récente (2016) à 300 m du campus de Marcheville. L'exploitant, leader du secteur, assure l'accueil, la laverie, la salle de sport et la cafétéria. Bail commercial en cours jusqu'en 2031, loyer net 3 240 €/an versé par trimestre, que le logement soit occupé ou non. Statut LMNP. Kitchenette, salle d'eau, rangements, internet inclus. 4e étage, ascenseur. Charges propriétaire : 210 € par an. Rentabilité 4,9 % nette. Pas d'habitation principale possible pendant le bail.\n\nBien soumis au statut de la copropriété. Conformément à la loi, l'acquéreur reçoit avant toute signature le règlement, les trois derniers procès-verbaux d'assemblée générale, le carnet d'entretien et l'état des impayés. Aucune procédure n'est en cours au titre des articles 29-1 A et 29-1 de la loi du 10 juillet 1965. Le diagnostic technique global a été présenté à l'assemblée ; le plan pluriannuel de travaux est consultable chez le syndic.\n\nLe secteur se transforme : la ville aménage une piste cyclable sécurisée, une halle gourmande et un groupe scolaire de 12 classes, dont l'ouverture est prévue à la rentrée 2028. Un programme neuf de 60 logements, avec balcons, jardins et parking en sous-sol, sortira de terre de l'autre côté du boulevard. De quoi soutenir la valeur des biens voisins : le prix au mètre carré a progressé de 14 % en cinq ans.\n\nDocument non contractuel. Barème d'honoraires affiché en agence : 5 % TTC jusqu'à 200 000 €, 4 % au-delà, forfait de 3 500 € pour un garage, un box ou une cave vendus seuls. Carte professionnelle délivrée par la chambre de commerce, garantie financière de 120 000 €, médiateur de la consommation désigné. Vos données servent uniquement à traiter votre demande et sont effacées après trois ans.",
+ "fields": {},
+ "says": {
+  "living_area": 18.5,
+  "sale_forms": [
+   "managed_residence",
+   "tenanted"
+  ],
+  "year_built": 2016,
+  "bathrooms": 1,
+  "floor": 4,
+  "lift": true,
+  "condo_fees": 210
+ },
+ "open": [
+  "bedrooms",
+  "newness",
+  "rooms"
+ ],
+ "checked": false
+}

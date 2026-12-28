@@ -19,7 +19,7 @@ from scout.core.criteria import (
     Present,
     Search,
     TravelMode,
-    TravelTime,
+    Trip,
     WantedOrRefused,
     Within,
     Words,
@@ -69,7 +69,7 @@ def with_criterion(criterion: Criterion) -> Search:
 
 def test_the_list_is_the_one_of_the_document():
     assert [(s.group, s.label) for s in CRITERIA.values()] == [row[:2] for row in documented()]
-    assert len(CRITERIA) == 40
+    assert len(CRITERIA) == 39
 
 
 def test_every_choice_offered_is_in_the_document():
@@ -91,7 +91,6 @@ def test_the_example_can_run_and_survives_json():
     ("key", "setting"),
     [
         ("cities", Communes((Commune("44109", "Nantes", "44000"),))),
-        ("travel_time", TravelTime(NANTES, 20, TravelMode.WALK)),
         ("sale_forms", NoneOf(frozenset({"life_annuity", "auction"}))),
         ("living_area", Between(80, 140)),
         ("garden", Present()),
@@ -105,6 +104,67 @@ def test_every_form_of_setting_survives_json(key, setting):
     search = with_criterion(Criterion(key, WISHED, setting, strict=True))
     assert search.problems() == []
     assert Search.from_plain(json.loads(json.dumps(search.to_plain()))) == search
+
+
+WORK = Trip("Travail", NANTES, minutes=30, level=REQUIRED)
+
+
+def problems(*trips: Trip) -> list[tuple[str, str]]:
+    return [(one.key, one.text) for one in replace(EXAMPLE, trips=trips).problems()]
+
+
+def test_the_trips_survive_json():
+    shown = Trip("Parents", Place("Angers", 47.47, -0.55), TravelMode.WALK)
+    search = replace(EXAMPLE, trips=(replace(WORK, strict=True), shown))
+    assert search.problems() == []
+    assert Search.from_plain(json.loads(json.dumps(search.to_plain()))) == search
+
+
+def test_a_search_of_before_the_trips_has_none():
+    """Kept in a database, or in a file that someone exported."""
+    plain = EXAMPLE.to_plain()
+    del plain["trips"]
+    assert Search.from_plain(plain) == EXAMPLE
+
+
+def test_a_trip_that_must_be_short_says_where_to_look():
+    nowhere = replace(EXAMPLE, criteria=tuple(c for c in EXAMPLE.criteria if c.key != "radius"))
+    assert replace(nowhere, trips=(WORK,)).problems() == []
+    for level in (WISHED, Level.IGNORED):
+        (missed,) = replace(nowhere, trips=(replace(WORK, level=level),)).problems()
+        assert (missed.key, "un trajet" in missed.text) == ("cities", True)
+
+
+@pytest.mark.parametrize(
+    ("trips", "wrong", "said"),
+    [
+        ([replace(WORK, name=" ")], 0, "Donnez un nom à ce trajet, par exemple « Travail »."),
+        ([WORK, replace(WORK, name="Parents", minutes=22)], 1, "choisissez une durée de la liste"),
+        ([replace(WORK, minutes=None)], 0, "indiquez la durée à ne pas dépasser"),
+        ([replace(WORK, minutes=None, level=WISHED)], 0, "indiquez la durée à ne pas dépasser"),
+    ],
+)
+def test_a_trip_that_makes_no_sense_is_reported_in_french(trips, wrong, said):
+    ((key, text),) = problems(*trips)
+    assert key == f"trip:{wrong}"
+    assert said in text
+
+
+def test_a_trip_that_only_shows_its_time_needs_no_limit():
+    assert problems(Trip("Travail", NANTES)) == []
+
+
+def test_two_trips_never_have_the_same_name():
+    """Their judgments are told apart by it."""
+    text = "Deux trajets s'appellent « Travail ». Donnez-leur des noms différents."
+    other = "Deux trajets s'appellent « travail ». Donnez-leur des noms différents."
+    assert problems(WORK, replace(WORK, name="travail")) == [("trip:0", text), ("trip:1", other)]
+
+
+def test_a_search_has_five_trips_at_most():
+    trips = [replace(WORK, name=f"Lieu {number}") for number in range(6)]
+    assert problems(*trips[:5]) == []
+    assert problems(*trips) == [("trip:5", "5 trajets au plus.")]
 
 
 @pytest.mark.parametrize("missing", ["kind", "radius", "price"])
@@ -134,7 +194,6 @@ def test_a_price_of_nothing_is_no_price():
         ("kind", OneOf(frozenset({"castle"}))),
         ("cities", Communes(())),
         ("radius", Within(NANTES, 0)),
-        ("travel_time", TravelTime(NANTES, 0)),
         ("floor", FloorRange()),
         ("floor", FloorRange(4, 2)),
         ("lift", FromFloor(-1)),

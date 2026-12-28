@@ -40,6 +40,17 @@ class PauseReason(StrEnum):
     USER = "user"
 
 
+class TaskName(StrEnum):
+    """What the loop does, as the journal and the loop itself write it."""
+
+    SITES = "sites"  # looks for listings
+    READING = "reading"  # has Claude read them, and weigh them
+    AGENCIES = "agencies"  # goes round the sites of the local agencies
+    MAILBOX = "mailbox"  # reads the alerts that the big sites have sent
+    CAPTURES = "captures"  # reads what the user sends
+    PUBLIC = "public"  # asks the public services
+
+
 HEARTBEAT_LOST_AFTER = timedelta(seconds=90)
 
 
@@ -52,7 +63,7 @@ class LoopSnapshot:
     heartbeat_at: datetime
     pause_reason: PauseReason | None = None
     resume_at: datetime | None = None  # None during a user pause
-    working_on: tuple[str, ...] = ()  # names of the tasks being run
+    working_on: tuple[str, ...] = ()  # ``TaskName`` of those being run
     next_pass_at: datetime | None = None
     gauge: Gauge | None = None
     brain_problem: str | None = None  # French: why Claude isn't used at the moment
@@ -71,7 +82,8 @@ class ControlKind(StrEnum):
     RESUME = "resume"
     RUN_NOW = "run_now"
     SEARCH_CHANGED = "search_changed"
-    TEST_MAILBOX = "test_mailbox"  # answered from milestone 5
+    HOMES_CHANGED = "homes_changed"  # the user has separated listings, or put them back together
+    TEST_MAILBOX = "test_mailbox"  # the user has just connected it, and waits for an answer
     UNKNOWN = "unknown"  # asked by a newer Scout. Never asked by this one
 
     @classmethod
@@ -104,13 +116,17 @@ class RunReport:
     found: int = 0
     new: int = 0
     opened: int = 0
+    joined: int = 0  # listings found to be about a home that Scout already had
+    read: int = 0  # descriptions read by Claude
+    weighed: int = 0  # homes that got its sentence
+    asked: int = 0  # questions that the public services answered
     errors: tuple[str, ...] = ()  # French sentences
 
 
 @dataclass(frozen=True, slots=True)
 class Run:
     id: int
-    task: str
+    task: str  # ``TaskName``, or one of another version of Scout
     started_at: datetime
     finished_at: datetime | None = None
     outcome: RunOutcome | None = None
@@ -135,6 +151,17 @@ class SourceStatus(StrEnum):
     PAUSED = "paused"  # the site refused: left alone until ``paused_until``
     UNREACHABLE = "unreachable"  # no answer: tried again at the next pass, or when it asks to
     CHANGED = "changed"  # Scout no longer understands it
+
+
+class Texts(StrEnum):
+    """What a site lets be done with its texts, by the signals of its ``robots.txt``.
+
+    Its listings are read and shown in all cases, with what their fields say.
+    """
+
+    FREE = "free"  # it asks for nothing
+    NOT_BY_AI = "not_by_ai"  # none is given to Claude
+    EXTRACT = "extract"  # nor shown whole: the first lines, one photo, and the link
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -162,12 +189,18 @@ class SourceState:
     surveyed_at: datetime | None = None  # its last complete survey
     listed: int | None = None  # sale listings in its whole list then
     unplaced: int | None = None  # those whose town Scout did not recognise: never looked at
+    texts: Texts = Texts.FREE  # as its ``robots.txt`` said the last time
 
 
 class RequestPurpose(StrEnum):
     ROBOTS = "robots"
     LIST = "list"  # a file that lists the listings
-    PAGE = "page"  # the only ones that count in the daily limit
+    RESULTS = "results"  # a page of results: the listings of a town, or a part of them all
+    PAGE = "page"  # the page of a listing
+
+
+PAGES = frozenset({RequestPurpose.RESULTS, RequestPurpose.PAGE})
+"""What a site makes for people to read. The only requests that count in the daily limit."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

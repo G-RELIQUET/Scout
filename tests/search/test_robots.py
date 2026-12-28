@@ -4,6 +4,7 @@ import time
 
 import pytest
 
+from scout.core.state import Texts
 from scout.search.robots import Robots
 
 HOME = "https://www.exemple.example"
@@ -18,6 +19,10 @@ def closed(text: str, *paths: str) -> list[str]:
 
 def delay(text: str) -> float | None:
     return Robots.read(text, "ScoutImmo").delay
+
+
+def texts(text: str) -> Texts:
+    return Robots.read(text, "ScoutImmo").texts
 
 
 # Who the rules are for
@@ -203,9 +208,9 @@ def test_the_home_page_has_a_path_like_any_other(address, is_open):
 def test_no_rule_takes_more_than_a_moment(end):
     text = FOR_ALL + "\n".join(f"Disallow: /{'a*' * length}{end}" for length in range(1, 900))
     robots = Robots.read(text, "ScoutImmo")
-    begin = time.perf_counter()
+    begin = time.process_time()
     robots.allows(f"{HOME}/{'a' * 5_000}")
-    assert time.perf_counter() - begin < 1
+    assert time.process_time() - begin < 1
 
 
 # How long to wait
@@ -232,3 +237,51 @@ def test_the_delay_follows_the_same_names_as_the_rules():
     assert delay(f"{text}Crawl-delay: 90") == 20
     assert delay(f"{text}Disallow: /\n\nUser-agent: ScoutImmo\nDisallow: /b") is None
     assert delay("") is None
+
+
+# What may be done with the texts
+
+
+@pytest.mark.parametrize(
+    ("signals", "expected"),
+    [
+        ("search=yes, ai-train=no", Texts.FREE),
+        ("search=yes, ai-input=yes, ai-train=no", Texts.FREE),
+        ("search=yes,ai-train=no,use=full", Texts.FREE),
+        ("ai-input=no", Texts.NOT_BY_AI),
+        ("Search=Yes , AI-Input = No", Texts.NOT_BY_AI),
+        ("search=yes,ai-train=no,use=reference", Texts.EXTRACT),
+        ("use=something-new", Texts.EXTRACT),
+        ("use=reference, ai-input=yes", Texts.EXTRACT),
+        ("", Texts.FREE),
+        ("n'importe quoi,=,", Texts.FREE),
+    ],
+)
+def test_the_signals_say_what_may_be_done_with_the_texts(signals, expected):
+    text = f"{FOR_ALL}Content-Signal: {signals}\nAllow: /"
+    assert texts(text) == expected
+    assert closed(text, "/annonces/1") == []
+
+
+@pytest.mark.parametrize("signal", ["search=no", "use=immediate", "ai-train=no, search=no"])
+def test_a_site_that_lets_nothing_be_kept_is_closed(signal):
+    assert closed(f"{FOR_ALL}Content-Signal: {signal}\nAllow: /", "/", "/a") == ["/", "/a"]
+
+
+def test_signals_belong_to_their_group():
+    signals = "Content-Signal: ai-input=no, search=no\n"
+    assert texts(f"User-agent: Autre\n{signals}\n{FOR_ALL}Allow: /") == Texts.FREE
+    assert texts(f"{FOR_ALL}{signals}\nUser-agent: ScoutImmo\nAllow: /") == Texts.FREE
+    assert closed(f"User-agent: Autre\n{signals}", "/annonces/1") == []
+
+
+@pytest.mark.parametrize("name", ["Claude-User", "Claude-Web"])
+def test_a_site_closed_to_claude_keeps_its_texts_from_it(name):
+    text = f"{FOR_ALL}Allow: /\n\nUser-agent: {name}\nDisallow: "
+    assert texts(text + "/") == Texts.NOT_BY_AI
+    assert texts(text + "/admin") == Texts.FREE
+    assert closed(text + "/", "/annonces/1") == []  # these rules are not for Scout
+
+
+def test_a_site_closed_to_the_robots_that_train_an_ai_is_open_to_claude_who_reads():
+    assert texts("User-agent: ClaudeBot\nUser-agent: anthropic-ai\nDisallow: /") == Texts.FREE

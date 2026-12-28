@@ -1,0 +1,29 @@
+{
+ "id": "vente-interactive-maison-3-chambres",
+ "title": "Vente interactive maison 3 chambres",
+ "description": "VENTE INTERACTIVE : faites votre offre en ligne du 9 au 11 mars ! Première offre possible : 139 000 €. Visites groupées sur inscription.\n\nMaison mitoyenne d'un côté, 96 m², dans une rue à sens unique de Courbeville-la-Forêt. Séjour, cuisine, 3 chambres (une au rez-de-chaussée), salle de bains à l'étage. Jardin de ville de 90 m² côté nord. Chauffage central gaz de ville. Huisseries bois simple vitrage, toiture en tuiles d'origine : prévoir un budget travaux conséquent. Stationnement aisé. DPE : F. GES : F. Audit énergétique disponible.\n\nLe vendeur se réserve le droit de refuser les offres. Ce mode de vente n'est pas une adjudication.\n\nSoyons francs : ce genre de bien part vite. Nous organisons les visites par créneaux d'une demi-heure, y compris le soir jusqu'à 19 h 30. Merci de venir avec une simulation de financement récente. Les acquéreurs déjà inscrits sont prioritaires pendant 48 heures ; passé ce délai, l'annonce est diffusée sur tous nos supports. Une visite virtuelle est disponible sur demande, et la vidéo tournée au drone montre bien les environs.\n\nDocument non contractuel. Barème d'honoraires affiché en agence : 5 % TTC jusqu'à 200 000 €, 4 % au-delà, forfait de 3 500 € pour un garage, un box ou une cave vendus seuls. Carte professionnelle délivrée par la chambre de commerce, garantie financière de 120 000 €, médiateur de la consommation désigné. Vos données servent uniquement à traiter votre demande et sont effacées après trois ans.",
+ "fields": {},
+ "says": {
+  "sale_forms": [
+   "auction"
+  ],
+  "detached": false,
+  "living_area": 96.0,
+  "bedrooms": 3,
+  "single_level": true,
+  "bathrooms": 1,
+  "garden": true,
+  "garden_area": 90.0,
+  "heating": [
+   "gas"
+  ],
+  "condition": "major_works",
+  "energy_class": "F",
+  "ghg_class": "F"
+ },
+ "open": [
+  "newness",
+  "orientations"
+ ],
+ "checked": false
+}

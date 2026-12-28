@@ -1,0 +1,76 @@
+/* The popup of the extension, by the same hand as the dashboard: see base.css and docs/design.md.
+   White, black and greys, the letters of the computer, one title and one sentence. */
+
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#fff, #111);
+  --ink: light-dark(#141414, #f5f5f5);
+  --soft: light-dark(#666, #a6a6a6);
+
+  font: 100%/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+body {
+  width: 20rem;
+  padding: 1.25rem 1.5rem 1.5rem;
+  font-size: 1rem; /* Chrome gives the pages of an extension smaller letters */
+  background: var(--paper);
+  color: var(--ink);
+  letter-spacing: -0.006em;
+  overflow-wrap: anywhere;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+
+  & svg {
+    width: 1.5rem;
+    fill: var(--ink);
+  }
+  & path {
+    fill: var(--paper);
+    fill-rule: evenodd;
+  }
+}
+[role="status"] {
+  min-height: 8.5rem; /* the popup keeps its size when the answer comes */
+}
+h1 {
+  margin-bottom: 0.5rem;
+  font-size: 1.625rem;
+  font-weight: 650;
+  line-height: 1.18;
+  letter-spacing: -0.028em;
+  text-wrap: balance;
+}
+p {
+  color: var(--soft);
+  text-wrap: pretty;
+}
+.waiting {
+  animation: show 200ms 300ms backwards; /* only when the answer takes its time */
+}
+@keyframes show {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .waiting {
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  :root {
+    --paper: Canvas;
+    --ink: CanvasText;
+    --soft: CanvasText;
+  }
+}

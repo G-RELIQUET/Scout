@@ -1,0 +1,21 @@
+{
+ "id": "terrain-dans-un-message",
+ "title": "TERRAIN CONSTRUCTIBLE - AUBERGRIS (49996) - 68 000 €",
+ "description": "Bonjour, je vous transmets l'annonce dont on parlait hier, dis-moi ce que tu en penses !\n\nTERRAIN CONSTRUCTIBLE - AUBERGRIS (49996) - 68 000 €\n\nDans une rue calme à 1,5 km de la mer, terrain à bâtir de 12 ares 40, plat, bordé de haies, orienté sud-ouest. Eau, électricité et tout-à-l'égout en limite de propriété. Non soumis aux Bâtiments de France. Emprise au sol 30 %, hauteur R+1+combles. Possibilité de diviser en deux lots.\nPrix net vendeur, frais de notaire en sus.\nMe Lenfant, notaire à Aubergris, service négociation\n\nOn pourrait y mettre une maison de 120 m² avec un grand garage, non ? À côté ils viennent de finir une villa avec piscine.\nBises",
+ "fields": {},
+ "says": {
+  "transaction": "sale",
+  "kind": "land",
+  "city": "Aubergris",
+  "postcode": "49996",
+  "price": 68000,
+  "land_area": 1240.0,
+  "orientations": [
+   "south",
+   "west"
+  ],
+  "seller": "professional"
+ },
+ "open": [],
+ "checked": false
+}

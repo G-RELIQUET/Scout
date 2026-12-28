@@ -6,7 +6,14 @@ from bs4.builder import ParserRejectedMarkup
 
 from scout.core.errors import SiteChangedError
 from scout.search.sources import structured
-from scout.search.sources.structured import dig, embedded_json, json_ld, of_type, read_html
+from scout.search.sources.structured import (
+    dig,
+    embedded_json,
+    json_ld,
+    of_type,
+    one_line,
+    read_html,
+)
 
 HOUSE = {"@type": "House", "name": "Maison inventée", "offers": {"price": 350000}}
 
@@ -126,10 +133,10 @@ def test_a_page_is_read_even_badly_written():
 def test_a_page_written_to_be_read_for_hours_is_given_up(piece, monkeypatch):
     """Some of them are read at once by the latest versions of Python: that is fine too."""
     monkeypatch.setattr(structured, "_LONGEST_READING", 0.2)
-    start = time.perf_counter()
+    start = time.process_time()
     with suppress(SiteChangedError):
         read_html(piece * (400_000 // len(piece)))
-    assert time.perf_counter() - start < 5
+    assert time.process_time() - start < 5
 
 
 def test_the_time_of_a_page_is_watched_from_one_end_to_the_other(monkeypatch):
@@ -143,6 +150,36 @@ def test_a_page_that_the_parser_rejects_is_a_change_of_the_site(monkeypatch):
     def reject(*_):  # which pages are rejected depends on the version of Python
         raise ParserRejectedMarkup("unknown status keyword")
 
-    monkeypatch.setattr(structured, "BeautifulSoup", reject)
+    monkeypatch.setattr(structured, "_Soup", reject)
     with pytest.raises(SiteChangedError, match="illisible"):
         read_html("<![maison[ jardin")
+
+
+def test_tags_that_nobody_closes_do_not_go_down_without_an_end():
+    """« <option>Nantes<option>Rezé » is allowed, and each one then holds all the next ones."""
+    towns = [f"Ville {n}" for n in range(3_000)]
+    soup = read_html(f"<select>{''.join(f'<option>{town}' for town in towns)}</select><p>Fin</p>")
+    options = soup.select("option")
+    assert [option.contents[0] for option in options] == towns
+    assert max(len(list(option.parents)) for option in options) < 510
+    assert soup.p.parent is soup  # what is closed is closed for good
+
+
+def test_what_holds_a_page_together_is_left_as_it_is():
+    soup = read_html(f"{'<div>' * 400}Maison{'</div>' * 400}<p>Fin</p>")
+    assert len(list(soup.find_all("div")[-1].parents)) == 400
+    assert soup.p.parent is soup
+
+
+# --- A line of it ---------------------------------------------------------------
+
+
+def test_a_small_part_of_a_page_is_one_line():
+    html = "<li> Prix :\n <b>250&nbsp;000</b> <!-- net --><i></i><script>var a</script>€ </li>"
+    assert one_line(read_html(html).li) == "Prix : 250 000 €"
+    assert one_line(None) == ""
+
+
+def test_a_large_part_only_gives_its_beginning():
+    line = one_line(read_html(f"<div>{'<b>mot</b> ' * 5_000}</div>").div)
+    assert line.startswith("mot mot mot") and len(line) < 1_000

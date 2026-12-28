@@ -64,8 +64,15 @@ def decode(kind: Any, value: Any) -> Any:
 
     Changing the shape of what is kept as JSON takes a migration, like a table.
     """
-    try:
+    with unreadable():
         return from_plain(kind, value)
+
+
+@contextmanager
+def unreadable() -> Iterator[None]:
+    """A ``ValueError`` met on the way tells the user that the file holds something else."""
+    try:
+        yield
     except ValueError as error:
         raise StoreError(
             "Une partie des données de Scout vient d'une autre version, et celle-ci ne sait"
@@ -150,6 +157,8 @@ def _session(path: Path) -> Iterator[sqlite3.Connection]:
         ) as connection:
             connection.row_factory = sqlite3.Row
             connection.execute("PRAGMA synchronous = NORMAL")
+            # What is deleted leaves the file: a page that the user has sent, once it was read.
+            connection.execute("PRAGMA secure_delete = ON")
             try:
                 yield connection
             finally:

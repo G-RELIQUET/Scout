@@ -1,0 +1,46 @@
+{
+ "id": "appartement-dont-le-prix-a-baisse",
+ "title": "Vente appartement 3 pièces Aubergris 49996",
+ "description": "Ouvrir le menu\nRechercher une ville, un quartier\nSe connecter\nDéposer une annonce\n\nVente appartement 3 pièces Aubergris 49996\nAppartement 3 pièces\nAubergris (49996), quartier du Vieux Port\n3 pièces\n2 chambres\n58,30 m²\nÉtage 2/4\nAjouter aux favoris\nSignaler l'annonce\n\n189 900 €\nPrix en baisse : 204 000 € au 6 janvier\n3 257 €/m²\nPrix du quartier : entre 2 700 et 3 900 €/m²\nFinancez ce bien à partir de 912 € / mois\nVérifier ma capacité d'emprunt\n\nÀ propos de ce logement\nRARE à la vente !!! Emplacement idéal face au bassin de plaisance pour ce T3 traversant (est/ouest) de 58,30 m² carrez, situé au 2ème étage d'un immeuble de 1962 ravalé, SANS ascenseur.\nSéjour avec vue dégagée sur les bateaux, cuisine ouverte à rafraîchir tout comme la salle de bains, 2 chambres sur l'arrière, au calme. Petit balcon. Grenier privatif, et cave commune pour les vélos.\nStationnement dans la rue (macaron résident). Fibre. Convecteurs électriques. Quote-part de charges : 310 € par trimestre.\nBien actuellement occupé par les propriétaires, libre en juillet.\nVous souhaitez en savoir plus ? Notre équipe répond 7 jours sur 7.\nVoir plus\n\nLes plus\nBalcon\nGrenier\nLumineux\nInterphone\n\nBilan énergétique\nClasse énergie E\nClasse climat B\nDate du diagnostic : 14/09/2025\nCoût annuel estimé : de 1 290 € à 1 790 €\n\nPrésenté par\nHORIZON MER IMMOBILIER\nProfessionnel vérifié\n52 annonces en ligne\nAfficher le numéro\nEnvoyer un message\n\nOù se situe ce logement ?\nVoir la carte\nTemps de trajet\nÉcoles à proximité\n\nAnnonces du même quartier\nAppartement 4 pièces, 81 m², terrasse et parking, 279 000 €\nAppartement 2 pièces, 39 m², 6e et dernier étage avec ascenseur, 142 000 €\nMaison 6 pièces, 140 m², jardin et piscine, 465 000 €\n\nQuestions fréquentes\nQuel est le prix au m² à Aubergris ?\nEn janvier, le prix moyen est de 3 120 €/m² pour un appartement et de 2 890 €/m² pour une maison.\n\nInformations légales\nConditions générales\nParamétrer les cookies",
+ "fields": {},
+ "says": {
+  "transaction": "sale",
+  "kind": "apartment",
+  "city": "Aubergris",
+  "postcode": "49996",
+  "price": 189900,
+  "living_area": 58.3,
+  "rooms": 3,
+  "bedrooms": 2,
+  "bathrooms": 1,
+  "floor": 2,
+  "lift": false,
+  "year_built": 1962,
+  "orientations": [
+   "east",
+   "west"
+  ],
+  "views": [
+   "open"
+  ],
+  "outdoor_spaces": [
+   "balcony"
+  ],
+  "storage_rooms": [
+   "attic"
+  ],
+  "heating": [
+   "electric"
+  ],
+  "condo_fees": 1240,
+  "energy_class": "E",
+  "ghg_class": "B",
+  "seller": "professional"
+ },
+ "open": [
+  "condition",
+  "newness",
+  "top_floor"
+ ],
+ "checked": false
+}

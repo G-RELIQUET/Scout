@@ -102,8 +102,6 @@ class Safti(SitemapSource):
                 kind=kind,
                 city=dig(home, "address", "addressLocality"),
                 postcode=dig(home, "address", "postalCode"),
-                latitude=record.get("lat"),
-                longitude=record.get("lng"),
                 price=dig(item, "offers", "price"),
                 condo_fees=record.get("condominiumFees"),
                 # For a plot, the site repeats the area of the land here.
@@ -124,9 +122,10 @@ class Safti(SitemapSource):
                 pool="Piscine" in has or None,
                 orientations=labels.orientations(*dig_list(record, "amenagements", "Exposition")),
                 # Sometimes « Box » is ticked, and the number left at 0.
-                parking_spaces=more.get("Stationnements")
-                or len(dig_list(record, "amenagements", "Stationnement"))
-                or None,
+                **labels.parking(
+                    more.get("Stationnements")
+                    or bool(dig_list(record, "amenagements", "Stationnement"))
+                ),
                 storage_rooms=labels.ticked(
                     {
                         StorageRoom.CELLAR: "Cave" in has,
@@ -164,6 +163,14 @@ def _record(soup: BeautifulSoup, reference: str) -> dict[str, Any]:
 
 
 def _part(soup: BeautifulSoup, name: str) -> str:
-    """The text of an element that the site names for its own tests. Empty when it isn't there."""
+    """The text of an element that the site names for its own tests. Empty when it isn't there.
+
+    The description is there twice, for the printer then for the screen: taken once.
+    """
     element = soup.select_one(f'[data-testid="{name}"]')
-    return plain(element.decode_contents()) if element else ""
+    if element is None:
+        return ""
+    parts = [plain(part.decode_contents()) for part in element.find_all(recursive=False)]
+    if len(parts) > 1 and parts[0] and parts[0] in parts[1]:
+        return parts[0]
+    return plain(element.decode_contents())

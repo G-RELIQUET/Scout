@@ -83,6 +83,15 @@ TOKENS = {
     "cache_read_input_tokens": 0,
     "output_tokens": 75,
 }
+"""What the question cost."""
+SPENT = {
+    "inputTokens": TOKENS["input_tokens"],
+    "outputTokens": TOKENS["output_tokens"],
+    "cacheReadInputTokens": TOKENS["cache_read_input_tokens"],
+    "cacheCreationInputTokens": TOKENS["cache_creation_input_tokens"],
+    "costUSD": 0.0003,
+}
+"""The same, as the command counts it for each model it used."""
 
 ACCOUNT = {
     "loggedIn": True,
@@ -102,7 +111,7 @@ SIGNED_IN = {
             duration_ms=1027,
             structured_output={"garden": True},
             usage=TOKENS,
-            modelUsage={"claude-haiku-5-5": {"inputTokens": 2, "outputTokens": 75}},
+            modelUsage={"claude-haiku-5-5": SPENT},
         ),
         0,
     ),
@@ -167,6 +176,9 @@ def main(arguments: list[str]) -> int:
             "files": [file.name for file in Path.cwd().iterdir()],
             "variables": [n for n in sorted(os.environ) if n.startswith(("ANTHROPIC", "CLAUDE"))],
             "attaches_files": os.environ.get("CLAUDE_CODE_DISABLE_ATTACHMENTS") != "1",
+            "gives_a_title": os.environ.get("CLAUDE_CODE_DISABLE_TERMINAL_TITLE") != "1",
+            "thinking": os.environ.get("MAX_THINKING_TOKENS"),
+            "answers_at_most": os.environ.get("MAX_STRUCTURED_OUTPUT_RETRIES"),
             "processes": [os.getpid(), *(_start_helper(request) if answer.get("hangs") else [])],
         }
         with (folder / "journal").open("a", encoding="utf-8") as journal:

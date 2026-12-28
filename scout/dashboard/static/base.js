@@ -105,6 +105,7 @@ const ICONS = {
   open: "M6 9l6 6 6-6",
   out: "M10 6H6v12h12v-4M13 5h6v6M19 5l-8 8",
   add: "M12 5v14M5 12h14",
+  less: "M5 12h14",
   remove: "M7 7l10 10M17 7L7 17",
   undo: "M8 7l-4 4 4 4M4 11h10a5 5 0 0 1 0 10h-3",
   trash: "M5 7h14M10 4h4M7 7l1 13h8l1-13M10.5 11v5M13.5 11v5",
@@ -119,6 +120,13 @@ const ICONS = {
   info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5.5M12 7.6v.1",
   search: "M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L20 20",
   keyboard: "M3 6h18v12H3zM7 10h.1M11 10h.1M15 10h.1M18 10h.1M8 14h8",
+  map: "M3.5 6.5L9 4l6 2.5L20.5 4v13.5L15 20l-6-2.5L3.5 20zM9 4v13.5M15 6.5V20",
+  car:
+    "M4 16v-3.5l2-5h12l2 5V16M4 16h16M4 16v2.5h3V16M17 16v2.5h3V16M4.5 12.5h15M7.5 14.2h.1" +
+    "M16.5 14.2h.1",
+  walk:
+    "M12.8 6a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2zM12.5 8.5l-2.3 5.7 3.6 2.6 1.2 4.4" +
+    "M10.2 14.2L8 21M7.5 12l1.4-2.8 3.6-.7 2 2.8 2.8.9",
 };
 
 /** A small drawing beside a word. Alone in a button, the button needs an `aria-label`. */
@@ -134,6 +142,16 @@ export const button = (kind, words, onclick, more) =>
 /** A link that looks like a button. `current`: it leads to what is already shown. */
 export const link = (href, words, kind = null, current = false) =>
   h("a", { class: ["button", kind], href, "aria-current": current || null }, words);
+
+/** What a link to another site needs: `h("a", outside(url), words)`. It opens in another tab, so
+ *  that Scout stays open: a single one, even for a double click. The site is not told where the
+ *  visit comes from. */
+export const outside = (url) => ({
+  href: url,
+  target: "_blank",
+  rel: "noreferrer noopener",
+  onclick: (event) => event.detail > 1 && event.preventDefault(),
+});
 
 const DRAWINGS = {
   house:
@@ -180,6 +198,9 @@ export const number = (value) => NUMBER.format(value);
 
 /** « 92 m² ». */
 export const area = (value) => `${number(value)}\u202fm²`;
+
+/** « 80 % ». */
+export const percent = (value) => `${number(value)}\u202f%`;
 
 /** `count(3, "chambre")` is « 3 chambres ». `many` for an irregular plural. */
 export const count = (value, one, many = `${one}s`) =>
@@ -239,26 +260,29 @@ const SILENCE =
   "Le tableau de bord ne répond plus. Regardez la fenêtre où vous l'avez lancé, " +
   "ou relancez-le avec « scout dashboard ».";
 
-async function send(address, { method = "GET", body, signal, keepalive } = {}) {
+const PATIENCE = 30_000; // the loop may keep the database busy for ten seconds
+
+async function send(address, { method = "GET", body, keepalive } = {}) {
   const headers = { Authorization: `Bearer ${localStorage.getItem(KEY) ?? ""}` };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   let response;
   try {
     response = await fetch(`/api${address}`, {
       method,
-      signal,
+      // What saves something is waited for: it may have been heard, and would be done twice.
+      signal: method === "GET" ? AbortSignal.timeout(PATIENCE) : null,
       keepalive,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-  } catch (error) {
-    if (signal?.aborted) throw error;
+  } catch {
     throw new Refusal(0, SILENCE);
   }
   if (response.status === 204) return null;
-  const answer = await response.json().catch(() => null);
-  if (response.ok) return answer;
-  throw new Refusal(response.status, answer?.message ?? SILENCE, answer?.problems);
+  const answer = await response.json().catch(() => undefined); // its end has not come
+  if (response.ok && answer !== undefined) return answer;
+  const status = response.ok ? 0 : response.status;
+  throw new Refusal(status, answer?.message ?? SILENCE, answer?.problems);
 }
 
 const ticket = () => new URLSearchParams(location.hash.slice(1)).get("ticket");
@@ -320,7 +344,8 @@ export const asked = (name) => new URLSearchParams(location.search).get(name);
 const PAGES = [
   ["/", "Nouveautés"],
   ["/suivi", "Suivi"],
-  ["/recherche", "Ma recherche"],
+  ["/baisses", "Baisses"],
+  ["/recherche", h("span", { class: "mine" }, h("span", {}, "Ma "), "recherche")],
   ["/sources", "Sources"],
   ["/etat", "État"],
 ];
@@ -331,7 +356,8 @@ export function start(render, shapes = () => ["60%", "85%", "70%", "40%"].map(sh
   const main = document.getElementById("main");
   main.tabIndex = -1;
   const links = PAGES.map(([address, name]) =>
-    h("a", { href: address, "aria-current": address === location.pathname ? "page" : null }, name),
+    h("a", { href: address, "aria-current": address === location.pathname ? "page" : null },
+      name, address === "/baisses" && lowered),
   );
   document.body.prepend(
     h("a", { class: "skip", href: "#main" }, "Aller au contenu"),
@@ -344,12 +370,14 @@ export function start(render, shapes = () => ["60%", "85%", "70%", "40%"].map(sh
   );
   document.body.append(h("div", { class: "say" }, messages, alerts), spoken);
   addEventListener("keydown", ({ key }) => key === "Escape" && unsay());
-  // What takes the place of a button or of a link was not there when the user aimed. The second
-  // click of a double click does not count for it, nor does Enter when it is held down.
+  // What takes the place of a button or of a link was not there when the user aimed, nor was the
+  // question that opens above it. The second click of a double click does not count for them, nor
+  // does Enter when it is held down.
   let aimed = null;
+  const around = (element) => element.closest("dialog");
   addEventListener("click", (event) => {
     if (event.detail < 2) aimed = event.target;
-    else if (!aimed?.checkVisibility()) {
+    else if (!aimed?.checkVisibility() || around(aimed) !== around(event.target)) {
       event.preventDefault();
       event.stopPropagation();
     }
@@ -363,10 +391,25 @@ export function start(render, shapes = () => ["60%", "85%", "70%", "40%"].map(sh
   here?.scrollIntoView({ block: "nearest", inline: "center" });
   // The address of a new ticket, pasted in this tab, does not load the page again by itself.
   addEventListener("hashchange", () => ticket() && location.reload());
+  document.addEventListener("scout-pair", pair);
   every(10_000, refreshStatus);
   const waiting = { class: "waiting stack", "aria-hidden": "true" };
   fill(main, h("div", waiting, h("h1", {}, pageName()), shapes()));
   return reload(main, render);
+}
+
+/** The extension of this browser, clicked on a page of Scout, asks it for the right to send the
+ *  pages that the user looks at, and to do nothing else. The page asks the API in its place: the
+ *  extension never holds the key. Texts alone go from one to the other: a `BrowserReceived`, then
+ *  `scout-paired` with a `BrowserPaired` or `{ problem }`. */
+async function pair({ detail }) {
+  let answer;
+  try {
+    answer = await api("/browsers", { method: "POST", body: JSON.parse(detail) });
+  } catch (error) {
+    answer = { problem: wordsOf(error) };
+  }
+  document.dispatchEvent(new CustomEvent("scout-paired", { detail: JSON.stringify(answer) }));
 }
 
 const pageName = () => document.title.split(" · ")[0];
@@ -497,6 +540,36 @@ function unsay() {
   alerts.replaceChildren();
 }
 
+/** Says to a screen reader what the others see at a glance: `const tell = teller()`, with the
+ *  page, for only what enters the line later is said. */
+export function teller() {
+  const quiet = h("p", { class: "hidden-text", role: "status" });
+  document.body.append(quiet);
+  return (text) => fill(quiet, text);
+}
+
+/** What is wrong with a field, to be put under it: `blame(text)` says it, until one types.
+ *  `mend(text)` also takes the user there. */
+export function errorLine(input) {
+  const element = h("p", { class: "error", id: `${input.id}-error`, hidden: true });
+  const known = input.getAttribute("aria-describedby");
+  input.setAttribute("aria-describedby", known ? `${known} ${element.id}` : element.id);
+  const blame = (text) => {
+    if (spoken.textContent === element.textContent) fill(spoken); // no longer true
+    element.hidden = !text;
+    fill(element, text);
+    input.ariaInvalid = text ? "true" : null;
+  };
+  const mend = (text) => {
+    blame(text);
+    // Whoever pressed Enter was there already: the focus would have nothing read to them.
+    if (document.activeElement === input) fill(spoken, text);
+    input.focus();
+  };
+  input.addEventListener("input", () => blame(null));
+  return { element, blame, mend };
+}
+
 /** Runs an action of the user: the button waits, a failure is said. True when it went well. */
 export async function attempt(button, action) {
   if (button?.ariaBusy === "true") return false;
@@ -553,6 +626,7 @@ export const onOthers = (hear) =>
 // --- How Scout is doing ----------------------------------------------------------------------
 
 const state = h("a", { class: "state", href: "/etat" }, "…");
+const lowered = h("span", { class: "fresh" });
 const spoken = h("p", { class: "hidden-text", role: "status" });
 const demo = h("aside", { class: "demo", "aria-label": "Démonstration", hidden: true },
   "Démonstration : ces annonces et leurs photos sont inventées. Tout s'efface à la fin.");
@@ -585,8 +659,20 @@ export async function refreshStatus() {
     fill(state, h("span", {}, words, h("span", { class: "end" }, end)));
   }
   demo.hidden = !lastStatus.demo;
+  tellDrops(lastStatus.new_drops);
   if (lastStatus.version) for (const show of watchers) show(lastStatus);
 }
+
+/** Beside « Baisses » in the menu: how many homes cost less, and were not seen since. */
+function tellDrops(many = 0) {
+  if (lowered.textContent === (many ? `${number(many)}${newDrops(many)}` : "")) return;
+  fill(lowered, many > 0 && [
+    h("span", { class: "count new" }, number(many)),
+    h("span", { class: "hidden-text" }, newDrops(many)),
+  ]);
+}
+
+const newDrops = (many) => (many > 1 ? " nouvelles" : " nouvelle");
 
 /** Runs `action` now, then regularly, but only while the page can be seen. */
 function every(milliseconds, action) {
@@ -619,13 +705,13 @@ function stateOf(status) {
   }
   if (status.lacks === "search") return ["paused", "Aucune recherche", "/recherche"];
   if (status.lacks === "site") return ["paused", "Sites éteints", "/sources"];
-  const { problems, unread, sites, working_on } = status;
+  const { problems, unread, sites, searching, reading } = status;
   if (problems.length > unread.length) return ["trouble", count(problems.length, "problème")];
   if (unread.length && unread.length === sites.length) {
     return ["trouble", "Aucun site lu", "/sources"];
   }
-  if (working_on.length) return ["running", "Recherche en cours"];
-  if (!unread.length) return ["running", "En marche"];
+  if (searching) return ["running", "Recherche en cours"];
+  if (!unread.length) return ["running", reading ? "Claude lit des annonces" : "En marche"];
   return ["partly", `En marche, sauf ${count(unread.length, "site")}`, "/sources"];
 }
 

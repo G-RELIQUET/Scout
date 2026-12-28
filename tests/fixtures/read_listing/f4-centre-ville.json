@@ -1,0 +1,37 @@
+{
+ "id": "f4-centre-ville",
+ "title": "f4 centre ville",
+ "description": "a vendre cause mutation appartement f4 centre ville 4eme et dernier etage sans ascenseur petite copro de 8 lots tres calme 78 m2 sejour cuisine ouverte 3 chambres dont 1 petite sdb refaite wc separes balcon expose est pas de parking mais stationnement facile dans la rue grenier de 15 m2 amenageable et petite cave chauffage individuel gaz chaudiere recente charges 45 euros par mois taxe fonciere 890 dpe d ges d quelques peintures a prevoir curieux et agences s abstenir merci",
+ "fields": {},
+ "says": {
+  "rooms": 4,
+  "floor": 4,
+  "top_floor": true,
+  "lift": false,
+  "living_area": 78.0,
+  "bedrooms": 3,
+  "bathrooms": 1,
+  "outdoor_spaces": [
+   "balcony"
+  ],
+  "orientations": [
+   "east"
+  ],
+  "parking_spaces": 0,
+  "storage_rooms": [
+   "attic",
+   "cellar"
+  ],
+  "heating": [
+   "gas"
+  ],
+  "condo_fees": 540,
+  "energy_class": "D",
+  "ghg_class": "D",
+  "condition": "to_refresh"
+ },
+ "open": [
+  "newness"
+ ],
+ "checked": false
+}

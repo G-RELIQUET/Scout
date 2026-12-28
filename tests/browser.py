@@ -16,6 +16,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 PROGRAMS = (
     "google-chrome",
@@ -37,6 +38,8 @@ SWITCHES = (
     "--disable-background-networking",
     # When the screen of a Mac goes off, its pages would count as hidden: nothing is drawn then.
     "--disable-backgrounding-occluded-windows",
+    # The popup of an extension starts hidden. On a busy computer, a hidden page may never run.
+    "--disable-renderer-backgrounding",
     # Its own store of secrets. That of the computer may put a question on the screen, and the
     # first page then waits for an answer which nobody gives.
     "--use-mock-keychain",
@@ -73,6 +76,15 @@ _NAME = """(() => {
   return e.getAttribute("aria-label") ?? e.labels?.[0]?.innerText ?? e.innerText ?? "";
 })()"""
 
+# What a page that shows nothing is waiting for: the answers that it has, how long each one is,
+# and when it came. The first one is the page itself.
+_STATE = """JSON.stringify([document.URL, document.readyState,
+  document.hidden ? "hidden" : "in sight", Math.round(performance.now()),
+  ...["navigation", "resource"].flatMap((kind) => performance.getEntriesByType(kind)).map(
+    ({ name, responseStatus, decodedBodySize, responseEnd }) =>
+      `${name.split("/").slice(3).join("/")} ${responseStatus} ${decodedBodySize} ${
+        Math.round(responseEnd)}`)])"""
+
 # What the browser says of a question when the page changes under it.
 _CUT = ("Inspected target navigated or closed", "Execution context was destroyed")
 
@@ -95,19 +107,21 @@ def plain(text: str) -> str:
 class Browser:
     """One page. ``said`` holds what its console complains of, and ``asked`` the questions of
     the browser itself, such as « Leave this page? ». The answer is always yes.
+    ``switches`` come after ``SWITCHES``: of two of the same name, the browser follows the last.
     """
 
-    def __init__(self, program: str, profile: Path) -> None:
+    def __init__(self, program: str, profile: Path, *switches: str) -> None:
         self.said: list[str] = []
         self.asked: list[str] = []
         self._last, self._session, self._heard = 0, None, b""
         self._arrived: set[str] = set()  # the pages that are there, or have been
+        self._site = ""  # where the one that is there comes from
         orders, self._orders = os.pipe()
         self._answers, answers = os.pipe()
         self._process = subprocess.Popen(
             [
                 *(sys.executable, "-c", _LAUNCH, str(orders), str(answers)),
-                *(program, *SWITCHES, f"--user-data-dir={profile}", "about:blank"),
+                *(program, *SWITCHES, *switches, f"--user-data-dir={profile}", "about:blank"),
             ],
             pass_fds=(orders, answers),
             stdin=subprocess.DEVNULL,
@@ -162,10 +176,11 @@ class Browser:
         self.ask("Emulation.setDeviceMetricsOverride", **about)
 
     def go(self, address: str) -> None:
-        """Opens a page of Scout, and waits for all that it shows."""
+        """Opens a page of Scout, and waits for all that it shows. The first page of a browser may
+        take half a minute on a slow and busy computer."""
         self._change(address)
-        self.wait("document.readyState === 'complete' && document.querySelector('main h1')")
-        self.wait("!document.querySelector('main[aria-busy]')")
+        self.wait("document.readyState === 'complete' && document.querySelector('main h1')", 60)
+        self.wait("!document.querySelector('main[aria-busy]')", 60)
 
     def leave(self) -> None:
         """For an empty page. The last one would go on asking a server that may have stopped."""
@@ -173,10 +188,15 @@ class Browser:
 
     def _change(self, address: str) -> None:
         """The browser answers a little before the page is there. A question asked meanwhile would
-        have no answer, and a page opened meanwhile would be lost.
+        have no answer, and a page opened meanwhile would be lost: the browser drops it when the
+        one before, left with something unsaved, has only just gone. It says so: asked again.
         """
-        coming = self.ask("Page.navigate", url=address).get("loaderId")  # none: the same page
         until = time.monotonic() + 30
+        while trouble := (told := self.ask("Page.navigate", url=address)).get("errorText"):
+            if trouble != "net::ERR_ABORTED" or time.monotonic() > until:
+                raise AssertionError(f"{address}: {trouble}")
+            time.sleep(0.05)
+        coming = told.get("loaderId")  # none: the same page
         while coming and coming not in self._arrived:
             self._note(self._next(until))
 
@@ -196,7 +216,8 @@ class Browser:
                 if self.run(f"Promise.resolve({expression}).then(Boolean)"):
                     return
             if time.monotonic() > until:
-                raise AssertionError(f"never true: {expression}\n{self.text('body')[:1500]}")
+                shown = f"{self.text('body')[:1500]}\n{self.run(_STATE)}\n{self.said}"
+                raise AssertionError(f"never true: {expression}\n{shown}")
             time.sleep(0.05)
 
     def text(self, selector: str = "main") -> str:
@@ -296,8 +317,13 @@ class Browser:
         match event.get("method"):
             case "Page.frameNavigated":
                 self._arrived.add(about["frame"]["loaderId"])
+                if "parentId" not in about["frame"]:
+                    self._site = urlsplit(about["frame"]["url"]).netloc
             case "Page.javascriptDialogOpening":  # nothing goes on until it is answered
-                self.asked.append(about["type"])
+                # On a slow computer, a page may ask again once it has gone: the one of the last
+                # test, that is, for each has a server of its own.
+                if urlsplit(about["url"]).netloc == self._site:
+                    self.asked.append(about["type"])
                 self._send("Page.handleJavaScriptDialog", {"accept": True})
             case "Runtime.exceptionThrown":
                 self.said.append(str(about["exceptionDetails"]))
