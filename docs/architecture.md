@@ -32,6 +32,7 @@ La recherche et la présentation sont deux processus. L'un peut s'arrêter ou pl
 | `scout/search` | Boucle, étapes, sources, agences locales, regroupement, alertes e-mail, envois de l'utilisateur, données publiques | `core`, `store`, `brain` |
 | `scout/dashboard` | API locale, pages, réception de ce que l'utilisateur envoie | `core`, `store`, `brain` |
 | `scout/extension/` | Extension du navigateur : envoie à Scout, d'un clic, la page affichée. Aucun code Python | Rien |
+| `scout/start.py` | Lance les deux moitiés en arrière-plan, relance celle qui tombe, les arrête | `core` |
 | `scout/cli.py`, `scout/demo/` | Commandes et démonstration : lancent une moitié ou l'autre | Tout |
 
 Ce découpage sert aussi à travailler à plusieurs : chaque jalon se divise en lots qui ne touchent pas aux mêmes fichiers ([jalons](roadmap.md)).
@@ -335,6 +336,18 @@ Pages en HTML, CSS et JavaScript sans étape de compilation : on modifie un fich
 
 `scout demo` montre tout cela sans rien relever. La boucle, la base, les critères et les pages sont les vrais ; seuls les sites, leur accès, les données publiques, la jauge et les réponses de Claude sont inventés, et les photos dessinées. Les annonces suivent la recherche : n'importe quelle commune en reçoit, d'un réseau comme des agences du coin, et un bien sur quatre est vendu par deux d'entre eux. `scout demo --blank` commence sans recherche, comme au premier jour.
 
+## Lancement
+
+`scout start` lance les deux moitiés sans garder de fenêtre ouverte (`scout/start.py`) :
+
+1. Un surveillant part en arrière-plan. Un verrou, `start.lock`, empêche d'en avoir deux.
+2. Il lance `scout run` et `scout dashboard`, chacun dans son programme. Celui qui tombe est relancé : après deux secondes, puis dix, puis une minute, jusqu'à un quart d'heure s'il tombe toujours. Ses derniers mots, gardés dans `logs/`, sont montrés par `scout start` et `scout status`. Celui que l'utilisateur fait déjà tourner dans une fenêtre lui est laissé.
+3. La page s'ouvre dès que le tableau de bord répond. Taper `scout start` une seconde fois ouvre seulement la page.
+
+Un fichier, `start.on`, dit que Scout doit tourner, et le surveillant le regarde deux fois par seconde. `scout stop` l'efface : cela marche même quand le disque est plein, et même si le surveillant n'a pas fini de démarrer. Retaper `scout start` le touche : une moitié qui attendait est alors relancée aussitôt. Les deux moitiés lisent un tuyau que lui seul tient : quand il s'arrête, ou s'il est tué, ce tuyau se ferme et elles s'arrêtent proprement.
+
+Démarrer avec l'ordinateur tient en un petit fichier (macOS, Linux) ou en une ligne du registre (Windows), pour cet utilisateur seulement (`scout/core/autostart.py`). Aucun droit d'administrateur n'est demandé. Il contient le chemin de ce Scout et de ses données : si l'un des deux change de place, la page « État » montre l'interrupteur éteint.
+
 ## Réglages techniques
 
 `scout.yaml` est facultatif. Il se place dans le [dossier de Scout](installation.md#ce-qui-est-installé-et-où), à côté de `data`, et n'est lu qu'au lancement : après un changement, il faut relancer Scout. Valeurs par défaut :
@@ -357,7 +370,7 @@ dashboard:
 
 ## Sécurité et vie privée
 
-- **Tableau de bord fermé.** Il n'écoute que sur `127.0.0.1` et exige une clé, gardée dans un fichier que seul l'utilisateur peut lire. `scout dashboard` ouvre le navigateur avec un ticket valable une fois, cinq minutes, que la page échange contre la clé. Pas de cookie : un navigateur l'enverrait à tout programme de l'ordinateur. Une requête venue d'un autre site est refusée. Seule une extension reliée peut déposer une page, et rien d'autre : ni lire une annonce, ni changer un réglage. Un envoi trop gros est refusé, et un envoi trop lent est coupé au bout de trente secondes.
+- **Tableau de bord fermé.** Il n'écoute que sur `127.0.0.1` et exige une clé, gardée dans un fichier que seul l'utilisateur peut lire. `scout start` ouvre le navigateur avec un ticket valable une fois, cinq minutes, que la page échange contre la clé. Cette clé reste la même d'un lancement à l'autre, pour qu'un favori marche toujours. Risque accepté sur un ordinateur partagé : pendant que Scout est arrêté, une autre personne qui y a sa session peut prendre son port et recevoir la clé d'un onglet resté ouvert. Pas de cookie : un navigateur l'enverrait à tout programme de l'ordinateur. Une requête venue d'un autre site est refusée. Seule une extension reliée peut déposer une page, et rien d'autre : ni lire une annonce, ni changer un réglage. Un envoi trop gros est refusé, et un envoi trop lent est coupé au bout de trente secondes.
 - **Pages sans code étranger.** Rien n'est chargé d'ailleurs, sauf des images : les photos et le fond de carte. La carte est dessinée par Leaflet, le seul code de Scout que d'autres ont écrit : il est livré avec lui, tel que ses auteurs l'ont publié, et un test le vérifie. Seules les deux pages qui ont une carte s'en servent. Une annonce ne peut pas glisser de code : ses textes sont affichés comme des textes, et le navigateur refuse tout le reste.
 - **Textes non fiables.** Une annonce ou un e-mail peut contenir des consignes destinées à l'IA. Claude n'a aucun outil, et sa réponse ne déclenche aucune action.
 - **Réseau surveillé.** Une seule porte vers les sites, `scout/search/fetch.py`, qui applique toutes les [règles de collecte](sources.md#règles-que-le-code-impose-à-toutes-les-sources). Elle ne sort jamais du site demandé et ne mène jamais au réseau local de l'utilisateur.

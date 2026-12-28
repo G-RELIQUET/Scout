@@ -489,7 +489,7 @@ def outdated(path, tmp_path) -> Path:
 
 
 def test_whoever_only_looks_is_told_that_the_data_is_outdated(outdated):
-    with pytest.raises(StoreError, match="lancez-le une fois : scout run"):
+    with pytest.raises(StoreError, match="relancez-le : scout stop, puis scout start"):
         Store.existing(outdated)
     Store.open(outdated)
     assert Store.existing(outdated).searches.all() == []

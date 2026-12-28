@@ -75,7 +75,7 @@ Les annonces déjà envoyées restent dans Scout.
 | Votre navigateur répond « Fichier manifeste absent ou illisible » | Vous avez choisi un autre dossier. Prenez celui où se trouve le fichier `manifest.json` |
 | « Reliez d'abord Scout » | Ouvrez votre tableau de bord et, sur cette page, cliquez de nouveau sur l'icône à droite de la barre d'adresse |
 | « À relier de nouveau » | Ce navigateur a été délié, ou un sixième a pris sa place. Même geste : l'icône, sur la page du tableau de bord |
-| « Scout ne répond pas » | Votre tableau de bord est fermé. [Ouvrez un terminal](../installation.md#ouvrir-un-terminal), tapez `scout dashboard`, puis appuyez sur Entrée. Dans la page qui s'ouvre, cliquez sur l'icône à droite de la barre d'adresse |
+| « Scout ne répond pas » | Votre tableau de bord est fermé. [Ouvrez un terminal](../installation.md#ouvrir-un-terminal), tapez `scout start`, puis appuyez sur Entrée. Dans la page qui s'ouvre, cliquez sur l'icône à droite de la barre d'adresse |
 | « Rien à envoyer ici » | Ce n'est pas la page d'une annonce, c'est un document PDF, ou la page n'est pas encore affichée. Attendez un peu, puis recommencez |
 | « Adresse trop longue » | Copiez le texte de l'annonce, puis collez-le dans la page « Ajouter une annonce » |
 | « Pas sur ce site » | Ses conditions interdisent de copier ses annonces. Il n'y a rien à réparer |

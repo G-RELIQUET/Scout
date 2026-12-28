@@ -35,11 +35,10 @@ from scout.dashboard.schemas import (
 from scout.store import Store
 
 router = APIRouter()
-_RESTART = "Pour le relancer, tapez « scout run » dans un terminal."
+_RESTART = "Pour le relancer, tapez « scout start » dans un terminal."
 _SILENT = (
-    "Scout ne donne plus de nouvelles. S'il vient de démarrer, attendez une minute. Sinon, lisez"
-    " ce que dit la fenêtre où il tourne, puis fermez-la : cette page vous dira comment le"
-    " relancer."
+    "Scout ne donne plus de nouvelles. S'il vient de démarrer, attendez une minute. Sinon,"
+    " relancez-le : dans un terminal, tapez « scout stop », puis « scout start »."
 )
 _LACKS = {
     "search": "Aucune recherche n'est active. Réglez la vôtre dans « Ma recherche ».",
@@ -202,7 +201,7 @@ def _sentence(loop: LoopSeen, lacks: str | None, plan: str | None) -> str:
     if loop.last is None and not loop.runs:
         return (
             "Scout n'a encore jamais été lancé."
-            " Pour le lancer, tapez « scout run » dans un terminal."
+            " Pour le lancer, tapez « scout start » dans un terminal."
         )
     if loop.runs and not loop.is_silent:
         return "Scout démarre."

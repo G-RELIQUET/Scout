@@ -42,7 +42,7 @@ Un fichier `scout.yaml` existe aussi, mais il est facultatif et ne contient que 
 - **Un serveur commun changerait la nature du projet.** Il rassemblerait les annonces pour tous les utilisateurs, comme Jinka, condamné en 2025 pour ses extractions sur SeLoger ([détails](sources.md#cadre-légal)).
 - **Les recherches restent chez vous.** Elles sont enregistrées sur votre machine, sans serveur Scout. Une partie en sort pour que Scout fonctionne : votre phrase de départ, vos souhaits et vos critères (sans le budget ni le lieu cherché) vont à Claude, chez Anthropic, avec le texte des annonces et les alertes ou les pages envoyées que Scout ne sait pas lire seul ; l'adresse d'un trajet va au service public de l'IGN, et la commune ou la position approchée des biens retenus à ceux des prix et des risques ; les sites consultés voient quelles annonces Scout ouvre, donc la zone recherchée.
 
-En contrepartie, Scout ne travaille que si l'ordinateur est allumé et sa fenêtre ouverte, et le tableau de bord ne s'ouvre que sur cet ordinateur. À la reprise, Scout rattrape son retard : la plupart des réseaux publient la liste complète de leurs annonces, et les e-mails attendent dans la boîte. Une annonce publiée puis retirée pendant l'arrêt lui échappe, et d'autres peuvent lui échapper sur les sites sans liste complète.
+En contrepartie, Scout ne travaille que si l'ordinateur est allumé et votre session ouverte, et le tableau de bord ne s'ouvre que sur cet ordinateur. À la reprise, Scout rattrape son retard : la plupart des réseaux publient la liste complète de leurs annonces, et les e-mails attendent dans la boîte. Une annonce publiée puis retirée pendant l'arrêt lui échappe, et d'autres peuvent lui échapper sur les sites sans liste complète.
 
 ## Principes
 
@@ -84,6 +84,7 @@ En contrepartie, Scout ne travaille que si l'ordinateur est allumé et sa fenêt
 | D26 | Temps de trajet | Vers plusieurs adresses à la fois, par exemple le travail et la famille ([détails](criteres.md)) | Validé |
 | D27 | Baisses de prix | Une page et un nombre dans le menu. Le prix est suivi par bien, même remis en vente sous une autre annonce ou vendu par une autre agence. Dans le doute, Scout demande ([détails](architecture.md#les-baisses-de-prix)) | Validé |
 | D28 | Suivi d'un bien | Six étapes : à contacter, à visiter, visite prévue, visité, offre faite, sans suite. Un cœur en plus, qui va avec n'importe laquelle | Validé |
+| D29 | Lancement | Une commande, `scout start`, lance tout sans fenêtre à garder ouverte. Scout démarre avec l'ordinateur si on le lui demande. La clé du tableau de bord reste la même, pour qu'un favori marche toujours : risque accepté sur un ordinateur partagé ([détails](architecture.md#lancement)) | Validé |
 
 Conséquence de D1 : aucun accord particulier n'est demandé aux contributeurs. Signer ses commits suffit.
 

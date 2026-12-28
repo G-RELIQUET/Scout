@@ -173,7 +173,7 @@ La notification sur l'ordinateur vient avec le jalon 8.
 **Contenu**
 
 - Dans « Suivi » : un cœur, et deux étapes de plus, « À visiter » et « Offre faite ».
-- Une seule commande lance Scout et son tableau de bord. Lancement au démarrage, mise à jour.
+- Une seule commande, `scout start`, lance Scout et son tableau de bord, sans fenêtre à garder ouverte. Démarrage avec l'ordinateur, mise à jour.
 - Premier lancement guidé, connexion à Claude comprise.
 - Extension publiée dans les boutiques de Chrome et de Firefox.
 - Notification système, baisses de prix comprises, et guide utilisateur.

@@ -32,6 +32,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from scout.brain.runtime import Reply
+from scout.core.autostart import Autostart
+from scout.core.clock import SystemClock
 from scout.core.errors import DashboardError, StoreError
 from scout.core.geo import Towns
 from scout.core.lock import FolderLock, is_held
@@ -210,7 +212,7 @@ def test_a_ticket_is_exchanged_for_the_key_once(browser, keys):
     assert name == "key"
     assert keys.fits(key)
     assert second.status_code == 403
-    assert "« scout dashboard »" in second.json()["message"]
+    assert "« scout start »" in second.json()["message"]
 
 
 @pytest.mark.parametrize(
@@ -588,6 +590,8 @@ def test_the_tools_of_the_api(home, port, monkeypatch):
     assert (tools.photo(address), invented.photo(address)) == (address, address.upper())
     assert tools.settings.dashboard.port == port
     assert tools.towns.named("Nantes")
+    assert isinstance(tools.autostart, Autostart)
+    assert invented.autostart is None  # it leaves the computer alone
     assert not tools.loop_is_running()
     with FolderLock(home.lock):
         assert tools.loop_is_running()
@@ -806,3 +810,18 @@ def test_a_page_that_never_loads_does_not_hold_the_program(program):
         begin = time.monotonic()
         stop(process, "SIGTERM")
         assert time.monotonic() - begin < 5
+
+
+def test_with_no_browser_the_address_is_given(home, monkeypatch):
+    """``scout start`` types it nowhere else."""
+    prepare(home)
+    Keys.load(home.dashboard_key, SystemClock()).save(home.dashboard_key, 5757)
+    monkeypatch.setattr(dashboard, "_answers", lambda port: True)
+    said: list[str] = []
+    assert not dashboard.reopen(home, said.append)  # nobody holds the folder
+    with FolderLock(home.dashboard_lock):
+        assert dashboard.reopen(home, said.append, open_browser=lambda address: False)
+        assert dashboard.reopen(home, said.append, open_browser=lambda address: True)
+    [sentence] = said
+    assert "copiez cette adresse" in sentence
+    assert "http://127.0.0.1:5757/#ticket=" in sentence

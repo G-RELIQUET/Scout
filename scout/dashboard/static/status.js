@@ -46,8 +46,8 @@ function part(element, read, draw = (values) => values) {
 // --- In one sentence ----------------------------------------------------------------------
 
 const SILENCE =
-  "Le tableau de bord ne répond plus. Regardez la fenêtre où vous l'avez lancé, ou relancez-le" +
-  " dans un terminal. Ce qui suit date de son dernier signe de vie.";
+  "Le tableau de bord ne répond plus. Relancez-le dans un terminal." +
+  " Ce qui suit date de son dernier signe de vie.";
 
 /** The first sentence, and those that explain it. */
 function sentences({ silent, sentence }) {
@@ -74,10 +74,10 @@ const details = part(h("p", { class: "text" }), (status) => sentences(status)[1]
 /** What to type when one half of Scout is stopped. */
 const remedy = part(
   h("div", { class: "stack" }),
-  ({ silent, alive }) => (silent ? "scout dashboard" : !alive && "scout run"),
-  (command) => command && [
-    h("p", {}, h("code", { class: "command" }, command)),
-    h("p", { class: "text" }, NOTES[command]),
+  ({ silent, alive }) => (silent || !alive) && (silent ? "page" : "search"),
+  (stopped) => stopped && [
+    h("p", {}, h("code", { class: "command" }, "scout start")),
+    h("p", { class: "text" }, NOTES[stopped]),
     h("details", {},
       h("summary", {}, "Comment ouvrir un terminal\u00a0?"),
       h("p", {}, "Sur Mac\u00a0: ", h("kbd", {}, "Cmd"), " + ", h("kbd", {}, "Espace"),
@@ -101,10 +101,10 @@ const way = part(
 );
 
 const NOTES = {
-  "scout run":
-    "Ouvrez pour cela une nouvelle fenêtre, et gardez-la ouverte\u00a0: Scout s'arrête avec elle." +
-    " Le tableau de bord peut rester ouvert, il se mettra à jour tout seul.",
-  "scout dashboard": "Cette page se remettra à jour toute seule.",
+  search:
+    "Vous pourrez refermer le terminal\u00a0: Scout continue sans lui." +
+    " Cette page se mettra à jour toute seule.",
+  page: "Votre tableau de bord s'ouvrira de nouveau.",
 };
 
 // --- What may be asked --------------------------------------------------------------------
@@ -117,7 +117,7 @@ const ACTIONS = {
 
 const NO_ANSWER =
   "Scout n'a pas répondu. Votre demande est gardée\u00a0: il s'en occupera dès qu'il le pourra." +
-  " Si cela dure, regardez la fenêtre où il tourne.";
+  " Si cela dure, tapez «\u00a0scout stop\u00a0», puis «\u00a0scout start\u00a0» dans un terminal.";
 
 const buttons = h("div", { class: "row" });
 const answer = h("p", { class: "answer", role: "status" });
@@ -290,6 +290,45 @@ function gauge(id, name, { percent: value, resets_at, over }, stop) {
   );
 }
 
+// --- With the computer -------------------------------------------------------------------------
+
+const withTheComputer = h("section"); // not shown as long as it is empty
+
+/** Asked once: nothing changes it but this page, or a command that the user types. */
+async function showAutostart() {
+  const title = h("h2", {}, "Au démarrage");
+  let enabled;
+  try {
+    ({ enabled } = await api("/autostart"));
+  } catch (error) {
+    fill(withTheComputer, title, h("p", { class: "text" }, error.message));
+    return;
+  }
+  if (enabled === null) return; // the demonstration
+  const toggle = h("input", {
+    type: "checkbox",
+    role: "switch",
+    class: "switch",
+    checked: enabled,
+    "aria-describedby": "with-the-computer",
+    onchange: () => changeAutostart(toggle),
+  });
+  const about = h("p", { class: "text", id: "with-the-computer" },
+    "Scout cherchera dès que vous ouvrirez votre session, sans fenêtre à garder ouverte.");
+  fill(withTheComputer,
+    title,
+    h("label", { class: "with-computer" }, toggle, h("span", {}, "Démarrer Scout avec l'ordinateur")),
+    about,
+  );
+}
+
+async function changeAutostart(toggle) {
+  const enabled = toggle.checked;
+  const body = { enabled };
+  const done = await attempt(toggle, () => api("/autostart", { method: "PUT", body }));
+  if (!done) toggle.checked = !enabled;
+}
+
 // --- The last passes -------------------------------------------------------------------------
 
 const passes = part(
@@ -382,10 +421,12 @@ start(async (main) => {
     ),
     problems.element,
     plan.element,
+    withTheComputer,
     passes.element,
     h("p", { class: "small soft" }, `Version ${status.version} de Scout`),
     told,
   );
   update(status);
   onStatus(update);
+  showAutostart();
 });

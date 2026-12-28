@@ -98,6 +98,13 @@ details p {
   }
 }
 
+.with-computer {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+  font-weight: 600;
+  cursor: pointer;
+}
 .gauges {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));

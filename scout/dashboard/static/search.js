@@ -692,7 +692,7 @@ function draw(main, page) {
     show(h("span", { class: "hidden-text" }, "C'est enregistré. "), "Scout en prend connaissance…");
     try {
       const { alive } = await api("/status");
-      const run = [" Pour qu'il cherche, tapez ", h("code", {}, "scout run"), " dans un terminal."];
+      const run = [" Pour qu'il cherche, tapez ", h("code", {}, "scout start"), " dans un terminal."];
       if (!alive) return show("Scout est arrêté.", run);
       const answer = (await answerTo(control)) ?? "Scout est occupé, il en tiendra compte bientôt.";
       const { status, lacks, looked } = await api("/status");

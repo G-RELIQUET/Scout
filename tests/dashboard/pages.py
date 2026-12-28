@@ -15,6 +15,7 @@ from pathlib import Path
 import httpx2
 import uvicorn
 
+from scout.core.autostart import Autostart
 from scout.core.geo import load_towns
 from scout.core.settings import Settings
 from scout.core.state import LoopSnapshot, LoopStatus, TaskName
@@ -64,7 +65,9 @@ def demonstration(blank: bool = False) -> Iterator[tuple[str, subprocess.Popen]]
 
 
 @contextmanager
-def served(store: Store, brain: FakeBrain | None = None) -> Iterator[str]:
+def served(
+    store: Store, brain: FakeBrain | None = None, autostart: Autostart | None = None
+) -> Iterator[str]:
     """The dashboard on this database, and its address with a ticket. ``brain`` answers it."""
     with socket.create_server(("127.0.0.1", 0)) as listener:
         port = listener.getsockname()[1]
@@ -79,6 +82,7 @@ def served(store: Store, brain: FakeBrain | None = None) -> Iterator[str]:
             web=nowhere,
             brain=brain or FakeBrain(),
             vault=FakeVault(),
+            autostart=autostart,
         )
         app = create_app(tools, keys, port)
         server = uvicorn.Server(uvicorn.Config(app, lifespan="off", ws="none", log_config=None))

@@ -265,7 +265,7 @@ async def _make(count: int) -> tuple[int, int]:
     prepare(home)
     settings, store = load_settings(home.settings_file), Store.existing(home.database)
     if store is None:
-        raise SystemExit("Scout n'a encore aucune annonce : lancez d'abord « scout run ».")
+        raise SystemExit("Scout n'a encore aucune annonce : lancez d'abord « scout start ».")
     claude = Claude(home.empty)
     brain = Brain(claude, Guard(claude, settings.claude, clock), store.brain_calls, clock)
     return await make(brain, choose(list(_described(store)), count))

@@ -544,6 +544,14 @@ class SourceReceived(Received):
     enabled: bool
 
 
+class AutostartReceived(Received):
+    enabled: bool
+
+
+class AutostartSent(Sent):
+    enabled: bool | None  # None: nothing to choose here
+
+
 class AgencySent(Sent):
     """A local agency near the searches, and whether its site can be read."""
 

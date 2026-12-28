@@ -77,8 +77,8 @@ class Store:
             return None
         if is_outdated(path):
             raise StoreError(
-                "Scout a été mis à jour, mais pas encore ses données. Arrêtez-le s'il tourne encore"
-                " (Ctrl-C), puis lancez-le une fois : scout run"
+                "Scout a été mis à jour, mais pas encore ses données. Pour qu'il s'en occupe,"
+                " relancez-le : scout stop, puis scout start"
             )
         return cls(Database(path))
 

@@ -31,7 +31,7 @@ from scout.store.database import Database
 from tests.fakes import START, a_listing, a_search
 
 SECOND, MINUTE, HOUR = timedelta(seconds=1), timedelta(minutes=1), timedelta(hours=1)
-RESTART = "Pour le relancer, tapez « scout run » dans un terminal."
+RESTART = "Pour le relancer, tapez « scout start » dans un terminal."
 MAILBOX = Mailbox(address="mes-alertes@gmail.com", server="imap.gmail.com")
 LIMIT = (
     "Scout est en pause. La limite {} de votre abonnement Claude est presque atteinte, et Scout"
@@ -285,7 +285,7 @@ def test_scout_says_that_it_never_ran(status):
     answer = status()
     assert (answer["alive"], answer["status"], answer["seen_at"]) == (False, None, None)
     assert answer["sentence"] == (
-        "Scout n'a encore jamais été lancé. Pour le lancer, tapez « scout run » dans un terminal."
+        "Scout n'a encore jamais été lancé. Pour le lancer, tapez « scout start » dans un terminal."
     )
     assert (answer["gauge"], answer["five_hour_max_percent"]) == (None, 70)
     assert (answer["problems"], answer["runs"]) == ([], [])

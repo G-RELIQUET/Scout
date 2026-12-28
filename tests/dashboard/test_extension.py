@@ -54,7 +54,7 @@ NOTHING_TO_SEND = (
 )
 SILENT = (
     "Scout ne répond pas",
-    "Rouvrez votre tableau de bord : tapez « scout dashboard » dans un terminal. Quand il"
+    "Rouvrez votre tableau de bord : tapez « scout start » dans un terminal. Quand il"
     " s'affiche, cliquez de nouveau sur cette icône.",
 )
 TO_PAIR_AGAIN = (
@@ -338,7 +338,7 @@ def test_scout_says_why_a_browser_is_not_paired(page, store):
         page.show(address.partition("#")[0])  # without its key
         assert page.click_the_icon() == (
             "Pas encore relié",
-            "Cette page n'est plus reliée à Scout. Dans un terminal, tapez « scout dashboard » :"
+            "Cette page n'est plus reliée à Scout. Dans un terminal, tapez « scout start » :"
             " elle s'ouvrira à nouveau.",
         )
     assert store.browsers.all() == []

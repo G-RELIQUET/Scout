@@ -259,8 +259,7 @@ export class Refusal extends Error {
 }
 
 const SILENCE =
-  "Le tableau de bord ne répond plus. Regardez la fenêtre où vous l'avez lancé, " +
-  "ou relancez-le avec « scout dashboard ».";
+  "Le tableau de bord ne répond plus. Pour le rouvrir, tapez « scout start » dans un terminal.";
 
 const PATIENCE = 30_000; // the loop may keep the database busy for ten seconds
 
@@ -474,7 +473,7 @@ function showLocked() {
       h("p", {}, "Votre tableau de bord ne s'ouvre qu'à vous. Ce navigateur n'a pas sa clé."),
       h("p", {},
         "Dans un terminal, tapez ",
-        h("code", {}, "scout dashboard"),
+        h("code", {}, "scout start"),
         " : cette page s'ouvrira de nouveau, avec la clé.",
       ),
     ),

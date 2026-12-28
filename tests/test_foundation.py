@@ -8,6 +8,7 @@ import asyncio
 import json
 import os
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -17,9 +18,13 @@ from pathlib import Path
 
 import pytest
 
+from scout import start
 from scout.brain.guard import Guard
 from scout.brain.runtime import Account
+from scout.core.autostart import watcher
 from scout.core.clock import from_text, to_text
+from scout.core.lock import is_held
+from scout.core.paths import Home, prepare
 from scout.core.settings import ClaudeSettings
 from scout.core.state import (
     ControlKind,
@@ -412,3 +417,99 @@ def test_a_task_deaf_to_its_cancellation_does_not_hold_the_program():
     finally:
         running.kill()
     assert [run["outcome"] for run in status()["last_runs"]] == ["interrupted"]
+
+
+# Both halves, by ``scout start``
+
+
+NO_BROWSER = """
+from scout.dashboard import app
+app._open = lambda address, *_: print(address)
+"""
+
+
+@pytest.fixture
+def in_the_background(private_home, free_port):
+    """A folder with its own port. Whatever happens, nothing is left running."""
+    home = Home(private_home)
+    home.root.mkdir()
+    home.settings_file.write_text(f"dashboard:\n  port: {free_port}\n", "utf-8")
+    yield home
+    start.stop(home, print)
+    assert not any(map(is_held, (home.watch_lock, home.lock, home.dashboard_lock)))
+
+
+@pytest.fixture
+def free_port() -> int:
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        return server.getsockname()[1]
+
+
+def told(process: subprocess.Popen) -> str:
+    output, errors = process.communicate(timeout=60)
+    assert (process.returncode, errors) == (0, "")
+    return output
+
+
+def test_start_then_stop(in_the_background, free_port):
+    home = in_the_background
+    address, sentence = told(scout("start", first=NO_BROWSER)).splitlines()
+    assert address.startswith(f"http://127.0.0.1:{free_port}/#ticket=")
+    assert "vous pouvez fermer cette fenêtre" in sentence.lower()
+    with socket.create_connection(("127.0.0.1", free_port), timeout=5):
+        pass
+    wait_until_running = time.monotonic() + 30
+    while not status()["loop"]["alive"]:
+        assert time.monotonic() < wait_until_running
+    again, _ = told(scout("start", first=NO_BROWSER)).splitlines()
+    assert again != address  # the same Scout, and a ticket that was never used
+
+    assert "Scout est arrêté" in told(scout("stop"))
+    assert not any(map(is_held, (home.watch_lock, home.lock, home.dashboard_lock)))
+    logs = {file.name: file.read_text("utf-8") for file in home.logs.iterdir()}
+    assert {"start.log", "scout.log", "dashboard.log"} <= logs.keys()
+    assert "ticket=" not in "".join(logs.values())
+    assert logs["run.err"] + logs["dashboard.err"] == ""
+    assert Store.open(home.database).requests.latest(1) == []  # nobody was asked anything
+
+
+def test_a_port_already_taken_is_said_at_once(in_the_background, free_port):
+    with socket.create_server(("127.0.0.1", free_port)):
+        process = scout("start", first=NO_BROWSER)
+        output, errors = process.communicate(timeout=60)
+    assert (process.returncode, output) == (1, "")
+    assert errors.startswith("Le tableau de bord ne démarre pas. ")
+    assert str(free_port) in errors
+    # The port is free again: nobody has to wait for the next try.
+    assert "en marche" in told(scout("start", first=NO_BROWSER))
+
+
+@pytest.mark.skipif(WINDOWS, reason="the end of a session is told in another way there")
+def test_the_end_of_the_session_ends_everything(in_the_background, tmp_path):
+    """As the computer starts it: from another folder, and with next to no variables."""
+    home = in_the_background
+    prepare(home)
+    bare = {"HOME": str(tmp_path), "SCOUT_CLAUDE_PATH": os.environ["SCOUT_CLAUDE_PATH"]}
+    process = subprocess.Popen(watcher(home), cwd=tmp_path, env=bare)
+    deadline = time.monotonic() + 40
+    while not (is_held(home.lock) and is_held(home.dashboard_lock)):
+        assert process.poll() is None
+        assert time.monotonic() < deadline
+        time.sleep(0.1)
+    process.terminate()
+    assert process.wait(40) == 0
+    assert not any(map(is_held, (home.watch_lock, home.lock, home.dashboard_lock)))
+
+
+@pytest.mark.skipif(WINDOWS, reason="no sessions there")
+def test_the_watcher_is_tied_neither_to_the_terminal_nor_to_its_folder(private_home, tmp_path):
+    home, written = Home(private_home), tmp_path / "written"
+    prepare(home)
+    code = (
+        "import os, sys; from pathlib import Path;"
+        "Path(sys.argv[1]).write_text(f'{os.getsid(0)} {os.getcwd()}', 'utf-8')"
+    )
+    assert start._in_background((sys.executable, "-c", code, str(written)), home).wait(20) == 0
+    session, folder = written.read_text("utf-8").split(" ", 1)
+    assert int(session) != os.getsid(0)
+    assert Path(folder).samefile(home.empty)

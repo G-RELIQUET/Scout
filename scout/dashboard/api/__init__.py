@@ -22,6 +22,7 @@ from scout.core.errors import (
 )
 from scout.dashboard.api import (
     agencies,
+    autostart,
     captures,
     decisions,
     listings,
@@ -55,7 +56,7 @@ def install(app: FastAPI, tools: Tools) -> None:
     app.state.tools = tools
     homes = (listings, decisions, properties, searches, places, map)
     where_from = (sources, agencies, captures, mailbox, services)
-    for module in (*homes, *where_from, status):
+    for module in (*homes, *where_from, status, autostart):
         app.include_router(module.router, prefix="/api")
     app.add_exception_handler(ScoutError, _expected)
     app.add_exception_handler(HTTPException, _refused)
