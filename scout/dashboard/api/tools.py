@@ -61,6 +61,7 @@ class Tools:
     vault: Vault  # where the password of the mailbox goes, and is read again by the loop alone
     demo: Callable[[str], str] | None = None  # see ``serve``
     autostart: Autostart | None = None  # None: the computer stays as it is
+    show: Callable[[str], None] | None = None  # words on the screen. None: nobody is told
     turn: Lock = field(default_factory=Lock)  # of what the user decides, one at a time
 
     def loop(self) -> LoopSeen:

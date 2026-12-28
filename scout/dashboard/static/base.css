@@ -6,7 +6,7 @@
    Parts, in this order:
    .page .title .stack .row .spread .text .prose .soft .small   layout and text
    .button .button.main .keep .danger                        actions (add .small)
-   .field .hint .error, input, select, textarea, .switch     forms
+   .field .hint .error, input, select, textarea, .switch .choice   forms
    .levels .choices .chips .suggest                          the search form
    .tabs .count .tag .dpe .sign .reasons                     lists and labels
    .estate .photo .figures .price .step .rows .foot .back    a property, and a list of them
@@ -648,6 +648,22 @@
   }
   input.switch:checked::before {
     translate: 1.25rem;
+  }
+  .choice {
+    display: grid;
+    gap: var(--s3);
+
+    & label {
+      display: flex;
+      align-items: center;
+      gap: var(--s4);
+      font-weight: 600;
+      cursor: pointer;
+    }
+    /* Hidden, it would not be said aloud when it is filled: it only takes no room. */
+    & [role="status"]:empty {
+      position: absolute;
+    }
   }
 
   /* One choice among a few: a group of radio buttons drawn as one control. */

@@ -12,6 +12,7 @@ from scout.core.decision import CHOICE_LABELS, Decision
 from scout.core.errors import SortedAlreadyError
 from scout.store.database import Database, decode
 from scout.store.homes import where_is
+from scout.store.notices import no_news
 
 
 class Decisions:
@@ -33,6 +34,7 @@ class Decisions:
                     " decided_at = excluded.decided_at",
                     {**to_plain(decision), "home": home},
                 )
+                no_news(connection, home)  # even once it is back in the inbox
             return home
 
     def get(self, property_id: int) -> Decision | None:

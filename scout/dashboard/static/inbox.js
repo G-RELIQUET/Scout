@@ -624,6 +624,6 @@ const nothingAsked = (stopped) =>
         link("/recherche", "Reprendre ma recherche", "main"))
     : empty("search", "Dites à Scout ce que vous cherchez",
         "Une ville, un type de bien, un budget. Scout surveille ensuite les annonces pour vous.",
-        link("/recherche", "Décrire ma recherche", "main"));
+        link("/bienvenue", "Commencer", "main"));
 
 start(render, skeletonRows);

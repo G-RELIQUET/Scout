@@ -57,8 +57,8 @@ def broken_rule(module: str, name: str) -> str | None:
         return f"scout/{module} n'importe {only}, d'après docs/architecture.md."
     if library == "sqlite3" and module != "store":
         return "seul scout/store ouvre la base, passez par ses fonctions."
-    if PROGRAMS.match(name) and module not in {"brain", "start"}:
-        return "seul scout/brain lance un programme, et scout/start.py les deux moitiés."
+    if PROGRAMS.match(name) and module not in {"brain", "notify", "start"}:
+        return "seul scout/brain lance un programme, sauf scout/start.py et scout/notify.py."
     if MAILBOX.match(name) and (module != "search" or library != "imaplib"):
         return "seul scout/search ouvre la boîte mail, pour la lire. Scout n'écrit à personne."
     if module == "core" and (NETWORK.match(name) or library not in CORE_LIBRARIES):

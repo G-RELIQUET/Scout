@@ -544,12 +544,16 @@ class SourceReceived(Received):
     enabled: bool
 
 
-class AutostartReceived(Received):
+class SwitchReceived(Received):
     enabled: bool
 
 
-class AutostartSent(Sent):
+class SwitchSent(Sent):
     enabled: bool | None  # None: nothing to choose here
+
+
+class NoticesSent(SwitchSent):
+    told: str | None = None  # French: what has just happened, and what to do if nothing showed
 
 
 class AgencySent(Sent):
@@ -626,6 +630,7 @@ class RunSent(Sent):
 
 class StatusSent(Sent):
     version: str
+    newer: str | None  # a version that was published since, and that is not installed
     demo: bool  # the listings are invented: ``scout demo``
     alive: bool  # the loop runs
     mute: bool  # although it runs, it gives no more news

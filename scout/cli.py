@@ -87,7 +87,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         Works while the loop runs, and before its first run. ``--json`` prints the
         same for programs::
 
-            {"version", "home", "loop": {"alive", "snapshot"}, "claude": {"found",
+            {"version", "newer", "home", "loop": {"alive", "snapshot"}, "claude": {"found",
              "signed_in", "plan"}, "gauge", "permission", "limits", "sites",
              "agencies": {"near", "read"},
              "mailbox": null or {"status", "problem", "read_at"},
@@ -315,6 +315,7 @@ class _Findings:
     sites: list[SourceState] | None = None
     agencies: list[AgencyState] = field(default_factory=list)  # near the searches
     mailbox: MailboxState | None = None  # none is connected
+    newer: str | None = None  # a version that was published since this one
     last_runs: list[Run] | None = None
     limits: ClaudeSettings | None = None
     claude_found: bool = True
@@ -388,6 +389,7 @@ def _look_at_the_loop(findings: _Findings) -> None:
             findings.note(about("Boîte aux alertes", box.problem))
     with findings.noting_problems():
         findings.last_runs = _last_passes(store)
+        findings.newer = store.updates.after(__version__)
 
 
 def _last_passes(store: Store) -> list[Run]:
@@ -444,6 +446,7 @@ def _for_programs(findings: _Findings) -> dict[str, object]:
     box = findings.mailbox
     return {
         "version": __version__,
+        "newer": findings.newer,
         "home": str(findings.home.root),
         "loop": {"alive": findings.alive, "snapshot": findings.snapshot},
         "claude": {
@@ -470,6 +473,9 @@ def _for_programs(findings: _Findings) -> dict[str, object]:
 
 def _for_people(findings: _Findings) -> Iterator[str]:
     yield f"Scout {__version__}"
+    if findings.newer:
+        yield f"Nouvelle version : {findings.newer}. Pour l'installer, écrivez à Claude Code :"
+        yield "  « Mets à jour Scout depuis https://github.com/G-RELIQUET/Scout »"
     yield f"État : {_describe_loop(findings)}"
     if not findings.claude_found:
         yield "Claude : absent de cet ordinateur"
@@ -623,6 +629,8 @@ _TASKS = {
     TaskName.MAILBOX: "boîte aux alertes",
     TaskName.CAPTURES: "annonces envoyées",
     TaskName.PUBLIC: "services publics",
+    TaskName.NOTICES: "notifications",
+    TaskName.UPDATES: "nouvelle version de Scout",
 }
 
 

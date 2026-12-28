@@ -22,6 +22,7 @@ import {
   start,
   time,
 } from "/static/base.js";
+import { switches } from "/static/switches.js";
 
 const MINUTE = 60_000;
 const HEARD = 1.5 * MINUTE; // the loop speaks every ten seconds: beyond that, it won't answer
@@ -290,43 +291,13 @@ function gauge(id, name, { percent: value, resets_at, over }, stop) {
   );
 }
 
-// --- With the computer -------------------------------------------------------------------------
+// --- On this computer --------------------------------------------------------------------------
 
-const withTheComputer = h("section"); // not shown as long as it is empty
+const onThisComputer = h("section"); // not shown as long as it is empty
 
-/** Asked once: nothing changes it but this page, or a command that the user types. */
-async function showAutostart() {
-  const title = h("h2", {}, "Au démarrage");
-  let enabled;
-  try {
-    ({ enabled } = await api("/autostart"));
-  } catch (error) {
-    fill(withTheComputer, title, h("p", { class: "text" }, error.message));
-    return;
-  }
-  if (enabled === null) return; // the demonstration
-  const toggle = h("input", {
-    type: "checkbox",
-    role: "switch",
-    class: "switch",
-    checked: enabled,
-    "aria-describedby": "with-the-computer",
-    onchange: () => changeAutostart(toggle),
-  });
-  const about = h("p", { class: "text", id: "with-the-computer" },
-    "Scout cherchera dès que vous ouvrirez votre session, sans fenêtre à garder ouverte.");
-  fill(withTheComputer,
-    title,
-    h("label", { class: "with-computer" }, toggle, h("span", {}, "Démarrer Scout avec l'ordinateur")),
-    about,
-  );
-}
-
-async function changeAutostart(toggle) {
-  const enabled = toggle.checked;
-  const body = { enabled };
-  const done = await attempt(toggle, () => api("/autostart", { method: "PUT", body }));
-  if (!done) toggle.checked = !enabled;
+async function showSwitches() {
+  const lines = await switches(["/autostart", "/notices", "/updates"]);
+  if (lines.length) fill(onThisComputer, h("h2", {}, "Sur cet ordinateur"), lines);
 }
 
 // --- The last passes -------------------------------------------------------------------------
@@ -397,10 +368,27 @@ function lasted(milliseconds) {
   return `${Math.floor(minutes / 60)}\u00a0h\u00a0${String(minutes % 60).padStart(2, "0")}`;
 }
 
+// --- Its version -----------------------------------------------------------------------------
+
+const ORIGIN = "https://github.com/G-RELIQUET/Scout"; // shown, never opened
+
+const version = part(
+  h("section"),
+  ({ version, newer }) => [version, newer],
+  ([version, newer]) => [
+    newer && h("h2", {}, `La version ${newer} de Scout est prête`),
+    newer && h("p", { class: "text" },
+      "Pour l'installer, écrivez à Claude Code\u00a0: «\u00a0Mets à jour Scout depuis ", ORIGIN,
+      "\u00a0». Vos données sont conservées."),
+    h("p", { class: "small soft" }, `Version ${version} de Scout`),
+    h("p", { class: "small" }, link("/bienvenue", "Revoir les premiers pas")),
+  ],
+);
+
 // --- The page ----------------------------------------------------------------------------------
 
 function update(status) {
-  const parts = [sign, headline, details, remedy, way, problems, plan, passes];
+  const parts = [sign, headline, details, remedy, way, problems, plan, passes, version];
   for (const one of parts) one.show(status);
   showButtons(status);
   tell(status);
@@ -421,12 +409,12 @@ start(async (main) => {
     ),
     problems.element,
     plan.element,
-    withTheComputer,
+    onThisComputer,
     passes.element,
-    h("p", { class: "small soft" }, `Version ${status.version} de Scout`),
+    version.element,
     told,
   );
   update(status);
   onStatus(update);
-  showAutostart();
+  showSwitches();
 });

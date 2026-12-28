@@ -166,17 +166,17 @@ Ajouté le 27 décembre 2026, entre les jalons 7 et 8.
 - un bien écarté pour une autre raison que son prix n'y revient jamais ;
 - une question à laquelle on a répondu n'est plus posée.
 
-La notification sur l'ordinateur vient avec le jalon 8.
+Une notification sur l'ordinateur s'y ajoute avec le jalon 8, si on l'allume dans « État ».
 
 ## Jalon 8. Version 1.0
 
 **Contenu**
 
 - Dans « Suivi » : un cœur, et deux étapes de plus, « À visiter » et « Offre faite ».
-- Une seule commande, `scout start`, lance Scout et son tableau de bord, sans fenêtre à garder ouverte. Démarrage avec l'ordinateur, mise à jour.
-- Premier lancement guidé, connexion à Claude comprise.
+- Une seule commande, `scout start`, lance Scout et son tableau de bord, sans fenêtre à garder ouverte. Démarrage avec l'ordinateur. Une version plus récente est signalée, jamais installée toute seule.
+- Premier lancement guidé : quatre étapes, cochées toutes seules, de Claude aux notifications.
 - Extension publiée dans les boutiques de Chrome et de Firefox.
-- Notification système, baisses de prix comprises, et guide utilisateur.
+- Notification sur l'ordinateur, baisses de prix comprises, éteinte tant qu'on ne la demande pas. Guide utilisateur.
 - Audit de sécurité et avis d'un juriste sur la collecte.
 
 **Fini quand** une personne sans connaissance technique installe Scout, le connecte à Claude et voit ses premières annonces, seule.

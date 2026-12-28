@@ -95,6 +95,7 @@ Traduisez le résultat en langage courant, sans montrer le texte brut. Un champ 
 | Champ | Sens |
 |---|---|
 | `claude` | `found` : la commande `claude` existe. `signed_in` : quelqu'un est connecté. `plan` : son abonnement, vide s'il n'en a pas |
+| `newer` | Une version plus récente est publiée : proposez-lui de [mettre à jour](#mettre-à-jour). `null` : rien de plus récent, à sa connaissance |
 | `gauge` | Consommation Claude sur 5 heures et sur la semaine, avec l'heure de remise à zéro. Elle porte sur tout le compte, pas seulement sur Scout |
 | `permission` | `go` : Scout peut travailler. `no_claude` : Scout tourne, mais n'appelle pas Claude. `stop` : la limite est atteinte et Scout attend la remise à zéro, ce n'est pas une panne |
 | `problems` | Ce qui reste à régler, avec le geste à faire |
@@ -126,7 +127,7 @@ Un problème à la fois, puis retour à l'étape 4.
 
 1. Dites en deux ou trois phrases ce qui marche, où en est sa consommation et ce que Scout fait aujourd'hui.
 2. Laissez-lui trois repères : `scout status` pour savoir où il en est, « Mets à jour Scout depuis https://github.com/G-RELIQUET/Scout » et « Désinstalle Scout en suivant https://github.com/G-RELIQUET/Scout ».
-3. Si elle veut commencer : `scout start`. Vous pouvez le lancer vous-même, avec son accord. Le tableau de bord s'ouvre dans son navigateur, où elle décrit sa recherche, et Scout continue une fois votre session fermée. `scout stop` l'arrête. Demandez-lui si Scout doit démarrer avec l'ordinateur : oui, lancez `scout autostart on`.
+3. Si elle veut commencer : `scout start`. Vous pouvez le lancer vous-même, avec son accord. Le tableau de bord s'ouvre dans son navigateur, « Commencer » la guide en quatre étapes, et Scout continue une fois votre session fermée. `scout stop` l'arrête. Demandez-lui si Scout doit démarrer avec l'ordinateur : oui, lancez `scout autostart on`.
 4. Si elle demande Leboncoin, SeLoger, PAP ou Bien'ici : Scout n'ouvre jamais leurs pages. Leurs annonces arrivent par les alertes e-mail de ces sites, dans une boîte réservée à cela, ou par l'extension du navigateur. Tout se branche dans le tableau de bord, pages « Sources » et « Ajouter une annonce ». Les guides : [alertes](docs/guides/alertes.md), [extension](docs/guides/extension.md). Suivez-les avec elle, une étape à la fois. C'est chez Google et dans les réglages du navigateur que l'on se perd : demandez-lui ce qu'elle voit à l'écran, et rappelez-lui de ne vous donner aucun mot de passe.
 5. Si elle préfère d'abord regarder : `scout demo`, dans son terminal aussi, montre Scout sur des annonces inventées et ne laisse aucune trace.
 

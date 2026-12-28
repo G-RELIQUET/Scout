@@ -24,6 +24,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
+from scout import notify
 from scout.brain.calls import Asks, Brain, OnItsOwnLoop
 from scout.brain.guard import Guard
 from scout.brain.runtime import Claude
@@ -57,6 +58,7 @@ PAGES: Mapping[str, str] = {
     "/sources": "sources.html",
     "/etat": "status.html",
     "/ajouter": "add.html",
+    "/bienvenue": "welcome.html",
 }
 """One file per page, in ``STATIC``. They hold no data: ``base.js`` asks the API for it."""
 
@@ -261,6 +263,7 @@ def _run(
             vault=Keychain(),
             demo=demo,
             autostart=None if demo else Autostart(home),
+            show=None if demo else notify.show,
         )
         server = uvicorn.Server(
             uvicorn.Config(

@@ -31,6 +31,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from scout import notify
 from scout.brain.runtime import Reply
 from scout.core.autostart import Autostart
 from scout.core.clock import SystemClock
@@ -591,7 +592,8 @@ def test_the_tools_of_the_api(home, port, monkeypatch):
     assert tools.settings.dashboard.port == port
     assert tools.towns.named("Nantes")
     assert isinstance(tools.autostart, Autostart)
-    assert invented.autostart is None  # it leaves the computer alone
+    assert tools.show is notify.show
+    assert invented.autostart is invented.show is None  # it leaves the computer alone
     assert not tools.loop_is_running()
     with FolderLock(home.lock):
         assert tools.loop_is_running()

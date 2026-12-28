@@ -49,10 +49,13 @@ Sans la commande `claude`, l'ensemble occupe environ 160 Mo. Tout reste dans vot
 
 1. Dans [un terminal](#ouvrir-un-terminal), tapez `scout start`. Le tableau de bord s'ouvre dans votre navigateur.
 2. Vous pouvez fermer le terminal : Scout continue sans lui, jusqu'à ce que vous l'arrêtiez avec `scout stop` ou que vous éteigniez l'ordinateur. Pour qu'il revienne tout seul avec l'ordinateur, page « État », « Démarrer Scout avec l'ordinateur ».
-3. Dans « Ma recherche », écrivez ce que vous cherchez en une phrase, par exemple « maison avec jardin à 15 km de Nantes, 350 000 € maximum ». Claude remplit le formulaire, vous corrigez, vous enregistrez. Vous pouvez aussi le remplir vous-même : seuls le type de bien, le lieu et le budget sont indispensables.
-4. Scout part chercher. Les annonces arrivent une à une dans « Nouveautés », sous « Déjà en ligne » pour commencer. Claude lit celles qui peuvent convenir : la phrase qui les résume arrive un peu après elles.
+3. Cliquez sur « Commencer ». La page « Premiers pas » vous guide en quatre étapes : Claude, votre recherche, les alertes des grands sites, et ce que Scout fait sur votre ordinateur. Les deux premières suffisent. Chacune se coche toute seule, et vous pouvez y revenir depuis « État ».
+4. Dans « Ma recherche », écrivez ce que vous cherchez en une phrase, par exemple « maison avec jardin à 15 km de Nantes, 350 000 € maximum ». Claude remplit le formulaire, vous corrigez, vous enregistrez. Vous pouvez aussi le remplir vous-même : seuls le type de bien, le lieu et le budget sont indispensables.
+5. Scout part chercher. Les annonces arrivent une à une dans « Nouveautés », sous « Déjà en ligne » pour commencer. Claude lit celles qui peuvent convenir : la phrase qui les résume arrive un peu après elles.
 
 Un nombre à côté de « Baisses », dans le menu : des biens qui vous intéressent coûtent moins qu'avant. Scout ne connaît que les prix vus depuis son installation : les premiers jours, cette page est vide.
+
+Pour savoir sans ouvrir Scout qu'un bien est arrivé ou qu'un prix a baissé, page « État », « Me prévenir des nouveautés ». Votre ordinateur affiche alors une notification, une par demi-heure au plus, jamais entre 22 h et 8 h. Quand Scout est en pause, il attend la reprise pour vous prévenir.
 
 Scout va lentement, pour ne gêner aucun site : trois secondes entre deux pages, 300 pages par site et par jour. Pour une grande zone, il lui faut donc plusieurs jours pour tout lire. Les nouvelles annonces, elles, passent en premier.
 
@@ -122,6 +125,8 @@ Le seuil d'arrêt et le rythme des passages se règlent, si besoin, dans un fich
 > Mets à jour Scout depuis https://github.com/G-RELIQUET/Scout.
 
 Scout s'arrête le temps de la mise à jour, puis repart. Vos données sont conservées.
+
+Une fois par jour, dès que vous avez une recherche, Scout demande à GitHub, le site qui le distribue, si une version plus récente est publiée. GitHub voit alors l'adresse Internet de votre ordinateur, rien d'autre sur vous. La page « État » vous prévient, et rien ne s'installe tout seul. Pour couper cette vérification : même page, « Me signaler les nouvelles versions ».
 
 ## Désinstaller
 

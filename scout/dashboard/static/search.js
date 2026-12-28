@@ -699,7 +699,8 @@ function draw(main, page) {
       const isFirst = status === "running" && !lacks && !looked;
       if (!show(answer, isFirst && " La première fois, comptez quelques minutes.")) return;
       const news = path("/", { search: page.searches.length > 1 ? page.current.id : null });
-      fill(after, link(news, "Voir les nouveautés"));
+      const goOn = isFirst && link("/bienvenue", "Continuer les premiers pas");
+      fill(after, link(news, "Voir les nouveautés"), goOn);
     } catch {
       show(); // it is saved, and the top bar says that the dashboard no longer answers
     }

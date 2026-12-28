@@ -133,6 +133,9 @@ def test_a_first_day_in_a_narrow_window_and_without_a_mouse(page):
     with demonstration(blank=True) as (address, _):
         page.size(375, 740)
         page.go(address)
+        page.tab_to("Commencer")
+        page.press("Enter")
+        page.wait_for("Bienvenue")
         page.tab_to("Décrire ma recherche")
         page.press("Enter")
         page.wait_for("Quel bien ?")
@@ -264,7 +267,8 @@ def test_before_any_search_each_page_says_what_comes_first(page, store):
         for key in ("atlas", "comète")
     )
     said = {
-        "": ("Dites à Scout ce que vous cherchez", ["Décrire ma recherche"]),
+        "": ("Dites à Scout ce que vous cherchez", ["Commencer"]),
+        "bienvenue": ("Dites ce que vous cherchez", ["Décrire ma recherche"]),
         "suivi": ("Vous ne suivez encore aucun bien", ["Décrire ma recherche"]),
         "etat": ("Scout est en marche, mais ne cherche rien.", ["Régler ma recherche"]),
         "sources": (
@@ -2289,6 +2293,9 @@ def test_nothing_that_the_user_or_claude_writes_is_too_wide(page, store, brain, 
 def test_the_demonstration_understands_a_simple_sentence(page):
     with demonstration(blank=True) as (address, _):
         page.go(address)
+        page.tab_to("Commencer")
+        page.press("Enter")
+        page.wait_for("Bienvenue")
         page.tab_to("Décrire ma recherche")
         page.press("Enter")
         page.wait_for("Que cherchez-vous ?")

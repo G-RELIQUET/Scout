@@ -298,6 +298,15 @@ def test_status_believes_the_lock_more_than_the_last_sign_of_life(world, ran_bef
     assert data["problems"] == []
 
 
+def test_status_says_that_a_newer_version_is_out(world, home, ran_before, capsys):
+    assert show_json(capsys)["newer"] is None
+    Store.existing(home.database).updates.keep("99.1", START)
+    assert show_json(capsys)["newer"] == "99.1"
+    lines = show(capsys)
+    at = lines.index("Nouvelle version : 99.1. Pour l'installer, écrivez à Claude Code :")
+    assert "Mets à jour Scout depuis https://github.com/G-RELIQUET/Scout" in lines[at + 1]
+
+
 def test_status_says_what_the_loop_complains_about(world, ran_before, capsys):
     """Started from elsewhere, it may not find what is found from here."""
     missing = "Claude Code est introuvable sur cet ordinateur."
@@ -351,8 +360,12 @@ def test_status_names_every_task_in_french(world, ran_before, capsys, task):
             TaskName.MAILBOX: "boîte aux alertes",
             TaskName.CAPTURES: "annonces envoyées",
             TaskName.PUBLIC: "services publics",
+            TaskName.NOTICES: "notifications",
+            TaskName.UPDATES: "nouvelle version de Scout",
         }[task]
     )
+    world.snapshot = RUNNING
+    next_pass = line(show(capsys), "État : ")
     world.snapshot = replace(RUNNING, working_on=(task,))
     assert (
         line(show(capsys), "État : ")
@@ -363,6 +376,8 @@ def test_status_names_every_task_in_french(world, ran_before, capsys, task):
             TaskName.MAILBOX: "en marche, lecture de vos alertes en cours",
             TaskName.CAPTURES: "en marche, lecture de vos envois en cours",
             TaskName.PUBLIC: "en marche, services publics interrogés en ce moment",
+            TaskName.NOTICES: next_pass,  # over in a second: nobody needs to know
+            TaskName.UPDATES: next_pass,
         }[task]
     )
 
@@ -668,6 +683,7 @@ def test_status_for_programs(world, home, ran_before, capsys):
     data = json.loads(text)
     assert list(data) == [
         "version",
+        "newer",
         "home",
         "loop",
         "claude",

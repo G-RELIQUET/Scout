@@ -1,6 +1,7 @@
-"""Rules for every test: no network, no ``claude``, no keychain, never the user's own data.
+"""Rules for every test: no network, no ``claude``, no keychain, nothing on the screen, never the
+user's own data.
 
-The first three are set once for the whole run, before any test is collected.
+The first four are set once for the whole run, before any test is collected.
 ``pytest.fail`` is not an ``Exception``: no ``except Exception`` can hide it.
 """
 
@@ -26,6 +27,9 @@ _start_process = subprocess.Popen.__init__
 
 RUNNERS = {"sh", "bash", "zsh", "dash", "cmd", "powershell", "env", "nohup", "time", "xargs"}
 """Programs that start the one they are given."""
+
+SHOWS = {"osascript", "notify-send", "powershell"}
+"""What puts a notice of Scout on the screen: see scout/notify.py."""
 
 STOPS = {
     signal.Signals[name]: signal.default_int_handler if name == "SIGINT" else signal.SIG_DFL
@@ -95,6 +99,8 @@ def _checked_process(self: subprocess.Popen, args: Any, *rest: Any, **options: A
         )
     if forbidden:
         pytest.fail("a test tried to run the real claude command")
+    if Path(program).stem.lower() in SHOWS and "SCOUT_NOTICE" in (options.get("env") or {}):
+        pytest.fail("a test tried to show a real notice")
     _start_process(self, args, *rest, **options)
 
 

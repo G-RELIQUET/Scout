@@ -29,9 +29,10 @@ La recherche et la présentation sont deux processus. L'un peut s'arrêter ou pl
 | `scout/core` | Critères, annonce, bien, réglages, emplacements des fichiers, verrou, communes et distances, retrait des coordonnées, trousseau, grands portails et sites fermés. Aucun accès au réseau | Rien de Scout |
 | `scout/store` | Schéma, migrations, lectures et écritures | `core` |
 | `scout/brain` | Commande `claude`, jauge, format et contrôle des réponses | `core`, `store` |
-| `scout/search` | Boucle, étapes, sources, agences locales, regroupement, alertes e-mail, envois de l'utilisateur, données publiques | `core`, `store`, `brain` |
-| `scout/dashboard` | API locale, pages, réception de ce que l'utilisateur envoie | `core`, `store`, `brain` |
+| `scout/search` | Boucle, étapes, sources, agences locales, regroupement, alertes e-mail, envois de l'utilisateur, données publiques | `core`, `store`, `brain`, `notify` |
+| `scout/dashboard` | API locale, pages, réception de ce que l'utilisateur envoie | `core`, `store`, `brain`, `notify` |
 | `scout/extension/` | Extension du navigateur : envoie à Scout, d'un clic, la page affichée. Aucun code Python | Rien |
+| `scout/notify.py` | Affiche quelques mots à l'écran, avec le programme prévu par chaque système | `core` |
 | `scout/start.py` | Lance les deux moitiés en arrière-plan, relance celle qui tombe, les arrête | `core` |
 | `scout/cli.py`, `scout/demo/` | Commandes et démonstration : lancent une moitié ou l'autre | Tout |
 
@@ -347,6 +348,19 @@ Pages en HTML, CSS et JavaScript sans étape de compilation : on modifie un fich
 Un fichier, `start.on`, dit que Scout doit tourner, et le surveillant le regarde deux fois par seconde. `scout stop` l'efface : cela marche même quand le disque est plein, et même si le surveillant n'a pas fini de démarrer. Retaper `scout start` le touche : une moitié qui attendait est alors relancée aussitôt. Les deux moitiés lisent un tuyau que lui seul tient : quand il s'arrête, ou s'il est tué, ce tuyau se ferme et elles s'arrêtent proprement.
 
 Démarrer avec l'ordinateur tient en un petit fichier (macOS, Linux) ou en une ligne du registre (Windows), pour cet utilisateur seulement (`scout/core/autostart.py`). Aucun droit d'administrateur n'est demandé. Il contient le chemin de ce Scout et de ses données : si l'un des deux change de place, la page « État » montre l'interrupteur éteint.
+
+## Les notifications
+
+Éteintes par défaut. Allumées dans « État », elles disent sur l'écran combien de biens sont arrivés et combien de prix ont baissé. Un essai s'affiche aussitôt.
+
+- **Quoi.** Les biens de l'onglet « Nouvelles » encore à trier, et les baisses que l'utilisateur n'a pas vues. Chaque bien et chaque baisse sont annoncés une seule fois (`scout/store/notices.py`), et un bien nouveau dont le prix a baissé compte pour une baisse. Ne sont pas annoncés : ce qui est arrivé avant qu'on les allume, un bien envoyé ou déjà trié par l'utilisateur, et un bien connu qui revient sous un autre numéro.
+- **Quand.** Une par demi-heure au plus, entre 8 h et 22 h (`scout/search/steps/telling.py`). Un bien attend une heure au plus que sa page soit ouverte, puis lue par Claude : l'un ou l'autre l'écartera peut-être. Pendant une pause, rien n'est annoncé : tout l'est à la reprise.
+- **Comment.** Avec ce que chaque système a déjà (`scout/notify.py`) : `osascript` sur macOS, PowerShell sur Windows, `notify-send` sur Linux. Rien ne quitte l'ordinateur. Le texte ne nomme ni ville, ni prix, ni bien : il peut s'afficher sur un écran verrouillé.
+- **Limites.** macOS et Windows ne disent pas quand ils gardent une notification pour eux : la page explique où l'autoriser. Un refus que Scout entend est montré dans « État », et sa raison notée dans le journal. Sur macOS, un clic dessus ouvre « Éditeur de script », pas Scout. Windows et Linux n'ont pas été essayés en vrai.
+
+## Les nouvelles versions
+
+Une fois par jour, tant qu'une recherche est active, Scout demande à GitHub quelle version est publiée (`scout/search/steps/updating.py`). Si elle est plus récente, la page « État » et `scout status` le disent, avec la phrase à écrire à Claude Code. Rien n'est téléchargé ni installé tout seul. GitHub voit l'adresse Internet de l'ordinateur et le numéro de version de Scout, comme tous les sites que Scout visite. Un essai qui échoue n'est pas une panne : il est noté dans le journal, et recommencé une heure plus tard. L'interrupteur est dans « État ».
 
 ## Réglages techniques
 
