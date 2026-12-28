@@ -8,4 +8,4 @@ Two independent halves, linked only by the database:
 They never import each other. See docs/architecture.md.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.9.0"

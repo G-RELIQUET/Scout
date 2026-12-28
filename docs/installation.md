@@ -191,10 +191,10 @@ Vous pouvez aussi ouvrir un [ticket](https://github.com/G-RELIQUET/Scout/issues)
    ```
 
 3. **Fermez ce terminal et ouvrez-en un autre.** Il connaîtra `uv`.
-4. **Installez Scout.** La ligne est la même partout :
+4. **Installez Scout.** La ligne est la même partout, et prend toujours la dernière version publiée :
 
    ```sh
-   uv tool install --reinstall --managed-python --python 3.13 "scout-immo @ https://github.com/G-RELIQUET/Scout/archive/refs/heads/main.zip"
+   uv tool install --reinstall --managed-python --python 3.13 "scout-immo @ https://github.com/G-RELIQUET/Scout/releases/latest/download/scout.zip"
    ```
 
    Ne tapez pas `pip install scout` : ce nom appartient à un autre projet.

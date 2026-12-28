@@ -1,0 +1,37 @@
+# What people install: one file, at an address that never changes, added to each published version.
+# See « Publier une version » in CONTRIBUTING.md.
+name: Version publiée
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  package:
+    name: Joindre scout.zip
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # to add the file. Only for a version that a maintainer has published
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Else every Scout would believe for ever that a newer version is waiting.
+      - name: Vérifier que le code porte ce numéro
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' scout/__init__.py)
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::La version s'appelle « $TAG », le code dit « $version » : il faut « v$version »."
+            exit 1
+          fi
+      - name: Préparer le fichier
+        run: git archive --format=zip --prefix=scout/ --output=scout.zip HEAD
+      - name: Le joindre à la version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" scout.zip --clobber --repo "$GITHUB_REPOSITORY"

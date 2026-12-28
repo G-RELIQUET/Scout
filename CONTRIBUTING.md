@@ -50,6 +50,16 @@ Une partie des tests ouvre les pages dans un vrai navigateur, sans fenêtre. Il 
 
 `main` est la version publique : elle doit toujours marcher, et personne n'y écrit directement. Les branches `jalon-1`, `jalon-2-3` et suivantes portent le travail en cours des mainteneurs.
 
+## Publier une version
+
+Pour les mainteneurs. Scout s'installe depuis la dernière version publiée, jamais depuis `main`.
+
+1. Dans la même demande de fusion, donnez le nouveau numéro à `scout/__init__.py` et à `scout/extension/manifest.json`. Fusionnez-la dans `main` une fois les tests verts.
+2. Sur GitHub, « Releases », « Draft a new release ». Créez sur `main` l'étiquette `v` suivie du numéro (`v1.2.0`), écrivez ce qui change. Laissez « Set as a pre-release » décochée : une préversion n'est proposée à personne, et l'installation ne la trouve pas. Puis « Publish release ».
+3. Dans « Actions », attendez que « Version publiée » soit verte : elle joint `scout.zip`, le fichier que tout le monde installe. Rouge, elle dit pourquoi. Tant qu'elle n'a pas fini, personne ne peut installer Scout.
+
+Chaque Scout regarde une fois par jour, et le dit à son utilisateur le lendemain au plus tard.
+
 ## Code
 
 - Python 3.11 ou plus récent. Code et noms en anglais, interface et documentation en français.

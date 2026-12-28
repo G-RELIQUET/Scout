@@ -68,20 +68,20 @@ Si votre session refuse une commande de ce guide, ne contournez pas le refus. Ex
 
 Votre session ne connaît pas encore les commandes qui viennent d'être installées. Jusqu'à la fin, appelez-les par leur chemin complet : `~/.local/bin/uv` et `~/.local/bin/scout` (Windows : `$HOME\.local\bin\uv.exe` et `$HOME\.local\bin\scout.exe`).
 
-**Scout.** La même commande installe, met à jour et répare, sur les trois systèmes. Elle ne demande ni `git`, ni copie du dépôt :
+**Scout.** La même commande installe, met à jour et répare, sur les trois systèmes. Elle prend la dernière version publiée, sans `git` ni copie du dépôt :
 
 ```sh
-uv tool install --reinstall --managed-python --python 3.13 "scout-immo @ https://github.com/G-RELIQUET/Scout/archive/refs/heads/main.zip"
+uv tool install --reinstall --managed-python --python 3.13 "scout-immo @ https://github.com/G-RELIQUET/Scout/releases/latest/download/scout.zip"
 ```
 
-Gardez `--reinstall`. Sans lui, comme avec `uv tool upgrade`, `uv` répond que tout est à jour tant que le numéro de version n'a pas bougé, même si le code a changé.
+Gardez `--reinstall`. L'adresse est la même pour toutes les versions : sans lui, `uv` peut répondre que tout est à jour.
 
 | Message de `uv` | Que faire |
 |---|---|
 | `is not on your PATH` | Rien pour l'instant : l'étape 4 le vérifie |
 | `unexpected argument '--managed-python'` | `uv` est trop ancien. Proposez `uv self update` ou, s'il refuse, une mise à jour par l'outil qui l'a installé (Homebrew, winget) |
 | `Executable already exists: scout` | Un autre programme porte ce nom. `--force` le remplacerait : jamais sans l'accord de la personne |
-| `Failed to download` | Réseau coupé ou filtré. Une version déjà installée marche toujours. Réessayez plus tard |
+| `Failed to download` | Réseau coupé ou filtré. Une version déjà installée marche toujours. Réessayez plus tard. Avec `404`, une version vient d'être publiée et son fichier n'est pas encore prêt : attendez cinq minutes |
 | Un conseil qui contient `uv tool install scout-immo` | Ne le suivez pas : sans l'adresse, `uv` chercherait sur PyPI. Reprenez la commande ci-dessus |
 
 ### Étape 4. Vérifier

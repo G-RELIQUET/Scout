@@ -85,6 +85,7 @@ En contrepartie, Scout ne travaille que si l'ordinateur est allumé et votre ses
 | D27 | Baisses de prix | Une page et un nombre dans le menu. Le prix est suivi par bien, même remis en vente sous une autre annonce ou vendu par une autre agence. Dans le doute, Scout demande ([détails](architecture.md#les-baisses-de-prix)) | Validé |
 | D28 | Suivi d'un bien | Six étapes : à contacter, à visiter, visite prévue, visité, offre faite, sans suite. Un cœur en plus, qui va avec n'importe laquelle | Validé |
 | D29 | Lancement | Une commande, `scout start`, lance tout sans fenêtre à garder ouverte. Scout démarre avec l'ordinateur si on le lui demande. La clé du tableau de bord reste la même, pour qu'un favori marche toujours : risque accepté sur un ordinateur partagé ([détails](architecture.md#lancement)) | Validé |
+| D30 | Versions | On installe la dernière version publiée, jamais l'état de `main`. Scout dit qu'une version plus récente existe, sans l'installer. ([détails](../CONTRIBUTING.md#publier-une-version)) | Validé |
 
 Conséquence de D1 : aucun accord particulier n'est demandé aux contributeurs. Signer ses commits suffit.
 
