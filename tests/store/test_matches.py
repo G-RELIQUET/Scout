@@ -93,7 +93,7 @@ def test_what_was_read_is_weighed_the_news_first(store, search, add):
 def test_what_the_user_no_longer_wants_is_not_weighed(store, search, add, choice):
     home = add()
     store.decisions.save(home, Decision(choice=choice, decided_at=LATER))
-    wanted = choice in (Choice.TO_CONTACT, Choice.VISIT_PLANNED, Choice.VISITED)
+    wanted = choice not in (Choice.DISCARDED, Choice.GIVEN_UP)
     assert store.matches.unweighed(search, 100) == ([home] if wanted else [])
 
 

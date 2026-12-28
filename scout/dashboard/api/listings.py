@@ -8,7 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 
 from scout.core.criteria import CRITERIA, Search
-from scout.core.decision import Choice
+from scout.core.decision import KEPT_CHOICES, Choice
 from scout.core.french import bare
 from scout.core.geo import Towns
 from scout.core.home import as_one
@@ -60,7 +60,7 @@ from scout.store.listings import OUT_OF_SIGHT
 router = APIRouter(dependencies=[Depends(after_the_decisions)])
 PAGE = 30
 _DOUBTS = 10
-_FOLLOWED = (Choice.TO_CONTACT, Choice.VISIT_PLANNED, Choice.VISITED, Choice.GIVEN_UP)
+_FOLLOWED = (*KEPT_CHOICES, Choice.GIVEN_UP)
 _OUTCOMES = {
     Outcome.KEPT: "retenue",
     Outcome.TO_CHECK: "à vérifier",
@@ -171,9 +171,11 @@ def estate(tools: Using, estate_id: Id, search_id: Chosen = None) -> EstatePage:
 def tracked(
     tools: Using,
     choice: Annotated[list[Choice], Query()] = _FOLLOWED,
+    loved: bool = False,
     offset: Offset = 0,
 ) -> Tracked:
-    """``PAGE`` properties at a time, among those that the user sorted this way.
+    """``PAGE`` properties at a time, among those that the user sorted this way. ``loved``: only
+    those with a heart.
 
     ``discarded`` only when asked for: to undo.
     """
@@ -183,9 +185,10 @@ def tracked(
     return Tracked(
         estates=[
             _card(tools, _tidy(estate, tools.towns), sites, None, _drawer(estate, active), times)
-            for estate in board.decided(choice, limit=PAGE, offset=offset)
+            for estate in board.decided(choice, loved=loved, limit=PAGE, offset=offset)
         ],
         counts=board.choices(),
+        loved=board.hearts(),
     )
 
 

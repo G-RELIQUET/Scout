@@ -100,6 +100,10 @@
     outline-offset: -5px;
   }
 }
+.album > .heart {
+  top: var(--s4);
+  right: var(--s4);
+}
 .album.none {
   & .photo {
     aspect-ratio: auto;
@@ -342,6 +346,7 @@
   font-variant-numeric: lining-nums tabular-nums;
 
   & p { margin: 0; }
+  & .asked { overflow-x: clip; } /* where the words are before they move back counts too */
   /* The words follow the point, without ever leaving the line. */
   & .asked span {
     display: inline-block;

@@ -80,6 +80,7 @@ class DecisionSent(Sent):
     reason: Refusal | None
     reason_label: str | None
     note: str
+    loved: bool
     decided_at: datetime
 
 
@@ -198,6 +199,7 @@ class Inbox(Sent):
 class Tracked(Sent):
     estates: list[EstateCard]  # the last sorted first
     counts: dict[Choice, int]  # of every choice, those not asked for included
+    loved: int  # how many have a heart, whatever their choice
 
 
 class FactLine(Sent):
@@ -377,6 +379,7 @@ class DecisionReceived(Received):
     choice: Choice
     reason: Refusal | None = None  # only with ``discarded``
     note: str | None = Field(None, max_length=5000)  # None: the note stays as it is
+    loved: bool | None = None  # a heart. None: as it is
 
 
 # --- The search -----------------------------------------------------------------

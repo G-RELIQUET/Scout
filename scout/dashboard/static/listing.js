@@ -8,8 +8,8 @@ import {
   once, onOthers, outside, path, percent, problem, reload, start, tellOthers, write,
 } from "/static/base.js";
 import {
-  cameFrom, draft, estateAddress, figures, lowered, mainReasons, meets, named, origin, photo,
-  price, queue, reasonList, REFUSALS, sign, stepField, troubles, whereItIs,
+  beats, cameFrom, draft, estateAddress, figures, heartOf, lowered, mainReasons, meets, named,
+  origin, photo, price, queue, reasonList, REFUSALS, sign, stepField, troubles, whereItIs,
 } from "/static/estate.js";
 
 const VERDICTS = {
@@ -58,7 +58,7 @@ async function render(main) {
   fill(main,
     goBack("small back"),
     h("div", { class: "sheet" },
-      album(photos, card),
+      withHeart(album(photos, card), card),
       fill(side,
         h("div", { class: "stack" },
           h("h1", {}, card.title),
@@ -217,7 +217,9 @@ const toTheOthers = ({ length }) =>
 
 // --- The choice ---
 
-let decision = null; // on the server: { choice, reason, note }, or null when not sorted yet
+let decision = null; // on the server: { choice, reason, note, loved }, null when not sorted yet
+let wish; // the last choice asked for, null to sort again. Undefined once the server has it
+let heart = null; // on the photo
 let drawer = null; // where it waits to be sorted, or would
 
 // Closed at once, this page is not there for the answer: the other tabs hear of its note now.
@@ -232,7 +234,8 @@ async function save(wanted) {
   const address = `/estates/${id}/decision`;
   const text = typed.get();
   if (wanted) {
-    const body = { choice: wanted.choice, reason: wanted.reason, note: text ?? undefined };
+    const { choice, reason, loved } = wanted;
+    const body = { choice, reason, loved, note: text ?? undefined };
     decision = await api(address, { method: "PUT", body, keepalive: true });
     if (text !== null) savedAt = new Date();
     if (typed.get() === text) typed.clear(); // else more was typed meanwhile
@@ -241,8 +244,8 @@ async function save(wanted) {
     await api(address, { method: "DELETE", keepalive: true });
     decision = null;
   }
-  const { choice, reason, note } = decision ?? {};
-  tellOthers({ id, wanted: choice ? { choice, reason } : null, note });
+  const { choice, reason, loved, note } = decision ?? {};
+  tellOthers({ id, wanted: choice ? { choice, reason, loved } : null, note });
   if (decision && decision.id !== id) moveTo({ id: decision.id, decision });
 }
 
@@ -253,6 +256,7 @@ onOthers((news) => {
   decision = news.wanted && { ...news.wanted, note: news.note };
   put(typed.get() ?? news.note ?? "");
   showChoice();
+  if (decision) fill(place); // what was said of the heart may be over
 });
 
 async function decide(button, wanted) {
@@ -260,9 +264,38 @@ async function decide(button, wanted) {
     save(wanted).catch(() => {});
     tellOthers({ id, wanted, note: typed.get() ?? decision?.note });
   };
-  await attempt(button, () => inTurn(() => save(wanted), id, leave));
+  wish = wanted;
+  showHeart();
+  const done = await attempt(button, () => inTurn(() => save(wanted), id, leave));
+  if (wish === wanted) wish = undefined; // else another click came since
   showChoice();
   showNote();
+  return done;
+}
+
+function withHeart(album, card) {
+  heart = heartOf(card, async () => {
+    const loved = !wished()?.loved;
+    if (await keepOn({ loved })) fill(place, beats(loved));
+  });
+  album.append(heart);
+  return album;
+}
+
+/** What the user has chosen, whether the server has it already or not. */
+const wished = () => (wish === undefined ? decision : wish);
+
+/** A step goes with the heart, and a heart with the step: `next` changes one of them. */
+const keepOn = (next) => {
+  const { choice, loved = false } = wished() ?? {};
+  return decide(null, { choice: choice ?? "to_contact", loved, ...next });
+};
+
+/** A property that was discarded has none: it has to be kept first. */
+function showHeart() {
+  if (!heart) return; // the page is not drawn yet
+  heart.hidden = wished()?.choice === "discarded";
+  heart.beat(wished()?.loved);
 }
 
 const about = { class: "choice", role: "group", "aria-label": "Votre choix", tabindex: -1 };
@@ -274,7 +307,7 @@ const ACTIONS = {
   open: () => [keep(), action(null, "not_met", "Écarter", { choice: "discarded" })],
   kept: () => [
     h("div", { class: "spread" }, h("p", { tabindex: -1 }, icon("met"), "Gardé"), back()),
-    stepField("Étape", decision.choice, ({ target }) => decide(null, { choice: target.value })),
+    stepField("Étape", decision.choice, ({ target }) => keepOn({ choice: target.value })),
   ],
   discarded: () => [
     h("div", { class: "spread" },
@@ -305,6 +338,7 @@ function showChoice() {
     fill(choice, ACTIONS[kind]());
     if (inside) (choice.querySelector("[tabindex]") ?? choice).focus();
   }
+  showHeart();
   const known = drawer && !before; // the user comes from there
   if (before !== kind) fill(place, kind === "open" && !known && whereItIs(drawer));
   const step = choice.querySelector("select");

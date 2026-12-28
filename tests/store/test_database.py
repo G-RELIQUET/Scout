@@ -12,10 +12,12 @@ from types import SimpleNamespace
 
 import pytest
 
+from scout.core.decision import Choice, Decision, Refusal
 from scout.core.errors import StoreError
 from scout.core.pairs import Comparison, Judge, Likeness
 from scout.store import Store
 from scout.store.database import MIGRATIONS, Database, is_empty, is_outdated, upgrade
+from scout.store.decisions import read_decision
 from tests.fakes import START
 
 ROOT = Path(__file__).parents[2]
@@ -121,6 +123,27 @@ def test_new_migrations_follow_a_copy_of_the_data(database, path, steps):
     assert look(path, "PRAGMA user_version") == [(3,)]
     assert look(copy, "SELECT n FROM counter") == [(7,)]
     assert look(copy, "PRAGMA user_version") == [(1,)]
+
+
+def test_the_choices_and_the_notes_of_before_are_still_there(path, tmp_path):
+    """What the user had sorted before there were hearts, and the steps that came with them."""
+    before = tmp_path / "before"
+    before.mkdir()
+    for file in MIGRATIONS.glob("000[1-7]_*.sql"):
+        shutil.copy(file, before)
+    upgrade(path, before)
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("INSERT INTO properties (id, created_at) VALUES (1, ''), (2, '')")
+        connection.executemany(
+            "INSERT INTO decisions VALUES (?, ?, ?, ?, '2026-12-23T09:00:00Z')",
+            [(1, "visit_planned", None, "Mardi, 18 h."), (2, "discarded", "price", "")],
+        )
+        connection.commit()
+    upgrade(path)
+    planned = Decision(choice=Choice.VISIT_PLANNED, decided_at=START, note="Mardi, 18 h.")
+    refused = Decision(choice=Choice.DISCARDED, decided_at=START, reason=Refusal.PRICE)
+    with Database(path).read() as connection:
+        assert [read_decision(connection, home) for home in (1, 2)] == [planned, refused]
 
 
 @pytest.mark.parametrize("end", ["", ";", "; -- the end;", ";\n-- the end\n"])

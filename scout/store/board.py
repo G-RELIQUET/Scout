@@ -5,7 +5,7 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from scout.core.decision import Choice, Decision
+from scout.core.decision import KEPT_CHOICES, Choice, Decision
 from scout.core.home import as_one, in_order
 from scout.core.listing import Listing
 from scout.core.verdict import Outcome, Verdict
@@ -73,7 +73,6 @@ _INBOX = f"""
     WHERE m.search_id = ? AND m.property_id NOT IN (SELECT property_id FROM decisions)
 """  # noqa: S608, only names from this program
 
-_FOLLOWED = (Choice.TO_CONTACT, Choice.VISIT_PLANNED, Choice.VISITED)
 _IN_SIGHT = f"""
     WITH online AS (
         SELECT property_id, min(first_seen_at) AS arrived_at
@@ -81,7 +80,7 @@ _IN_SIGHT = f"""
     )
     SELECT property_id FROM (
         SELECT property_id, 0 AS place, decided_at AS moment
-        FROM decisions WHERE choice IN ({", ".join("?" * len(_FOLLOWED))})
+        FROM decisions WHERE choice IN ({", ".join("?" * len(KEPT_CHOICES))})
         UNION ALL
         SELECT m.property_id, iif(m.outcome = '{Outcome.KEPT}', 1, 2), online.arrived_at
         FROM matches AS m JOIN online USING (property_id)
@@ -144,14 +143,20 @@ class Board:
             )
 
     def decided(
-        self, choices: Collection[Choice], *, limit: int = 30, offset: int = 0
+        self,
+        choices: Collection[Choice],
+        *,
+        loved: bool = False,
+        limit: int = 30,
+        offset: int = 0,
     ) -> list[Estate]:
-        """Properties the user sorted this way, the last sorted ahead. Withdrawn ones included."""
+        """Properties the user sorted this way, the last sorted ahead. Withdrawn ones included.
+        ``loved``: only those with a heart."""
         with self._database.read() as connection:
             rows = connection.execute(
                 f"SELECT property_id FROM decisions WHERE choice IN ({_marks(choices)})"  # noqa: S608
-                " ORDER BY decided_at DESC, property_id DESC LIMIT ? OFFSET ?",
-                (*choices, limit, offset),
+                " AND loved >= ? ORDER BY decided_at DESC, property_id DESC LIMIT ? OFFSET ?",
+                (*choices, loved, limit, offset),
             ).fetchall()
             return [_estate(connection, row["property_id"]) for row in rows]
 
@@ -160,6 +165,11 @@ class Board:
         with self._database.read() as connection:
             rows = connection.execute("SELECT choice, count(*) FROM decisions GROUP BY choice")
             return dict.fromkeys(Choice, 0) | {Choice(name): count for name, count in rows}
+
+    def hearts(self) -> int:
+        """How many properties have one, whatever their step."""
+        with self._database.read() as connection:
+            return connection.execute("SELECT count(*) FROM decisions WHERE loved").fetchone()[0]
 
     def estate(self, property_id: int) -> Estate | None:
         """This property, or the one that shows its home now: ``id`` says which."""
@@ -173,7 +183,7 @@ class Board:
         The last to come first."""
         with self._database.read() as connection:
             rows = connection.execute(
-                f"{_IN_SIGHT} LIMIT ? OFFSET ?", (*_FOLLOWED, limit, offset)
+                f"{_IN_SIGHT} LIMIT ? OFFSET ?", (*KEPT_CHOICES, limit, offset)
             ).fetchall()
             return [_listings(connection, row["property_id"]) for row in rows]
 

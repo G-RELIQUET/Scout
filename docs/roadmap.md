@@ -13,7 +13,7 @@ Chaque jalon livre quelque chose d'utilisable et se termine par une validation.
 | 6. Couverture maximale | Dix-sept réseaux, les agences locales, doublons regroupés | Écrit, en essai |
 | 7. Données publiques | Prix du marché, risques, temps de trajet, carte | Écrit, en essai |
 | Baisses de prix | Les biens qui coûtent moins qu'avant, même remis en vente | Écrit, en essai |
-| 8. Version 1.0 | Installation sans terminal | À venir |
+| 8. Version 1.0 | Installation sans terminal | En cours |
 
 ## Ordre et travail en parallèle
 
@@ -172,8 +172,8 @@ La notification sur l'ordinateur vient avec le jalon 8.
 
 **Contenu**
 
-- Installeurs macOS et Windows, si l'installation par Claude ne suffit pas.
-- Lancement au démarrage, mise à jour.
+- Dans « Suivi » : un cœur, et deux étapes de plus, « À visiter » et « Offre faite ».
+- Une seule commande lance Scout et son tableau de bord. Lancement au démarrage, mise à jour.
 - Premier lancement guidé, connexion à Claude comprise.
 - Extension publiée dans les boutiques de Chrome et de Firefox.
 - Notification système, baisses de prix comprises, et guide utilisateur.
@@ -181,7 +181,9 @@ La notification sur l'ordinateur vient avec le jalon 8.
 
 **Fini quand** une personne sans connaissance technique installe Scout, le connecte à Claude et voit ses premières annonces, seule.
 
-À prévoir : un compte développeur Apple et un certificat Windows pour signer les installeurs, et des [frais d'inscription](https://developer.chrome.com/docs/webstore/register) à la boutique de Chrome.
+Scout s'installe par une phrase dans Claude Code. Un installeur à double-cliquer demanderait un compte Apple et un certificat Windows payants : il n'est pas prévu.
+
+À prévoir : des [frais d'inscription](https://developer.chrome.com/docs/webstore/register) à la boutique de Chrome.
 
 ## Après la 1.0
 

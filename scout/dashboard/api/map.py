@@ -5,7 +5,7 @@ from collections.abc import Iterator, Sequence
 from fastapi import APIRouter, Depends
 
 from scout.core.criteria import Level, Search, Within
-from scout.core.decision import Choice
+from scout.core.decision import KEPT_CHOICES
 from scout.core.french import in_short, number
 from scout.core.travel import BY, address_of
 from scout.dashboard.api import wording
@@ -17,8 +17,6 @@ from scout.store.board import Estate, Tab
 router = APIRouter(dependencies=[Depends(after_the_decisions)])
 MOST = 500
 """Homes on one map: beyond, nobody would tell them apart."""
-
-_FOLLOWED = (Choice.TO_CONTACT, Choice.VISIT_PLANNED, Choice.VISITED)
 
 
 @router.get("/map")
@@ -33,9 +31,9 @@ def on_the_map(tools: Using, search_id: Asked) -> MapSent:
         raise Unable(404, "Cette recherche n'existe plus. Choisissez-en une autre.")
     board = tools.store.board
     drawers = [board.inbox(search_id, tab, limit=MOST) for tab in (Tab.NEW, Tab.STOCK)]
-    chosen, counts = board.decided(_FOLLOWED, limit=MOST), board.choices()
+    chosen, counts = board.decided(KEPT_CHOICES, limit=MOST), board.choices()
     found = [estate for each in (chosen, *(one.estates for one in drawers)) for estate in each]
-    total = sum(one.total for one in drawers) + sum(counts[one] for one in _FOLLOWED)
+    total = sum(one.total for one in drawers) + sum(counts[one] for one in KEPT_CHOICES)
     homes = [home for estate in found[:MOST] if (home := _home(tools, estate, search_id))]
     return MapSent(
         homes=homes,

@@ -67,7 +67,7 @@ def test_an_opinion_needs_its_quote_unless_the_listing_says_nothing(database):
 
 def test_the_choice_of_the_user_protects_its_property(database):
     add_listing(database)
-    database.execute("INSERT INTO decisions VALUES (1, 'kept', NULL, '', ?)", (NOW,))
+    database.execute("INSERT INTO decisions VALUES (1, 'kept', NULL, '', ?, 0)", (NOW,))
     database.execute("DELETE FROM listings")
     with pytest.raises(sqlite3.IntegrityError):
         database.execute("DELETE FROM properties")

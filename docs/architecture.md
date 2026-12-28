@@ -305,7 +305,7 @@ La documentation annonce que `--bare`, qui ignore la connexion Claude.ai, devien
 | `facts` | Un fait par critère, sa citation et son origine : champ de l'annonce, texte lu par Claude, expression reconnue dans le texte, liste du site, données publiques |
 | `opinions` | Avis de Claude sur chaque souhait libre, avec les mots de l'annonce |
 | `matches` | Résultat d'un bien pour une recherche : verdict, note, raisons, phrase de Claude |
-| `decisions` | Choix de l'utilisateur : gardé, écarté et pourquoi, notes |
+| `decisions` | Choix de l'utilisateur : étape d'un bien gardé, écarté et pourquoi, cœur, notes |
 | `controls` | Demandes du tableau de bord à la boucle : pause, reprise (Scout repart aussitôt voir les sites), passage immédiat, recherche modifiée, essai de la boîte mail. Aucune ne lève l'arrêt à 80 % |
 | `loop_state` | Dernier signe de vie de la boucle, pause en cours et son motif, heure de reprise, dernière jauge lue, réglages suivis |
 | `runs` | Journal des passages : trouvées, nouvelles, ouvertes, erreurs |
@@ -323,7 +323,7 @@ Quand les critères changent, Scout recalcule les verdicts à partir des faits e
 | Page | Contenu | Jalon |
 |---|---|---|
 | Nouveautés | Annonces à trier, avec les raisons. Le jour le plus récent d'abord et, dans chaque jour, les mieux notées. Trois onglets : nouvelles, déjà en ligne au premier passage, écartées par Scout | 3 et 4 |
-| Suivi | Biens gardés : à contacter, visite prévue, visité, sans suite. Notes et baisses de prix | 3 |
+| Suivi | Biens gardés, étape par étape : à contacter, à visiter, visite prévue, visité, offre faite, sans suite. Coups de cœur, notes et baisses de prix | 3 et 8 |
 | Baisses de prix | Les biens qui coûtent moins qu'avant, le nombre de nouveaux dans le menu, et ceux dont Scout demande si c'est le même | 7 |
 | Ma recherche | Critères et niveaux, saisie par formulaire, puis par phrase | 3 et 4 |
 | Sources | Réseaux, agences locales et services publics : activer, voir les pannes et les clauses, brancher les alertes e-mail | 3, 5, 6 et 7 |
@@ -402,7 +402,6 @@ Scout/
 │   │   └── static/       HTML, CSS, JavaScript
 │   ├── extension/        extension du navigateur, donnée par le tableau de bord
 │   └── prompts/          consignes envoyées à Claude
-├── packaging/            installeurs (jalon 8)
 ├── tests/
 │   ├── eval/             mesurer comment Claude lit, sur de vraies annonces gardées chez soi
 │   └── fixtures/         annonces inventées

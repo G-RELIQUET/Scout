@@ -1,7 +1,7 @@
 /** What the pages about properties share: how one looks, how the user sorts it, and the way from
  *  a list to one of them and back. */
 import {
-  area, count, dated, drawing, euros, h, icon, path, percent, shape,
+  area, button, count, dated, drawing, euros, h, icon, once, path, percent, shape,
 } from "/static/base.js";
 
 // --- A property ---------------------------------------------------------------------------------
@@ -238,10 +238,27 @@ export const whereItIs = (drawer) =>
 /** How far the user is with a property that was kept. In the words of scout/core/decision.py. */
 export const STEPS = {
   to_contact: "À contacter",
+  to_visit: "À visiter",
   visit_planned: "Visite prévue",
   visited: "Visité",
+  offer_made: "Offre faite",
   given_up: "Sans suite",
 };
+
+/** A heart for the photo of a property, to press and to press again: it goes with any step. On a
+ *  property still to sort, it keeps it too. One that was discarded has none. `heart.beat(loved)`
+ *  shows whether it is on. */
+export function heartOf(card, press) {
+  const name = `Coup de cœur : ${named(card)}`;
+  const heart = button("heart", icon("heart"), once(press), { "aria-label": name });
+  heart.beat = (loved) => heart.setAttribute("aria-pressed", Boolean(loved));
+  heart.beat(card.decision?.loved);
+  return heart;
+}
+
+/** Said once the server knows it. */
+export const beats = (loved) =>
+  loved ? "Dans vos coups de cœur" : "Retiré de vos coups de cœur";
 
 /** The list to choose it from, once a property is kept. `name` is for who only hears it. */
 export function stepField(name, value, onchange) {

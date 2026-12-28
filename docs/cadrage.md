@@ -24,7 +24,7 @@ Il se compose de deux moitiés indépendantes, reliées par une base de données
 
 ## Parcours visé pour la version 1.0
 
-1. **Installer.** Vous écrivez une phrase dans Claude Code, le programme d'Anthropic qui relie l'ordinateur à votre abonnement : « Installe Scout depuis https://github.com/G-RELIQUET/Scout et guide-moi ». Claude installe ce qui manque, vérifie que tout marche et ouvre le tableau de bord. Un installeur à double-cliquer est aussi prévu.
+1. **Installer.** Vous écrivez une phrase dans Claude Code, le programme d'Anthropic qui relie l'ordinateur à votre abonnement : « Installe Scout depuis https://github.com/G-RELIQUET/Scout et guide-moi ». Claude installe ce qui manque, vérifie que tout marche et ouvre le tableau de bord.
 2. **Connecter Claude.** Scout se sert de la connexion de Claude Code. Si elle manque, il lance la connexion officielle.
 3. **Décrire sa recherche.** Une phrase suffit : « maison avec jardin à 20 minutes de Nantes, 350 000 € maximum ». Scout en tire un formulaire prérempli, à corriger et à valider.
 4. **Choisir ses sources.** Des réseaux d'agences à cocher, des alertes e-mail à brancher, une extension de navigateur pour les grands portails.
@@ -66,7 +66,7 @@ En contrepartie, Scout ne travaille que si l'ordinateur est allumé et sa fenêt
 | D8 | Hébergement | En local uniquement | Validé |
 | D9 | Leboncoin, SeLoger et autres grands portails | Par leurs propres alertes e-mail et par une extension de navigateur, sans robot | Validé |
 | D10 | Périmètre de la 1.0 | Achat. La location vient après | Validé |
-| D11 | Installation | En ligne de commande pour les contributeurs d'abord, installeur grand public au jalon 8 | Validé |
+| D11 | Installation | Par Claude Code, avec une phrase (D20). Pas d'installeur à double-cliquer : il demanderait un compte Apple et un certificat Windows payants | Validé |
 | D12 | Technique | Python 3.11+, FastAPI, SQLite, pages sans étape de compilation | Validé |
 | D13 | Code de Sellbird | Aucune reprise. Tout est réécrit, Sellbird sert d'inspiration | Validé |
 | D14 | Langues | Interface et documentation en français, code en anglais | Validé |
@@ -83,6 +83,7 @@ En contrepartie, Scout ne travaille que si l'ordinateur est allumé et sa fenêt
 | D25 | Agences locales | Un annuaire tiré d'OpenStreetMap est livré avec Scout (licence ODbL), au lieu d'une question posée à ce service depuis chaque ordinateur : ses règles le déconseillent, et il apprendrait où chacun cherche | Proposé |
 | D26 | Temps de trajet | Vers plusieurs adresses à la fois, par exemple le travail et la famille ([détails](criteres.md)) | Validé |
 | D27 | Baisses de prix | Une page et un nombre dans le menu. Le prix est suivi par bien, même remis en vente sous une autre annonce ou vendu par une autre agence. Dans le doute, Scout demande ([détails](architecture.md#les-baisses-de-prix)) | Validé |
+| D28 | Suivi d'un bien | Six étapes : à contacter, à visiter, visite prévue, visité, offre faite, sans suite. Un cœur en plus, qui va avec n'importe laquelle | Validé |
 
 Conséquence de D1 : aucun accord particulier n'est demandé aux contributeurs. Signer ses commits suffit.
 
@@ -94,7 +95,6 @@ Sans réponse, la valeur par défaut s'applique.
 
 | Question | Valeur par défaut |
 |---|---|
-| L'installation par Claude suffit-elle, ou faut-il aussi un installeur à double-cliquer ? | Les deux. À trancher avant le jalon 8 : l'installeur demande un compte Apple et un certificat Windows payants |
 | Combien de recherches en parallèle ? | Plusieurs, chacune avec son nom |
 | Une personne ou un foyer sur le même tableau de bord ? | Une. Les avis par personne viennent après la 1.0 |
 | À quelle fréquence relever ? | Les sites toutes les 2 heures, les alertes e-mail toutes les 10 minutes, réglable |

@@ -8,6 +8,7 @@ from datetime import timedelta
 import pytest
 
 from scout.core.clock import from_text
+from scout.core.decision import Choice
 from scout.core.pairs import Comparison, Judge, Likeness
 from tests.fakes import START
 
@@ -40,6 +41,7 @@ def test_a_choice_comes_back_with_its_french_name(add, decide):
         "reason": "price",
         "reason_label": "trop cher",
         "note": "Trop de bruit aussi",
+        "loved": False,
         "decided_at": "2026-12-23T09:00:00Z",
     }
 
@@ -90,7 +92,7 @@ def test_writing_a_note_does_not_move_the_property_in_the_list(add, decide, cloc
     assert from_text(decide(home, "visited")["decided_at"]) == START + HOUR
 
 
-@pytest.mark.parametrize("choice", ["to_contact", "visit_planned", "visited", "given_up"])
+@pytest.mark.parametrize("choice", [one for one in Choice if one is not Choice.DISCARDED])
 def test_a_reason_only_goes_with_a_discarded_property(add, client, store, choice):
     home = add()
     wanted = {"choice": choice, "reason": "price"}
@@ -98,6 +100,29 @@ def test_a_reason_only_goes_with_a_discarded_property(add, client, store, choice
     assert response.status_code == 422
     assert response.json()["message"].startswith("Un motif ne va qu'avec un bien écarté.")
     assert store.decisions.get(home) is None
+
+
+def test_a_heart_goes_with_every_step_and_moves_nothing(add, decide, clock):
+    home = add()
+    assert decide(home, "to_contact", loved=True)["loved"]
+    clock.computer_sleeps(HOUR)
+    steps = [one for one in Choice if one is not Choice.DISCARDED]
+    assert all(decide(home, choice)["loved"] for choice in steps)  # nothing said of it
+    before = decide(home, "visited", note="Très lumineux")
+    clock.computer_sleeps(HOUR)
+    assert decide(home, "visited", loved=False) == before | {"loved": False}
+
+
+def test_a_home_that_was_discarded_has_no_heart(add, decide, client, store):
+    home = add()
+    decide(home, "visited", loved=True)
+    wanted = {"choice": "discarded", "loved": True}
+    refused = client.put(f"/api/estates/{home}/decision", json=wanted)
+    assert refused.status_code == 422
+    assert refused.json()["message"].startswith("Un bien écarté n'a pas de cœur.")
+    assert store.decisions.get(home).choice == "visited"
+    assert not decide(home, "discarded")["loved"]
+    assert not decide(home, "to_contact")["loved"]  # it does not come back by itself
 
 
 def test_there_is_nothing_to_decide_about_an_unknown_property(client):

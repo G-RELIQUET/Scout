@@ -1168,6 +1168,40 @@
     }
   }
 
+  /* On the photo of a property: dark as long as it is empty, then full, on white. */
+  .heart {
+    position: absolute;
+    top: var(--s3);
+    right: var(--s3);
+    width: 2.75rem;
+    padding: 0;
+    background: var(--veil);
+    color: #fff;
+
+    & .icon {
+      width: 1.375rem;
+      height: 1.375rem;
+    }
+  }
+  .heart:hover {
+    background: #141414;
+  }
+  .heart[aria-pressed="true"] {
+    background: #fff;
+    color: #141414;
+
+    & .icon {
+      fill: currentColor;
+    }
+  }
+  .heart[aria-pressed="true"]:hover {
+    background: #e6e6e6;
+  }
+  .heart:focus-visible {
+    outline-color: currentColor; /* inside: what is around may be of any colour */
+    outline-offset: -5px;
+  }
+
   /* --- State and floating parts ----------------------------------------------------- */
 
   .notice {

@@ -759,7 +759,7 @@ def test_what_is_undone_in_another_tab_stays_undone(page, store):
         with page.another_tab():
             page.go(base + "suivi")
             page.wait_for("Rappeler lundi.")
-            page.click(".rows button")
+            page.click(".rows .actions button")
             page.wait_for("De retour dans Nouvelles")
             assert store.decisions.get(home) is None
         page.wait_for("Garder", ".choice")
@@ -779,7 +779,7 @@ def test_what_is_done_elsewhere_leaves_the_followed_list_as_it_is(page, store):
         base = address.partition("#")[0]
         page.go(address)
         page.go(base + "suivi")
-        page.click(".rows > li:nth-child(1) button")
+        page.click(".rows > li:nth-child(1) .actions button")
         page.wait_for("De retour dans Nouvelles")
         [other] = [home for home in homes if store.decisions.get(home)]
         with page.another_tab():

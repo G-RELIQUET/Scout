@@ -8,12 +8,20 @@ from enum import StrEnum
 class Choice(StrEnum):
     DISCARDED = "discarded"  # from the inbox, with a reason
     TO_CONTACT = "to_contact"  # what « Garder » gives
+    TO_VISIT = "to_visit"
     VISIT_PLANNED = "visit_planned"
     VISITED = "visited"
+    OFFER_MADE = "offer_made"
     GIVEN_UP = "given_up"  # kept at first, and no longer
 
 
-KEPT_CHOICES = (Choice.TO_CONTACT, Choice.VISIT_PLANNED, Choice.VISITED)
+KEPT_CHOICES = (
+    Choice.TO_CONTACT,
+    Choice.TO_VISIT,
+    Choice.VISIT_PLANNED,
+    Choice.VISITED,
+    Choice.OFFER_MADE,
+)
 """Still of interest: Scout goes on reading these listings once a day."""
 
 
@@ -32,8 +40,10 @@ class Refusal(StrEnum):
 CHOICE_LABELS: dict[Choice, str] = {
     Choice.DISCARDED: "écarté",
     Choice.TO_CONTACT: "à contacter",
+    Choice.TO_VISIT: "à visiter",
     Choice.VISIT_PLANNED: "visite prévue",
     Choice.VISITED: "visité",
+    Choice.OFFER_MADE: "offre faite",
     Choice.GIVEN_UP: "sans suite",
 }
 
@@ -54,6 +64,7 @@ class Decision:
     decided_at: datetime
     reason: Refusal | None = None  # only for ``DISCARDED``
     note: str = ""
+    loved: bool = False  # a heart, whatever the step. Never on ``DISCARDED``
 
     @property
     def is_for_its_price(self) -> bool:
