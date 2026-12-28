@@ -29,6 +29,9 @@ def page(browser) -> Browser:
     browser.said.clear()
     browser.asked.clear()
     browser.size(1280)
+    # Whatever this computer is set to: a Mac may be asked to « reduce motion ».
+    moving = {"name": "prefers-reduced-motion", "value": "no-preference"}
+    browser.ask("Emulation.setEmulatedMedia", features=[moving])
     return browser
 
 

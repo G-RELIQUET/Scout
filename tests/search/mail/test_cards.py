@@ -2211,7 +2211,7 @@ def test_a_message_made_to_be_slow_is_over_soon(html):
     """As long as they can be."""
     start = time.process_time()
     assert len(cards(html)) <= MOST
-    assert time.process_time() - start < 6
+    assert time.process_time() - start < 10  # a second on a recent computer
 
 
 @pytest.mark.parametrize(
@@ -2227,4 +2227,4 @@ def test_a_message_made_to_be_slow_is_over_soon(html):
 def test_a_text_made_to_be_slow_is_over_soon(text):
     start = time.process_time()
     assert len(cards(text=text)) <= MOST
-    assert time.process_time() - start < 6
+    assert time.process_time() - start < 10

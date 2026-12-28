@@ -244,6 +244,10 @@ ASIDE = """
     const place = left();
     news.style.animation = "";
     const [coming] = news.getAnimations();
+    if (!coming) {
+        const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+        throw new Error(`it does not come in: ${innerHeight}, ${still}, ${news.outerHTML}`);
+    }
     coming.pause();
     coming.currentTime = 0;
     return Math.round(left() - place);

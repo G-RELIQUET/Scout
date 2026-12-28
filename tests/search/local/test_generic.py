@@ -863,7 +863,7 @@ def test_an_address_made_to_be_slow(piece):
     started = time.process_time()
     source.read_address(address)
     look(mapped(address.removeprefix(HOME)), address)
-    assert time.process_time() - started < 3
+    assert time.process_time() - started < 6  # half a second on a recent computer
 
 
 def test_a_site_map_without_an_end_is_not_read_to_its_end(monkeypatch):

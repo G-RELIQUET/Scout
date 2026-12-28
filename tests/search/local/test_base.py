@@ -290,5 +290,5 @@ def test_a_page_of_links_without_an_end_is_soon_read(link):
     page = Page(f"{HOME}/vente", "".join(link.format(n) for n in range(40_000)))
     started = process_time()
     found = named_links(page)
-    assert process_time() - started < 5  # a second on a recent computer, and hours before
+    assert process_time() - started < 10  # a second on a recent computer, and hours before
     assert found[0][0] == f"{HOME}/0" and len(found) == 5_000

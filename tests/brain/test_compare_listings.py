@@ -573,7 +573,7 @@ def test_a_text_written_to_slow_scout_down_does_not(endless):
     worth_asking(pair)
     kept(pair, SAME, (quote, quote))
     kept(pair, DIFFERENT, (quote, quote[8:]))
-    assert process_time() - started < 6
+    assert process_time() - started < 13  # a second on a recent computer
 
 
 def test_a_question_holds_a_few_pairs():

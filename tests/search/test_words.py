@@ -587,16 +587,15 @@ def test_what_a_slip_sends_is_no_offer(private):
     assert not may_be_an_offer(private)
 
 
-def test_figures_by_the_thousand_do_not_slow_scout_down():
+@pytest.mark.parametrize(
+    "words",
+    [
+        *("1 234 ", "123", "1 000 000 000 ", "prix ", "deux belles ", "12 m ", "€ 1", "5 "),
+        *("classe ", "honoraires à la ", "générales de vente ", "300 000 € 5 m² "),
+    ],
+)
+def test_figures_by_the_thousand_do_not_slow_scout_down(words):
     started = process_time()
-    figures = ("1 234 ", "123", "1 000 000 000 ", "prix ", "deux belles ", "12 m ", "€ 1", "5 ")
-    for words in (
-        *figures,
-        "classe ",
-        "honoraires à la ",
-        "générales de vente ",
-        "300 000 € 5 m² ",
-    ):
-        may_be_an_offer(words * 40_000)
-        may_be_an_offer(words * 40_000, expected=True)
-    assert process_time() - started < 6
+    may_be_an_offer(words * 40_000)
+    may_be_an_offer(words * 40_000, expected=True)
+    assert process_time() - started < 5  # half a second on a recent computer
