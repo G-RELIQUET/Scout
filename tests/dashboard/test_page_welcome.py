@@ -125,6 +125,20 @@ def test_a_mailbox_that_refuses_scout_is_not_a_step_done(page, store, first_day)
     assert page.run(DONE)[2] is False
 
 
+def test_the_extension_is_found_from_here(page, store, first_day):
+    """Someone who looked for it did not find it: only « Nouveautés » led there."""
+    first_day()
+    page.wait_for("Envoyez-la en un clic avec l'extension.")
+    ways = "[...document.querySelectorAll('.steps > li:nth-child(3) a')].map((one) => one.text)"
+    assert page.run(ways) == ["Brancher mes alertes", "Voir l’extension"]
+    store.mailbox.connect(BOX, START)  # the step is done, the extension still of use
+    page.run(NOW)
+    page.wait_for("Votre boîte aux alertes est branchée.")
+    assert page.run(ways) == ["La voir", "Voir l’extension"]
+    page.click(".steps a[href='/ajouter']")
+    page.wait_for("Télécharger l'extension")
+
+
 def test_a_stopped_scout_promises_nothing(page, store):
     says(store, gauge=GAUGE)
     store.searches.save(a_search(), START)

@@ -62,10 +62,10 @@ function search({ silent, status, lacks, looked }, isKept) {
 }
 
 function alerts(box) {
-  const there = "/sources#grands-sites";
-  if (!box) return { done: false, ways: [[there, "Brancher mes alertes"]] };
-  if (box.problem) return { done: false, says: box.problem, ways: [[there, "Voir ma boîte"]] };
-  return { done: true, says: "Votre boîte aux alertes est branchée.", ways: [[there, "La voir"]] };
+  const ways = (words) => [["/sources#grands-sites", words], ["/ajouter", "Voir l'extension"]];
+  if (!box) return { done: false, ways: ways("Brancher mes alertes") };
+  if (box.problem) return { done: false, says: box.problem, ways: ways("Voir ma boîte") };
+  return { done: true, says: "Votre boîte aux alertes est branchée.", ways: ways("La voir") };
 }
 
 /** What the steps look at beside `/status`. */
@@ -94,7 +94,8 @@ start(async (main) => {
       " formulaire, et vous le corrigez."),
     step(3, "Ajoutez Leboncoin, SeLoger, PAP et Bien'ici",
       "Ces sites interdisent les robots. Scout lit à la place les alertes qu'ils vous envoient," +
-      " dans une boîte mail réservée à cela.", { optional: true }),
+      " dans une boîte mail réservée à cela. Une annonce vous plaît sur l'un de ces sites\u00a0?" +
+      " Envoyez-la en un clic avec l'extension.", { optional: true }),
   ];
   if (toggles.length) {
     const about = "Chacun de ces réglages se coupe d'un clic, ici ou dans la page « État ».";

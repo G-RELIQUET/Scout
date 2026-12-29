@@ -15,6 +15,7 @@
     background: light-dark(#eee, #1a1a1a);
   }
   & .ground:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
+  --by-night: grayscale(1) invert(0.92) contrast(0.86);
   & .leaflet-tile-pane { filter: grayscale(1) contrast(0.86) brightness(1.08); }
   & .zoom {
     position: absolute;
@@ -88,8 +89,9 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  .atlas .leaflet-tile-pane { filter: grayscale(1) invert(0.92) contrast(0.86); }
+  :root:not([data-look]) .atlas .leaflet-tile-pane { filter: var(--by-night); }
 }
+:root[data-look="dark"] .atlas .leaflet-tile-pane { filter: var(--by-night); }
 @media (forced-colors: active) {
   .atlas { border: 1px solid; }
   .atlas .dot { border-color: CanvasText; }

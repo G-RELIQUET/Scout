@@ -123,7 +123,11 @@ def test_a_page_has_nothing_inline_and_no_missing_file(file):
 
     assert page.find_all("style") == []
     assert [tag for tag in page.find_all("script") if tag.get_text(strip=True)] == []
-    assert [tag["type"] for tag in page.find_all("script")] == ["module"]
+    look, module = page.find_all("script")
+    assert module["type"] == "module"
+    # Read before the colours, and not a module, which waits: else a dark page would flash white.
+    assert look.attrs == {"src": "/static/look.js"}
+    assert look.find_next("link", rel="stylesheet")["href"] == "/static/base.css"
     for tag in page.find_all(True):
         assert [name for name in tag.attrs if name == "style" or name.startswith("on")] == []
         for address in (tag.get("src"), tag.get("href")):
