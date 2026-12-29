@@ -5,6 +5,7 @@ every day, on invented listings.
 """
 
 import json
+import threading
 import time
 from collections.abc import Iterator
 from dataclasses import replace
@@ -589,6 +590,37 @@ def test_on_a_phone_the_reasons_come_to_the_thumb(page, store):
         (Choice.DISCARDED, Refusal.PLACE),
         None,
     ]
+
+
+def test_the_next_page_knows_a_choice_that_is_still_on_its_way(page, store):
+    """On a slow computer, the last request of a page may come after the first ones of the next."""
+    home = add_home(store, "n° 1")
+    page.size(375, 600)
+    with served(store) as address:
+        page.go(address)
+        page.run(
+            """(() => {
+                const send = window.fetch;
+                const late = (options) => options?.body?.includes('"reason":"place"');
+                window.fetch = (address, options) =>
+                    late(options) ? new Promise(() => {}) : send(address, options);
+            })()"""
+        )
+        page.tab_to("Garder :")
+        page.press("e")
+        page.wait("document.querySelector('.late:not([hidden])')")
+        page.wait("sessionStorage.getItem('scout-late') === '{}'")  # answered: nothing to say again
+        page.press("2")
+        page.wait("document.querySelector('.late').hidden")
+        assert store.decisions.get(home).reason is None, "it is still on its way"
+        page.go(address.partition("#")[0] + "suivi?choice=discarded")
+        page.wait_for("Raison : mal situé")
+        assert store.decisions.get(home).reason is Refusal.PLACE
+        # Answered by now: it is not said once more, over what was decided since.
+        store.decisions.save(home, Decision(choice=Choice.TO_CONTACT, decided_at=START))
+        page.go(address.partition("#")[0] + "suivi")
+        page.wait_for("Maison n° 1")
+    assert store.decisions.get(home).choice is Choice.TO_CONTACT
 
 
 def test_a_double_click_on_these_reasons_touches_nothing_else(page, store):
@@ -1302,6 +1334,50 @@ def test_the_notes_of_another_folder_are_not_kept(page, store):
         page.wait_for("Maison neuve")
         page.go(base + f"bien?id={home}")
         assert page.run("document.querySelector('#note').value") == ""
+
+
+@pytest.mark.parametrize(
+    ("key", "ago", "said"), [("k" * 43, 0, True), ("k" * 43, 90, False), ("another", 0, False)]
+)
+def test_an_old_choice_is_not_said_again_nor_that_of_another_folder(page, store, key, ago, said):
+    home = add_home(store, "neuve")
+    with served(store) as address:
+        page.go(address.partition("#")[0])
+        page.run(f"localStorage.setItem('scout-key', '{key}')")
+        page.run(
+            f"""sessionStorage.setItem("scout-late", JSON.stringify({{
+                "/estates/{home}/decision": {{
+                    at: `${{Date.now() - {ago * 1000}}} 0.5`,
+                    method: "PUT",
+                    body: {{ choice: "to_contact" }},
+                }},
+            }}))"""
+        )
+        page.go(address)
+        page.wait_for("Nouvelles 0" if said else "Maison neuve")
+        assert page.run("sessionStorage.getItem('scout-late')") in (None, "{}")
+    assert bool(store.decisions.get(home)) is said
+
+
+def test_a_choice_said_again_is_kept_until_its_answer_and_does_not_hold_the_page(page, store):
+    home = add_home(store, "neuve")
+    save, goes_on = store.decisions.save, threading.Event()
+    store.decisions.save = lambda *wish: goes_on.wait(60) and save(*wish)
+    try:
+        with served(store) as address:
+            page.go(address)
+            page.wait_for("Maison neuve")
+            page.tab_to("Garder :")
+            page.press("g")
+            page.wait("sessionStorage.getItem('scout-late')?.includes('to_contact')")
+            page.go(address.partition("#")[0] + "etat")
+            page.wait("document.querySelector('.top .state').textContent")  # the page goes on
+            assert "to_contact" in page.run("sessionStorage.getItem('scout-late')")
+            goes_on.set()
+            page.wait("sessionStorage.getItem('scout-late') === '{}'")
+            assert store.decisions.get(home).choice is Choice.TO_CONTACT
+    finally:
+        goes_on.set()
 
 
 # --- What must fit ----------------------------------------------------------------

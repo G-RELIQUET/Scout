@@ -8,7 +8,7 @@ import pytest
 from scout import __version__
 from scout.core.agency import Agency, Look, Standing
 from scout.core.errors import TRIES_AGAIN
-from scout.core.french import when
+from scout.core.french import percent, when
 from scout.core.listing import Kind
 from scout.core.mailbox import Mailbox, MailboxStatus
 from scout.core.scope import Scope
@@ -34,8 +34,8 @@ SECOND, MINUTE, HOUR = timedelta(seconds=1), timedelta(minutes=1), timedelta(hou
 RESTART = "Pour le relancer, tapez « scout start » dans un terminal."
 MAILBOX = Mailbox(address="mes-alertes@gmail.com", server="imap.gmail.com")
 LIMIT = (
-    "Scout est en pause. La limite {} de votre abonnement Claude est presque atteinte, et Scout"
-    " vous laisse ce qui reste. Il reprendra {}."
+    "Scout est en pause. Votre abonnement Claude a atteint {} de sa limite {}, et Scout vous"
+    " laisse le reste. Il reprendra {}."
 )
 
 
@@ -184,12 +184,17 @@ def test_the_page_says_all_that_is_known_of_a_running_loop(status, loop):
                 "status": LoopStatus.PAUSED,
                 "pause_reason": PauseReason.FIVE_HOUR_LIMIT,
                 "resume_at": START + HOUR,
+                "stops_at": 55,
             },
-            LIMIT.format("de 5 heures", when(START + HOUR, START)),
+            LIMIT.format(percent(55), "de 5 heures", when(START + HOUR, START)),
         ),
         (
-            {"status": LoopStatus.PAUSED, "pause_reason": PauseReason.WEEKLY_LIMIT},
-            LIMIT.format("hebdomadaire", "dès qu'elle sera remise à zéro"),
+            {
+                "status": LoopStatus.PAUSED,
+                "pause_reason": PauseReason.WEEKLY_LIMIT,
+                "stops_at": 80,
+            },
+            LIMIT.format(percent(80), "de la semaine", "dès qu'elle sera remise à zéro"),
         ),
     ],
 )

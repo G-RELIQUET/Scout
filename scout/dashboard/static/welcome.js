@@ -47,6 +47,12 @@ function claude({ silent, alive, mute, gauge, brain_problem }) {
 }
 
 /** `isKept`: there is a search, that runs or that the user has stopped. */
+function whereItStops({ five_hour_max_percent: fiveHours, weekly_max_percent: week }) {
+  return fiveHours === week
+    ? `À ${percent(week)} de la limite de 5 heures ou de celle de la semaine`
+    : `À ${percent(fiveHours)} de la limite de 5 heures, ou à ${percent(week)} de celle de la semaine`;
+}
+
 function search({ silent, status, lacks, looked }, isKept) {
   if (lacks === "search") {
     const says = isKept && "Votre recherche est arrêtée.";
@@ -86,9 +92,9 @@ start(async (main) => {
   ]);
   const steps = [
     step(1, "Claude lit les annonces pour vous",
-      "Scout se sert de l'abonnement Claude que vous payez déjà. À" +
-      ` ${percent(status.five_hour_max_percent)} de sa limite, il s'arrête tout seul et vous` +
-      " laisse le reste."),
+      `Scout se sert de l'abonnement Claude que vous payez déjà. ${whereItStops(status)}, il` +
+      " s'arrête tout seul et vous laisse le reste. Ces pourcentages se règlent dans" +
+      " «\u00a0État\u00a0»."),
     step(2, "Dites ce que vous cherchez",
       "Un type de bien, un endroit, un budget. Une phrase suffit\u00a0: Claude remplit le" +
       " formulaire, et vous le corrigez."),

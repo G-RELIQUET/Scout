@@ -123,7 +123,8 @@ Ces sites interdisent les robots. Scout ne peut pas y chercher à votre place, m
 | Faire une pause | « État », « Mettre en pause » |
 | Voir vos biens sur une carte | « Nouveautés » ou « Suivi », « Carte » |
 | Savoir quels sites sont lus | « Sources » |
-| Voir ce que Scout prend de votre abonnement Claude | « État ». À 80 % d'une limite, il s'arrête tout seul, puis reprend après la remise à zéro |
+| Voir ce que Scout prend de votre abonnement Claude | « État », « Votre abonnement Claude » |
+| Choisir ce que Scout vous laisse de cet abonnement | « État », « Quand Scout s'arrête » : un pourcentage pour la limite de 5 heures, un autre pour celle de la semaine. Au départ, 80 % pour les deux |
 | Ouvrir de nouveau le tableau de bord | `scout start`, dans un terminal. Ou un favori, tant que Scout tourne |
 | Arrêter Scout | `scout stop`, dans un terminal |
 

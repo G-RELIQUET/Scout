@@ -35,7 +35,7 @@ Pour voir Scout à l'œuvre sans rien chercher : `scout demo` ouvre le tableau d
 ## Ses principes
 
 - **Chez vous.** Scout tourne sur votre machine et y enregistre ses données. Pas de compte Scout, pas de serveur Scout, aucun accès à votre boîte mail personnelle. Claude, chez Anthropic, reçoit le texte des annonces qui peuvent vous convenir, les alertes et les pages envoyées que Scout ne sait pas lire seul, vos souhaits, vos critères (sans votre budget ni le lieu cherché) et la phrase où vous décrivez votre recherche. Les [services publics](docs/installation.md#les-services-publics) voient les adresses de vos trajets, sans leur nom, et l'endroit des biens qui peuvent vous convenir.
-- **Sans facture en plus.** Scout utilise votre abonnement Claude. Claude limite ce qu'un abonné peut consommer par tranche de 5 heures : Scout s'arrête à 80 % de cette limite, pour vous en laisser.
+- **Sans facture en plus.** Scout utilise votre abonnement Claude. Claude limite ce qu'un abonné peut consommer par tranche de 5 heures et par semaine : Scout s'arrête à 80 % de chaque limite, pour vous en laisser. Vous pouvez changer ces deux pourcentages.
 - **Correct avec les sites.** Il se présente, respecte `robots.txt` (le fichier où un site indique ce qu'un robot peut lire), va lentement et s'arrête au premier refus. Il écarte les sites dont les conditions interdisent les robots ou l'extraction. Il ne contourne aucune protection.
 - **Honnête.** Une information absente est affichée comme absente.
 

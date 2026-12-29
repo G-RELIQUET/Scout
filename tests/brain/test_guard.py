@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import replace
 
 import pytest
 
@@ -53,6 +54,30 @@ def test_scout_stops_at_80_percent_of_any_limit_it_uses(window):
     assert reached.resume_at == (SESSION_RESET if window == "session" else WEEK_RESET)
     assert below.gauge and reached.gauge
     assert below.problem is reached.problem is None
+
+
+def test_it_says_at_how_many_percent_it_stops():
+    """The one of the window that Scout waits for."""
+    limits = {"five_hour_max_percent": 40, "weekly_max_percent": 60}
+    assert check(usage_report(session=39, week=59), **limits).stops_at is None
+    assert check(usage_report(session=45, week=10), **limits).stops_at == 40
+    assert check(usage_report(session=45, week=70), **limits).stops_at == 60
+
+
+def test_what_the_user_chooses_meanwhile_counts_at_the_next_reading():
+    chosen = {}
+    guard = Guard(
+        StubClaude(usage_report(session=70, week=10)),
+        ClaudeSettings(),
+        FakeClock(),
+        limits=lambda settings: replace(settings, **chosen),
+    )
+    assert asyncio.run(guard.check()).permission is GO
+    chosen["five_hour_max_percent"] = 65
+    stopped = asyncio.run(guard.check())
+    assert (stopped.permission, stopped.stops_at) == (STOP, 65)
+    chosen["five_hour_max_percent"] = 75
+    assert asyncio.run(guard.check()).permission is GO
 
 
 def test_the_thresholds_are_the_ones_of_the_settings():

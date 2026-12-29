@@ -163,9 +163,9 @@ async function inPage(act, ...args) {
 /** Runs in a page of Scout, which asks in our place: see `pair` in its `base.js`. What it is given
  *  is kept from there, for the popup may be closed before the answer comes. This extension always
  *  takes the same name: paired again, it is the same browser. It never shows the token it has. */
-function askForTheRight(server, name) {
+async function askForTheRight(server, name) {
   const { local } = (globalThis.browser ?? globalThis.chrome).storage;
-  return navigator.locks.request("scout-pair", async () => {
+  const ask = async () => {
     const { extension = crypto.randomUUID() } = await local.get("extension");
     await local.set({ extension });
     const answer = new Promise((resolve) => {
@@ -180,7 +180,11 @@ function askForTheRight(server, name) {
     const detail = JSON.stringify({ name, extension });
     document.dispatchEvent(new CustomEvent("scout-pair", { detail }));
     return answer;
-  });
+  };
+  // Clicked again before the answer, it waits for the same one. This is kept where the extension
+  // alone looks: a lock belongs to the page, and Firefox does not let it wait for an extension.
+  globalThis.scoutAnswers ??= ask().finally(() => delete globalThis.scoutAnswers);
+  return globalThis.scoutAnswers;
 }
 
 /** Runs in the page that the user is looking at. Null for a PDF or a photo, that the browser shows

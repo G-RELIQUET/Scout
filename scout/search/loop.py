@@ -184,6 +184,7 @@ class Loop:
         self._user_pause = False
         self._ruling: Ruling | None = None  # the last one
         self._read_at: datetime | None = None
+        self._read_again = False  # the user has just changed how far Scout may go
 
         # What goes on beside the loop.
         self._passes: dict[str, _Job] = {}
@@ -225,7 +226,7 @@ class Loop:
           reading says otherwise. ``NO_CLAUDE`` stops nothing: the problem is
           shown, and the gauge read again every ``GAUGE_WHILE_WORKING``. Only a task
           that ``needs_claude`` waits. Nor does it lift a ``STOP`` before
-          ``resume_at``: unreadable isn't below 80 %.
+          ``resume_at``: unreadable isn't below the limit.
         - A task whose question is turned down (``NotNowError``) is interrupted, not
           failed: the limit was reached meanwhile, or the gauge can't be read for a
           moment. It is due again, so the gauge is read at the next tick.
@@ -237,8 +238,10 @@ class Loop:
           Its end makes every task due: a search may have changed meanwhile.
         - ``RUN_NOW`` makes every task due. During a user pause it only answers
           that Scout is paused.
-        - None of them lifts a ``STOP``: the answer gives the time of the resume,
+        - Neither lifts a ``STOP``: the answer gives the time of the resume,
           and the pass asked for happens then.
+        - ``LIMITS_CHANGED`` has the gauge read again at the next tick. What it says then,
+          against the new limits, lifts a ``STOP`` or begins one.
         - A kind without a handler is answered too, so that it never waits forever.
 
         Housekeeping: rows a crash left open are closed at start; answered requests,
@@ -307,6 +310,7 @@ class Loop:
                     status=LoopStatus.STOPPED,
                     pause_reason=PauseReason.USER if self._user_pause else None,
                     resume_at=None,
+                    stops_at=None,
                     next_pass_at=None,
                 )
             )
@@ -327,6 +331,7 @@ class Loop:
             self._attempt(self._start_due, now)
         # Only on a tick: otherwise, a pass that can't start would be tried without a rest.
         if ticking and self._must_read(now):
+            self._read_again = False
             self._reading = _Job(self._guard.check, _READING_AT_MOST, now)
         self._save(self._snapshot(now))
         if _elapsed(self._tidied_at, timedelta(days=1), now):
@@ -530,7 +535,7 @@ class Loop:
         """Before every pass, at the end of a limit, and at a steady pace anyway."""
         if self._reading is not None:
             return False
-        if _GUARD in self._failing:
+        if self._read_again or _GUARD in self._failing:
             return True
         if self._limited:
             resume_at = self._ruling.resume_at
@@ -572,6 +577,9 @@ class Loop:
                     answer = f"Votre pause est levée. {_UNCHECKED}"
             case ControlKind.RUN_NOW:
                 answer = self._run_now(now)
+            case ControlKind.LIMITS_CHANGED:
+                self._read_again = True
+                answer = "C'est noté. Scout relit votre consommation."
             case kind if kind in self._handlers:
                 action = partial(self._handlers[kind], control)
                 self._answering[kind] = _Job(action, _ANSWER_AT_MOST, now, control.id)
@@ -603,10 +611,8 @@ class Loop:
         """Why Scout waits, and until when. The caller ends the sentence."""
         weekly = self._ruling.pause_reason is PauseReason.WEEKLY_LIMIT
         resume_at = self._resume_at(now)
-        return (
-            f"La limite {'hebdomadaire' if weekly else 'de 5 heures'} de votre abonnement Claude"
-            " est presque atteinte, et Scout vous laisse ce qui reste. Il reprendra "
-            + (french.when(resume_at, now) if resume_at else "dès qu'elle sera remise à zéro")
+        return f"{french.limit_reached(weekly, self._ruling.stops_at)}. Il reprendra " + (
+            french.when(resume_at, now) if resume_at else "dès qu'elle sera remise à zéro"
         )
 
     # What everyone else sees.
@@ -641,6 +647,7 @@ class Loop:
             heartbeat_at=now,
             pause_reason=reason,
             resume_at=None if self._user_pause else self._resume_at(now),
+            stops_at=ruling.stops_at if self._limited and not self._user_pause else None,
             working_on=tuple(self._passes),
             next_pass_at=self._next_pass_at(now),
             gauge=ruling.gauge if ruling is not None else None,

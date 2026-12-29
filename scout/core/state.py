@@ -65,6 +65,7 @@ class LoopSnapshot:
     heartbeat_at: datetime
     pause_reason: PauseReason | None = None
     resume_at: datetime | None = None  # None during a user pause
+    stops_at: int | None = None  # the percent that was reached, during a pause for a limit
     working_on: tuple[str, ...] = ()  # ``TaskName`` of those being run
     next_pass_at: datetime | None = None
     gauge: Gauge | None = None
@@ -78,13 +79,14 @@ class LoopSnapshot:
 
 
 class ControlKind(StrEnum):
-    """What the dashboard may ask of the loop. None of them lifts the 80 % stop."""
+    """What the dashboard may ask of the loop. Only another limit lifts the stop at a limit."""
 
     PAUSE = "pause"
     RESUME = "resume"
     RUN_NOW = "run_now"
     SEARCH_CHANGED = "search_changed"
     HOMES_CHANGED = "homes_changed"  # the user has separated listings, or put them back together
+    LIMITS_CHANGED = "limits_changed"  # the user lets Scout go further into their plan, or less
     TEST_MAILBOX = "test_mailbox"  # the user has just connected it, and waits for an answer
     UNKNOWN = "unknown"  # asked by a newer Scout. Never asked by this one
 

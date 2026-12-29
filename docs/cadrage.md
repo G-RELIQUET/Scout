@@ -50,7 +50,7 @@ En contrepartie, Scout ne travaille que si l'ordinateur est allumé et votre ses
 - **Toute note s'explique.** Un fait tiré d'une description garde la citation qui le prouve.
 - **Une information absente reste « non précisée ».** Scout ne la devine pas et n'écarte pas l'annonce en silence.
 - **Une panne se voit.** Une source bloquée s'affiche comme bloquée, jamais comme « aucune annonce ».
-- **L'abonnement sert d'abord à son propriétaire.** Claude limite la consommation par tranche de 5 heures. À 80 % de cette limite, Scout s'arrête.
+- **L'abonnement sert d'abord à son propriétaire.** Claude limite la consommation par tranche de 5 heures et par semaine. À 80 % de l'une ou de l'autre, Scout s'arrête. Chacun peut changer ces deux pourcentages.
 
 ## Décisions
 
@@ -58,7 +58,7 @@ En contrepartie, Scout ne travaille que si l'ordinateur est allumé et votre ses
 |---|---|---|---|
 | D1 | Licence | AGPL-3.0, projet ouvert aux contributions. Aucune version sous une autre licence | Validé |
 | D2 | Moteur | Abonnement Claude de l'utilisateur, par la commande `claude` officielle | Validé |
-| D3 | Limite de 5 heures | Arrêt complet de la boucle à 80 %, reprise après la remise à zéro | Validé |
+| D3 | Limite de 5 heures | Arrêt complet de la boucle à 80 %, reprise après la remise à zéro. Pourcentage réglable (D31) | Validé |
 | D4 | Découpage | Deux moitiés, recherche et présentation | Validé |
 | D5 | Méthode | Travail par jalons, aucun développement avant la fin du cadrage | Validé |
 | D6 | Consignes d'agent | `CLAUDE.md` reste local ; les règles communes vont dans `CONTRIBUTING.md` | Validé |
@@ -71,7 +71,7 @@ En contrepartie, Scout ne travaille que si l'ordinateur est allumé et votre ses
 | D13 | Code de Sellbird | Aucune reprise. Tout est réécrit, Sellbird sert d'inspiration | Validé |
 | D14 | Langues | Interface et documentation en français, code en anglais | Validé |
 | D15 | Données personnelles | Téléphones et e-mails retirés des textes avant tout enregistrement ; un nom cité dans une description peut y rester. Photos affichées depuis le site d'origine, sans copie | Validé |
-| D16 | Limite hebdomadaire | Même arrêt à 80 % | Validé |
+| D16 | Limite hebdomadaire | Même arrêt à 80 %. Pourcentage réglable (D31) | Validé |
 | D17 | Accès à la messagerie | Une adresse réservée aux alertes, jamais la boîte personnelle ([détails](sources.md#alertes-e-mail-et-accès-à-la-messagerie)) | Validé |
 | D18 | Couverture | La plus large possible : toutes les sources en parallèle, agences locales comprises | Validé |
 | D19 | Développement | Par lots indépendants menés en parallèle, y compris par des agents Claude ([jalons](roadmap.md#ordre-et-travail-en-parallèle)) | Validé |
@@ -86,6 +86,7 @@ En contrepartie, Scout ne travaille que si l'ordinateur est allumé et votre ses
 | D28 | Suivi d'un bien | Six étapes : à contacter, à visiter, visite prévue, visité, offre faite, sans suite. Un cœur en plus, qui va avec n'importe laquelle | Validé |
 | D29 | Lancement | Une commande, `scout start`, lance tout sans fenêtre à garder ouverte. Scout démarre avec l'ordinateur si on le lui demande. La clé du tableau de bord reste la même, pour qu'un favori marche toujours : risque accepté sur un ordinateur partagé ([détails](architecture.md#lancement)) | Validé |
 | D30 | Versions | On installe la dernière version publiée, jamais l'état de `main`. Scout dit qu'une version plus récente existe, sans l'installer. ([détails](../CONTRIBUTING.md#publier-une-version)) | Validé |
+| D31 | Pourcentages d'arrêt | Chaque utilisateur les règle dans « État », un pour la limite de 5 heures, un pour celle de la semaine, de 10 à 95 %. Un pourcentage relevé fait reprendre Scout aussitôt : c'est le seul moyen de lever un arrêt dû à l'abonnement ([détails](architecture.md#claude-et-le-garde-fou)) | Validé |
 
 Conséquence de D1 : aucun accord particulier n'est demandé aux contributeurs. Signer ses commits suffit.
 

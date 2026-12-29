@@ -125,7 +125,8 @@ const NO_ANSWER =
 const buttons = h("div", { class: "row" });
 const answer = h("p", { class: "answer", role: "status" });
 
-/** What makes sense now. Nothing lifts the stop at 80 %: Scout resumes by itself. */
+/** What makes sense now. At a limit of the plan, Scout resumes by itself: only another limit, lower
+ *  on this page, has it start again sooner. */
 function possible({ silent, alive, seen_at, status, pause_reason, lacks }) {
   if (silent || !alive || !(since(seen_at) < HEARD)) return [];
   if (status === "paused") return pause_reason === "user" ? ["resume"] : [];
@@ -230,11 +231,13 @@ const plan = part(
   }),
   ({ usage, fiveHours, week, stops, readAt, old }) => [
     h("h2", {}, "Votre abonnement Claude"),
-    h("p", { class: "text" }, whyItStops(...stops)),
+    h("p", { class: "text" },
+      "Scout se sert de l'abonnement que vous payez déjà, sans frais en plus. Ces jauges comptent" +
+      " aussi votre propre usage de Claude."),
     readAt ? [
       h("div", { class: "gauges" },
-        gauge("five-hours", "Sur 5 heures", fiveHours, stops[0]),
-        gauge("week", "Sur la semaine", week, stops[1]),
+        gauge("five-hours", "Limite de 5 heures", fiveHours, stops[0]),
+        gauge("week", "Limite de la semaine", week, stops[1]),
       ),
       h("p", { class: ["small", !old && "soft"] },
         "Dernière lecture ", time(readAt), ".", old && " Ces chiffres ont pu changer depuis."),
@@ -252,16 +255,6 @@ function whatItTook({ read, questions, tokens }) {
   return `Depuis sept jours, Scout a posé ${count(questions, "question")} à Claude${listings}.` +
     ` Cela représente ${count(tokens, "token")}, l'unité dans laquelle Claude compte ce qu'il lit` +
     " et ce qu'il écrit.";
-}
-
-function whyItStops(fiveHours, week) {
-  const where = fiveHours === week
-    ? `À ${percent(week)}, Scout s'arrête tout seul`
-    : `Scout s'arrête tout seul à ${percent(fiveHours)} sur 5 heures et à ${percent(week)} sur la` +
-      " semaine";
-  return "Scout se sert de l'abonnement que vous payez déjà, sans frais en plus." +
-    ` ${where}\u00a0: le reste est pour vous. Ces jauges comptent aussi votre propre usage de` +
-    " Claude.";
 }
 
 /** One limit of the plan. `over`: it was reset since the reading, and the figure is wrong. */
@@ -291,6 +284,65 @@ function gauge(id, name, { percent: value, resets_at, over }, stop) {
       h("span", {}, limit),
     ),
   );
+}
+
+// --- Where Scout stops -----------------------------------------------------------------------
+
+const LIMITS = {
+  five_hour_max_percent: "Limite de 5 heures\u00a0: arrêter Scout à",
+  weekly_max_percent: "Limite de la semaine\u00a0: arrêter Scout à",
+};
+const PERCENTS = Array.from({ length: 18 }, (_, step) => 10 + 5 * step); // as the API takes them
+const stopped = h("p", { class: "text small", role: "status" });
+
+/** Not drawn again at every status: a list that is open would close. */
+function stops() {
+  const fields = Object.entries(LIMITS).map(([name, label]) => stopAt(name, label));
+  return h("section", {},
+    h("h2", {}, "Quand Scout s'arrête"),
+    h("p", { class: "text" },
+      "Votre abonnement a deux limites\u00a0: l'une repart à zéro toutes les 5 heures, l'autre" +
+      " chaque semaine. Dès que votre consommation atteint l'un de ces pourcentages, Scout se met" +
+      " en pause jusqu'à la remise à zéro. Plus il est bas, plus il vous en reste."),
+    h("div", { class: "gauges stops" }, fields),
+    stopped,
+  );
+}
+
+function stopAt(name, label) {
+  const box = h("select", { onchange: () => save() });
+  let known = null; // what the server has
+  let saving = false;
+  let savedAt = 0;
+  const show = (value) => {
+    known = value;
+    if (Number(box.value) === value) return;
+    const all = [...new Set([...PERCENTS, value])].sort((one, other) => one - other);
+    fill(box, all.map((one) => h("option", { value: one }, percent(one))));
+    box.value = value;
+  };
+  // With the arrows of the keyboard, some browsers choose each line on the way.
+  const save = async () => {
+    if (saving) return;
+    saving = true;
+    while (Number(box.value) !== known) {
+      const body = { [name]: Number(box.value) };
+      const done = await attempt(box, async () => {
+        const answer = await api("/limits", { method: "PUT", body });
+        known = answer[name];
+        fill(stopped, answer.told);
+      });
+      if (!done) box.value = known;
+    }
+    saving = false;
+    savedAt = performance.now();
+    refreshStatus();
+  };
+  // A status that was asked before the choice still holds the one before.
+  onStatus((status) => {
+    if (!status.silent && !saving && status.askedAt >= savedAt) show(status[name]);
+  });
+  return h("label", { class: "field" }, h("span", {}, label), box);
 }
 
 // --- Light or dark ----------------------------------------------------------------------------
@@ -430,6 +482,7 @@ start(async (main) => {
     ),
     problems.element,
     plan.element,
+    stops(),
     looks(),
     onThisComputer,
     passes.element,

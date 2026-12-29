@@ -109,7 +109,7 @@ def assemble(
     kit = Kit(store=store, towns=load_towns(), clock=clock, judge=judge, compare=compare)
     web = Web(store, home.cache, settings.search, clock)
     claude = Claude(home.empty, seen=home.claude)
-    guard = Guard(claude, settings.claude, clock)
+    guard = Guard(claude, settings.claude, clock, limits=store.limits.applied)
     brain = Brain(claude, guard, store.brain_calls, clock)
     every = timedelta(minutes=settings.search.mailbox_minutes)
     mailbox = MailboxPass(kit, Keychain(), open_folder, every=every)

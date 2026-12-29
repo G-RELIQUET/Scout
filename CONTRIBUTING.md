@@ -57,6 +57,7 @@ Pour les mainteneurs. Scout s'installe depuis la dernière version publiée, jam
 1. Dans la même demande de fusion, donnez le nouveau numéro à `scout/__init__.py` et à `scout/extension/manifest.json`. Fusionnez-la dans `main` une fois les tests verts.
 2. Sur GitHub, « Releases », « Draft a new release ». Créez sur `main` l'étiquette `v` suivie du numéro (`v1.2.0`), écrivez ce qui change. Laissez « Set as a pre-release » décochée : une préversion n'est proposée à personne, et l'installation ne la trouve pas. Puis « Publish release ».
 3. Dans « Actions », attendez que « Version publiée » soit verte : elle joint `scout.zip`, le fichier que tout le monde installe. Rouge, elle dit pourquoi. Tant qu'elle n'a pas fini, personne ne peut installer Scout.
+4. L'extension a changé ? Envoyez-la aussi aux boutiques des navigateurs ([comment](docs/boutiques.md)).
 
 Chaque Scout regarde une fois par jour, et le dit à son utilisateur le lendemain au plus tard.
 

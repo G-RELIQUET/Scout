@@ -250,7 +250,8 @@ def _run(
         keys.save(home.dashboard_key, port)
         store = Store.open(home.database, loop_is_running=is_held(home.lock))
         claude = Claude(home.empty, seen=home.claude)
-        guard = Guard(claude, settings.claude, clock, [settings.claude.sentence_model])
+        model, limits = settings.claude.sentence_model, store.limits.applied
+        guard = Guard(claude, settings.claude, clock, [model], limits=limits)
         asks = OnItsOwnLoop(brain or Brain(claude, guard, store.brain_calls, clock))
         tools = Tools(
             store=store,

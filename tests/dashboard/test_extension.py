@@ -307,6 +307,13 @@ def test_a_click_on_scout_pairs_a_browser_once(page, store):
     assert page.said == []
 
 
+#: Asked by the popup after what its click asks, so done after it.
+AFTER_THE_CLICK = """
+  chrome.tabs.query({ active: true, currentWindow: true }).then(([{ id }]) =>
+    chrome.scripting.executeScript({ target: { tabId: id }, func: () => true })).then(() => true)
+"""
+
+
 def test_a_popup_closed_too_early_leaves_no_second_browser(page, store, tmp_path):
     # However slow this computer, the first click still waits when the second one comes.
     install_with(page, tmp_path / "extension", {"5_000": "60_000", "10_000": "60_000"})
@@ -315,19 +322,21 @@ def test_a_popup_closed_too_early_leaves_no_second_browser(page, store, tmp_path
         page.run(
             """{
               const { fetch } = window, held = new Promise((go) => { window.release = go; });
+              window.asked = [];
               window.fetch = async (path, about) => {
-                if (about?.method === "POST") await (window.isAsked = held);
+                if (about?.method === "POST" && window.asked.push(path)) await held;
                 return fetch(path, about);
               };
             }"""
         )
         with page.popup():
-            until(lambda: page.run_behind("'isAsked' in window"), "nothing was asked")
+            until(lambda: page.run_behind("asked.length"), "nothing was asked")
         with page.popup():
-            waits = "navigator.locks.query().then(({ pending }) => pending.length)"
-            until(lambda: page.run_behind(waits), "the second click never waited for the first")
+            until(lambda: page.run("document.readyState") == "complete", "no popup")
+            page.run(AFTER_THE_CLICK)
             page.run_behind("release()")
             assert page.answer() == PAIRED
+        assert page.run("asked") == ["/api/browsers"], "the second click asked again"
         assert len(store.browsers.all()) == 1
         page.show(f"{AGENCY}/annonce/12")
         assert page.click_the_icon() == SENT

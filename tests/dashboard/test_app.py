@@ -461,6 +461,33 @@ def test_a_sentence_waits_for_the_limits_of_its_own_model(home, port, monkeypatc
     assert answered or "limite" in answer.json()["message"]
 
 
+def test_a_sentence_follows_the_limits_set_on_the_page(home, port, monkeypatch):
+    class HalfSpentClaude:
+        def __init__(self, folder: Path, *, seen: Path) -> None:
+            pass
+
+        async def usage(self) -> dict[str, object]:
+            return usage_report(session=50)
+
+        async def ask(self, prompt: str, *, model: str, **_: object) -> Reply:
+            return Reply({"criteria": {}, "trips": [], "wishes": [], "unclear": []}, model, 1, 1, 1)
+
+    answers = []
+
+    def visit(address: str) -> None:
+        with visitor(address) as browser:
+            browser.headers["authorization"] = f"Bearer {exchange(address)}"
+            for percent in (40, 60):
+                chosen = browser.put("api/limits", json={"five_hour_max_percent": percent})
+                chosen.raise_for_status()
+                asked = browser.post("api/searches/understand", json={"text": "Une maison"})
+                answers.append(asked.is_success)
+
+    monkeypatch.setattr(dashboard, "Claude", HalfSpentClaude)
+    live(home, port, visit)
+    assert answers == [False, True]
+
+
 def test_it_starts_again_at_once_with_the_same_key(home, port):
     keys = []
 

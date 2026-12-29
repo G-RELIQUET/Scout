@@ -11,7 +11,7 @@ import sys
 import unicodedata
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -317,6 +317,7 @@ class _Findings:
     mailbox: MailboxState | None = None  # none is connected
     newer: str | None = None  # a version that was published since this one
     last_runs: list[Run] | None = None
+    chosen: dict[str, int] = field(default_factory=dict)  # the limits set on the page
     limits: ClaudeSettings | None = None
     claude_found: bool = True
     account: Account | None = None
@@ -391,6 +392,8 @@ def _look_at_the_loop(findings: _Findings) -> None:
             findings.note(about("Boîte aux alertes", box.problem))
     with findings.noting_problems():
         findings.newer = store.updates.after(__version__)
+    with findings.noting_problems():
+        findings.chosen = store.limits.chosen()
 
 
 def _last_passes(store: Store) -> list[Run]:
@@ -407,7 +410,7 @@ def _look_at_the_settings(findings: _Findings) -> None:
     obeyed = (findings.news and findings.news.settings) or written
     if obeyed is None:
         return
-    findings.limits = obeyed.claude
+    findings.limits = replace(obeyed.claude, **findings.chosen)
     if written and (written.claude, written.search) != (obeyed.claude, obeyed.search):
         findings.note(
             "Le fichier « scout.yaml » a changé, et Scout suit les réglages lus à son lancement. "

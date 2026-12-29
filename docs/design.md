@@ -119,7 +119,7 @@ On trie vite, dans plusieurs onglets, et on ferme la page sans attendre.
 
 - **Double clic** : le second clic ne touche pas ce qui a pris la place du bouton, une touche Entrée restée enfoncée non plus. `start` s'en charge partout. Un bouton qui défait son propre geste, comme une raison d'écarter, passe aussi par `once`.
 - **Bouton de la souris enfoncé** : rien ne bouge à ce moment-là. Une mise en page qui dépend de `:focus-visible` ou de `:active` déplace les boutons sous le pointeur, et le clic se perd.
-- **Page fermée aussitôt** : un choix passe par `queue`, qui envoie le dernier vœu de l'utilisateur quand la page se ferme. Le serveur écrit les décisions une par une, dans leur ordre d'arrivée.
+- **Page fermée aussitôt** : un choix passe par `queue`, qui envoie le dernier vœu de l'utilisateur quand la page se ferme. Le serveur écrit les décisions une par une, dans leur ordre d'arrivée. Tant que la réponse n'est pas venue, ce vœu est aussi noté dans l'onglet (`scout-late`) : la page suivante le redit avant toute lecture, sinon elle afficherait le choix d'avant sur un ordinateur lent.
 - **Plusieurs onglets** : ce qui change dans l'un se voit dans les autres (`tellOthers`, `onOthers`). Une page ouverte depuis des heures ne renvoie jamais un vieux choix.
 - **Deux clics de suite** : l'étape et le cœur partent ensemble. Le second clic part de ce que l'utilisateur voit, pas de ce que le serveur a déjà enregistré : sinon, il annulerait le premier.
 - **Chiffres** : après un tri, ils viennent du serveur. La page ne les calcule pas.

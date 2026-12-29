@@ -50,9 +50,11 @@ Le prix a baissé, la description a changé ? Envoyez la page de nouveau : Scout
 - **Rien sans votre clic.** Elle ne demande aucun accès permanent aux sites que vous visitez.
 - **Une seule page, celle que vous regardez.** Ni vos autres onglets, ni votre historique. Elle n'ouvre aucune page, n'en recharge aucune et n'y change rien.
 - **Pas ce qui vous concerne.** Elle laisse de côté ce que vous avez tapé dans un formulaire et le code de la page, où un site range parfois les informations de votre compte. Si votre nom est écrit sur la page, en haut par exemple, il part avec le reste. Scout n'en garde que l'annonce.
-- **Elle n'envoie la page qu'à Scout, sur votre ordinateur.** Il en efface d'abord les numéros de téléphone et les adresses e-mail. Quand il n'arrive pas à la lire seul, ce qui est fréquent, il en confie le texte à Claude, avec votre abonnement. Une fois l'annonce lue, il efface la page.
-- **Pas vos autres pages, même par erreur.** Une page qui n'a pas l'air d'une annonce, comme celle d'une banque, n'est confiée à personne. Celle d'une messagerie est refusée.
+- **Elle n'envoie la page qu'à Scout, sur votre ordinateur.** Il en efface d'abord les numéros de téléphone et les adresses e-mail. Quand il n'arrive pas à la lire seul, ce qui est fréquent, il en confie le texte à Claude, avec votre abonnement. Il peut aussi lui donner la description d'un bien qui vous intéresse, comme pour toute annonce. Une fois l'annonce lue, il efface la page.
+- **Pas vos autres pages, même par erreur.** Une page qui n'a pas l'air d'une annonce, comme celle d'une banque, n'est confiée à personne. Celle d'une boîte e-mail est refusée.
 - **Pas tous les sites.** Quelques réseaux d'agences interdisent dans leurs conditions de copier leurs annonces, comme Laforêt et Guy Hoquet ([la liste](../sources.md#en-attente-dun-accord)). Scout refuse alors la page et n'en garde rien.
+
+Tout est écrit en détail dans [sa page de confidentialité](../confidentialite-extension.md).
 
 ## La mettre à jour
 

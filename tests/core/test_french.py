@@ -12,6 +12,7 @@ from scout.core.french import (
     duration,
     euros,
     in_short,
+    limit_reached,
     measure,
     month_of,
     number,
@@ -195,3 +196,11 @@ def test_a_day_in_full(day, text, month):
 )
 def test_a_trip_in_short(minutes, text):
     assert in_short(minutes).replace("\u00a0", " ") == text
+
+
+def test_why_scout_waits_names_the_limit_and_never_invents_a_percentage():
+    rest = ", et Scout vous laisse le reste"
+    said = "Votre abonnement Claude a atteint 65 % de sa limite de 5 heures"
+    assert limit_reached(False, 65).replace("\u202f", " ") == said + rest
+    unknown = limit_reached(True, None)  # told by an older loop
+    assert unknown == "Votre abonnement Claude a presque atteint sa limite de la semaine" + rest

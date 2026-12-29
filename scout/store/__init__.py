@@ -16,6 +16,7 @@ from scout.store.database import Database, is_empty, is_outdated, upgrade
 from scout.store.decisions import Decisions
 from scout.store.drops import Drops
 from scout.store.homes import Homes
+from scout.store.limits import Limits
 from scout.store.listings import Listings
 from scout.store.loop_state import LoopState
 from scout.store.mailbox import Mailboxes
@@ -54,6 +55,7 @@ class Store:
         self.decisions = Decisions(database)
         self.board = Board(database)
         self.controls = Controls(database)
+        self.limits = Limits(database)
         self.loop = LoopState(database)
         self.runs = Runs(database)
         self.brain_calls = BrainCalls(database)

@@ -645,6 +645,17 @@ def test_status_reads_the_gauge_with_the_limits_of_the_user(world, home, capsys)
     assert ("guard", ClaudeSettings(five_hour_max_percent=60)) in world.calls
 
 
+def test_status_follows_what_was_chosen_on_the_page(world, home, capsys):
+    """It comes before the file, and the other limit stays the one of the file."""
+    write_settings(home, "claude:\n  five_hour_max_percent: 60\n  weekly_max_percent: 70\n")
+    home.data.mkdir(parents=True)
+    Store.open(home.database).limits.choose(five_hour_max_percent=90)
+    expected = f"Scout s'arrête à {percent(90)} sur 5 heures et à {percent(70)} sur la semaine."
+    assert expected in show(capsys)
+    limits = ClaudeSettings(five_hour_max_percent=90, weekly_max_percent=70)
+    assert ("guard", limits) in world.calls
+
+
 @pytest.mark.parametrize(
     ("written", "warned"),
     [
