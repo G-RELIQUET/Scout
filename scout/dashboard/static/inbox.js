@@ -10,8 +10,8 @@ import {
   onStatus, path, refill, start, tellOthers, write,
 } from "/static/base.js";
 import {
-  comesFrom, draft, drawerAddress, DRAWERS, estateAddress, estateRow, figures, named, price, queue, reach,
-  readOn, REFUSALS, skeletonRows, titleLink, wayBack,
+  comesFrom, draft, drawerAddress, DRAWERS, estateAddress, estateRow, figures, heartOf, named,
+  price, queue, reach, readOn, REFUSALS, skeletonRows, titleLink, wayBack,
 } from "/static/estate.js";
 
 /** What each drawer holds, and what to say when it is empty. */
@@ -102,7 +102,7 @@ const tabs = h("nav", { class: "tabs", "aria-label": "Annonces à trier" },
 
 const SHORTCUTS = [
   [["J", "→"], "bien suivant"], [["K", "←"], "bien précédent"], [["↑", "↓"], "autre rangée"],
-  [["G"], "garder"],
+  [["G"], "garder"], [["C"], "coup de cœur"],
   ...(tab === "discarded" ? [] : [[["E"], "écarter"], [["1 à 7"], "dire pourquoi"]]),
   [["Z"], "annuler le dernier choix"], [["O", "Entrée"], "ouvrir la fiche"],
 ];
@@ -190,6 +190,7 @@ function add(card) {
     action("keep", "to_contact", "met", tab === "discarded" ? "Garder quand même" : "Garder"),
     tab !== "discarded" && action(null, "discarded", "not_met", "Écarter"),
   );
+  item.row.querySelector(".facts").after(heartOf(card, () => love(item)));
   item.row.tabIndex = -1; // for the keys, see `pressed`
   item.frame = item.row.firstElementChild;
   if (Date.parse(card.first_seen_at) > since) {
@@ -235,6 +236,7 @@ function sortedCard(item, height) {
           h("a", { href: `${estateAddress(card.id)}#note` }, "L'écrire dans une note")),
       ],
     ),
+    kept && heartOf(card, () => love(item)),
     h("div", { class: "actions" },
       button(null, [icon("undo"), "Annuler"], () => sort(item),
         { "aria-label": `Annuler : ${named(card)}` }),
@@ -246,13 +248,20 @@ function sortedCard(item, height) {
 // --- Sorting ---
 
 /** Sorts a property, or puts it back when there is no `choice`: shown now, saved next. */
-async function sort(item, choice = null, reason = null) {
-  const wanted = choice && { choice, reason };
+async function sort(item, choice = null, reason = null, loved = false) {
+  const wanted = choice && { choice, reason, loved };
   show(item, wanted);
   const action = () => save(item, wanted);
   const last = () => leave(item, wanted);
   const done = await attempt(null, () => inTurn(action, item.card.id, last));
   if (!done && item.wanted === wanted) show(item, item.saved);
+}
+
+/** The heart keeps a property, then comes and goes without changing its step. */
+function love(item) {
+  const { choice, loved } = item.wanted ?? {};
+  const isKept = choice && choice !== "discarded";
+  return sort(item, isKept ? choice : "to_contact", null, !(isKept && loved));
 }
 
 /** A note written before its property was sorted goes with the choice. It comes back with an
@@ -322,6 +331,7 @@ function show(item, wanted) {
     fill(line, wanted ? sortedCard(item, height) : row);
     if (inside) line.firstElementChild.focus({ preventScroll: true });
   }
+  line.querySelector(".heart")?.beat(wanted?.loved);
   for (const one of line.querySelectorAll("[data-reason]")) {
     one.setAttribute("aria-pressed", one.dataset.reason === wanted.reason);
   }
@@ -371,6 +381,10 @@ function pressed(event) {
   if (line) reach(line);
   else if (event.repeat) return;
   else if (key === "g" && item) sortAndGoOn(item, "to_contact", "Gardé");
+  else if (key === "c" && item) {
+    love(item);
+    goOn(item, item.wanted.loved ? "Coup de cœur, gardé" : "Gardé, sans coup de cœur");
+  }
   else if (key === "e" && item && tab !== "discarded") sortAndGoOn(item, "discarded", "Écarté");
   else if (key === "z" && target) {
     sort(target);
@@ -403,7 +417,16 @@ function aimedAt(key, lines, at) {
 let hinted = false; // that the digits give a reason: a screen reader says it once
 
 function sortAndGoOn(item, choice, words) {
-  if (item.wanted?.choice !== choice) sort(item, choice);
+  const isKept = item.wanted && item.wanted.choice !== "discarded";
+  const isDone = choice === "to_contact" ? isKept : item.wanted?.choice === choice;
+  if (!isDone) sort(item, choice); // one that is kept already keeps its step and its heart
+  goOn(item, words);
+  if (choice === "discarded") remind(item);
+}
+
+/** Says what was done of a property, and gives the keyboard to the next one. */
+function goOn(item, words) {
+  const { choice } = item.wanted;
   const hint = choice === "discarded" && !hinted;
   fill(told, `${words} : ${named(item.card)}.`, hint && " Pour dire pourquoi : touches 1 à 7.");
   hinted ||= hint;
@@ -412,7 +435,6 @@ function sortAndGoOn(item, choice, words) {
   const next = following ?? (beyond() > 0 ? null : all.find((one) => !one.wanted));
   if (next) reach(next.line);
   else foot.querySelector("a, button")?.focus();
-  if (choice === "discarded") remind(item);
 }
 
 /** With the Tab key, a browser only shows the button that it reaches: show its property too. Not
@@ -602,6 +624,6 @@ const nothingAsked = (stopped) =>
         link("/recherche", "Reprendre ma recherche", "main"))
     : empty("search", "Dites à Scout ce que vous cherchez",
         "Une ville, un type de bien, un budget. Scout surveille ensuite les annonces pour vous.",
-        link("/recherche", "Décrire ma recherche", "main"));
+        link("/bienvenue", "Commencer", "main"));
 
 start(render, skeletonRows);

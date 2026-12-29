@@ -7,6 +7,7 @@ import pytest
 
 from scout.search.sources.nuxt import NuxtScript, nuxt_data, unflatten
 from scout.search.sources.structured import read_html
+from tests.patience import in_time
 
 HOME = (
     '<div>…</div><script>window.__NUXT__=(function(a,b,c,d,e){c.id="7001";'
@@ -103,7 +104,7 @@ def test_a_page_written_to_waste_time_does_not():
         script('return "' + "}(" * 200_000, "steal()")
     with pytest.raises(ValueError):
         script("return " + '"\\' * 200_000).state()
-    assert time.process_time() - start < 5
+    in_time(time.process_time() - start, 5)
 
 
 def test_items_are_found_by_their_rank():

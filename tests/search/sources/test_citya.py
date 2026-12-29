@@ -26,6 +26,7 @@ from scout.core.listing import (
 from scout.core.scope import Scope, Zone
 from scout.search.sources.base import Page, Target
 from scout.search.sources.citya import Citya
+from tests.patience import in_time
 
 PAGES = Path(__file__).parents[2] / "fixtures" / "citya"
 SALES = "https://www.citya.com/annonces/vente"
@@ -255,7 +256,7 @@ def test_a_page_of_figures_is_read_at_once():
     start = time.process_time()
     known = read(FLAT, "flat.html", ("Séjour 24m²", figures), ("3 niveaux", "123 " * 80_000)).known
     assert (known.living_area, known.land_area) == (68.5, None)
-    assert time.process_time() - start < 5
+    in_time(time.process_time() - start, 5)
 
 
 @pytest.mark.parametrize("status", ["SoldOut", "OutOfStock", "Discontinued"])

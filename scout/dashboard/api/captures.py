@@ -86,7 +86,7 @@ def pair(tools: Using, wanted: BrowserReceived) -> BrowserPaired:
         raise Unable(
             409,
             "Ceci est une démonstration, qui s'efface à la fin. Reliez votre navigateur depuis"
-            " votre vrai tableau de bord : tapez « scout dashboard » dans un terminal.",
+            " votre vrai tableau de bord : tapez « scout start » dans un terminal.",
         )
     token, now = secrets.token_urlsafe(32), tools.clock.now()
     paired = tools.store.browsers.pair(wanted.name, wanted.extension, token, now)

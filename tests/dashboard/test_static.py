@@ -25,6 +25,7 @@ LINKS = (
     "https://accounts.google.com/signup",  # where one makes the address for the alerts
     "https://myaccount.google.com/apppasswords",  # where Gmail makes a password for a program
     "https://myaccount.google.com/signinoptions/two-step-verification",  # what it asks for first
+    "https://github.com/G-RELIQUET/Scout",  # in the words to copy for an update: no link at all
 )
 """Opened by a click of the user alone, in another tab. Any other address comes from the API."""
 GROUND = "https://data.geopf.fr/wmts?"
@@ -50,7 +51,7 @@ def named(files):
 
 
 def test_every_page_and_what_they_share_are_there():
-    wanted = {*PAGES.values(), "base.js", "base.css", "estate.js", "icon.svg"}
+    wanted = {*PAGES.values(), "base.js", "base.css", "estate.js", "switches.js", "icon.svg"}
     assert wanted <= {file.name for file in EVERYTHING}
 
 

@@ -14,6 +14,7 @@ from scout.search.sources.structured import (
     one_line,
     read_html,
 )
+from tests.patience import in_time
 
 HOUSE = {"@type": "House", "name": "Maison inventée", "offers": {"price": 350000}}
 
@@ -136,7 +137,7 @@ def test_a_page_written_to_be_read_for_hours_is_given_up(piece, monkeypatch):
     start = time.process_time()
     with suppress(SiteChangedError):
         read_html(piece * (400_000 // len(piece)))
-    assert time.process_time() - start < 5
+    in_time(time.process_time() - start, 5)
 
 
 def test_the_time_of_a_page_is_watched_from_one_end_to_the_other(monkeypatch):

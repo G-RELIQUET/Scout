@@ -7,7 +7,7 @@ section {
   display: grid;
   gap: var(--s5);
 }
-:is(section, .stack, .text, .stack > .row):empty {
+:is(section, .stack, .text:not([role]), .stack > .row):empty {
   display: none;
 }
 

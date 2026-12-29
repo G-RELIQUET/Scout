@@ -11,6 +11,7 @@ from scout.dashboard.api import wording
 from scout.dashboard.schemas import FactLine
 from scout.store.homes import Joined
 from tests.fakes import START, a_listing
+from tests.patience import in_time
 
 NBSP = "\u202f"
 EXAMPLES = {
@@ -280,7 +281,7 @@ def test_a_title_made_to_be_slow_is_read_at_once(start, again):
     started = process_time()
     assert wording.title(home) == site
     assert wording.title(replace(home, title=f"{start}{again * 5_000}"))
-    assert process_time() - started < 5
+    in_time(process_time() - started, 5)
 
 
 @pytest.mark.parametrize(

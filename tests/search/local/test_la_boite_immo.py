@@ -23,6 +23,7 @@ from scout.core.scope import Scope, Zone
 from scout.core.state import SourceInfo
 from scout.search.local.la_boite_immo import LaBoiteImmo
 from scout.search.sources.base import Page, Target
+from tests.patience import in_time
 
 PAGES = Path(__file__).parents[2] / "fixtures" / "la_boite_immo"
 SITE = "https://www.agence.example"
@@ -175,7 +176,7 @@ def test_addresses_made_to_be_slow_to_read_are_not_read():
     for end in ("7-angers/maison/99-" + "viager-" * 270, "7-" + "a-" * 900 + "/maison/99-t"):
         for _ in range(500):
             assert AGENCY.read_address(f"{SITE}/vente/{end}") is None
-    assert process_time() - started < 1
+    in_time(process_time() - started, 1)
 
 
 # --- The page -------------------------------------------------------------------

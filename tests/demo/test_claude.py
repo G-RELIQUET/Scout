@@ -24,6 +24,7 @@ from scout.demo.stage import EXAMPLE, Stage
 from scout.store import Store
 from scout.store.board import Tab
 from tests.fakes import FakeClock, misfit
+from tests.patience import in_time
 
 OPENING = datetime(2026, 12, 23, 17, 0, tzinfo=UTC)
 NANTES = "44109"
@@ -223,7 +224,7 @@ def test_any_text_is_read_at_once(reader):
     began = time.process_time()
     for text in ("A" * 20_000, "1 " * 10_000, "Aa-" * 7_000, "Maison " * 3_000, "9" * 20_000):
         asyncio.run(reader.page(text))
-    assert time.process_time() - began < 5
+    in_time(time.process_time() - began, 5)
 
 
 # --- A sentence turned into a search ----------------------------------------------
@@ -305,7 +306,7 @@ def test_any_sentence_gets_an_answer_at_once(store, clock, sentence):
     started = time.process_time()
     answer = understood(StandIn(store, clock, pause=0), sentence)
     assert misfit(answer, search_format()) is None
-    assert time.process_time() - started < 1
+    in_time(time.process_time() - started, 1)
 
 
 def test_another_question_is_refused(store, clock):

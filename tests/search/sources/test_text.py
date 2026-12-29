@@ -8,6 +8,7 @@ import pytest
 from scout.core.geo import load_towns
 from scout.core.listing import Kind, Origin
 from scout.search.sources.text import facts, moment, number, plain, web_addresses
+from tests.patience import in_time
 
 FIELD = Origin.FIELD
 
@@ -143,7 +144,7 @@ def test_a_text_written_to_slow_the_reading_down_does_not(piece):
     start = time.process_time()
     plain(piece * 100_000)
     plain(f"&lt;a {piece.replace('<', 'b=') * 100_000}&gt;")
-    assert time.process_time() - start < 3
+    in_time(time.process_time() - start, 3)
 
 
 # --- Dates ----------------------------------------------------------------------

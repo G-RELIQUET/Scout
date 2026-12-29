@@ -57,8 +57,8 @@ def broken_rule(module: str, name: str) -> str | None:
         return f"scout/{module} n'importe {only}, d'après docs/architecture.md."
     if library == "sqlite3" and module != "store":
         return "seul scout/store ouvre la base, passez par ses fonctions."
-    if PROGRAMS.match(name) and module != "brain":
-        return "seul scout/brain lance un programme."
+    if PROGRAMS.match(name) and module not in {"brain", "notify", "start"}:
+        return "seul scout/brain lance un programme, sauf scout/start.py et scout/notify.py."
     if MAILBOX.match(name) and (module != "search" or library != "imaplib"):
         return "seul scout/search ouvre la boîte mail, pour la lire. Scout n'écrit à personne."
     if module == "core" and (NETWORK.match(name) or library not in CORE_LIBRARIES):
@@ -173,6 +173,8 @@ LETTERS = "Scout n'écrit à personne"
         ("dashboard/app.py", "import sqlite3", STORE),
         ("cli.py", "from sqlite3 import connect", STORE),
         ("search/loop.py", "import subprocess", BRAIN),
+        ("cli.py", "import subprocess", BRAIN),
+        ("start.py", "from scout.search import loop", "scout/start n'importe que core"),
         ("search/loop.py", 'import asyncio\nasyncio.create_subprocess_exec("ls")', BRAIN),
         ("store/database.py", 'import os\nos.system("ls")', BRAIN),
         ("dashboard/app.py", 'import os as o\no.startfile("x")', BRAIN),

@@ -29,9 +29,11 @@ La recherche et la présentation sont deux processus. L'un peut s'arrêter ou pl
 | `scout/core` | Critères, annonce, bien, réglages, emplacements des fichiers, verrou, communes et distances, retrait des coordonnées, trousseau, grands portails et sites fermés. Aucun accès au réseau | Rien de Scout |
 | `scout/store` | Schéma, migrations, lectures et écritures | `core` |
 | `scout/brain` | Commande `claude`, jauge, format et contrôle des réponses | `core`, `store` |
-| `scout/search` | Boucle, étapes, sources, agences locales, regroupement, alertes e-mail, envois de l'utilisateur, données publiques | `core`, `store`, `brain` |
-| `scout/dashboard` | API locale, pages, réception de ce que l'utilisateur envoie | `core`, `store`, `brain` |
+| `scout/search` | Boucle, étapes, sources, agences locales, regroupement, alertes e-mail, envois de l'utilisateur, données publiques | `core`, `store`, `brain`, `notify` |
+| `scout/dashboard` | API locale, pages, réception de ce que l'utilisateur envoie | `core`, `store`, `brain`, `notify` |
 | `scout/extension/` | Extension du navigateur : envoie à Scout, d'un clic, la page affichée. Aucun code Python | Rien |
+| `scout/notify.py` | Affiche quelques mots à l'écran, avec le programme prévu par chaque système | `core` |
+| `scout/start.py` | Lance les deux moitiés en arrière-plan, relance celle qui tombe, les arrête | `core` |
 | `scout/cli.py`, `scout/demo/` | Commandes et démonstration : lancent une moitié ou l'autre | Tout |
 
 Ce découpage sert aussi à travailler à plusieurs : chaque jalon se divise en lots qui ne touchent pas aux mêmes fichiers ([jalons](roadmap.md)).
@@ -305,7 +307,7 @@ La documentation annonce que `--bare`, qui ignore la connexion Claude.ai, devien
 | `facts` | Un fait par critère, sa citation et son origine : champ de l'annonce, texte lu par Claude, expression reconnue dans le texte, liste du site, données publiques |
 | `opinions` | Avis de Claude sur chaque souhait libre, avec les mots de l'annonce |
 | `matches` | Résultat d'un bien pour une recherche : verdict, note, raisons, phrase de Claude |
-| `decisions` | Choix de l'utilisateur : gardé, écarté et pourquoi, notes |
+| `decisions` | Choix de l'utilisateur : étape d'un bien gardé, écarté et pourquoi, cœur, notes |
 | `controls` | Demandes du tableau de bord à la boucle : pause, reprise (Scout repart aussitôt voir les sites), passage immédiat, recherche modifiée, essai de la boîte mail. Aucune ne lève l'arrêt à 80 % |
 | `loop_state` | Dernier signe de vie de la boucle, pause en cours et son motif, heure de reprise, dernière jauge lue, réglages suivis |
 | `runs` | Journal des passages : trouvées, nouvelles, ouvertes, erreurs |
@@ -323,7 +325,7 @@ Quand les critères changent, Scout recalcule les verdicts à partir des faits e
 | Page | Contenu | Jalon |
 |---|---|---|
 | Nouveautés | Annonces à trier, avec les raisons. Le jour le plus récent d'abord et, dans chaque jour, les mieux notées. Trois onglets : nouvelles, déjà en ligne au premier passage, écartées par Scout | 3 et 4 |
-| Suivi | Biens gardés : à contacter, visite prévue, visité, sans suite. Notes et baisses de prix | 3 |
+| Suivi | Biens gardés, étape par étape : à contacter, à visiter, visite prévue, visité, offre faite, sans suite. Coups de cœur, notes et baisses de prix | 3 et 8 |
 | Baisses de prix | Les biens qui coûtent moins qu'avant, le nombre de nouveaux dans le menu, et ceux dont Scout demande si c'est le même | 7 |
 | Ma recherche | Critères et niveaux, saisie par formulaire, puis par phrase | 3 et 4 |
 | Sources | Réseaux, agences locales et services publics : activer, voir les pannes et les clauses, brancher les alertes e-mail | 3, 5, 6 et 7 |
@@ -334,6 +336,31 @@ Quand les critères changent, Scout recalcule les verdicts à partir des faits e
 Pages en HTML, CSS et JavaScript sans étape de compilation : on modifie un fichier, on recharge. Une page est un cadre vide que son script remplit en interrogeant l'API. Les parts communes (couleurs, boutons, ligne d'un bien, textes) sont dans `base.css`, `base.js` et `estate.js`. Règles et vérifications : [design](design.md).
 
 `scout demo` montre tout cela sans rien relever. La boucle, la base, les critères et les pages sont les vrais ; seuls les sites, leur accès, les données publiques, la jauge et les réponses de Claude sont inventés, et les photos dessinées. Les annonces suivent la recherche : n'importe quelle commune en reçoit, d'un réseau comme des agences du coin, et un bien sur quatre est vendu par deux d'entre eux. `scout demo --blank` commence sans recherche, comme au premier jour.
+
+## Lancement
+
+`scout start` lance les deux moitiés sans garder de fenêtre ouverte (`scout/start.py`) :
+
+1. Un surveillant part en arrière-plan. Un verrou, `start.lock`, empêche d'en avoir deux.
+2. Il lance `scout run` et `scout dashboard`, chacun dans son programme. Celui qui tombe est relancé : après deux secondes, puis dix, puis une minute, jusqu'à un quart d'heure s'il tombe toujours. Ses derniers mots, gardés dans `logs/`, sont montrés par `scout start` et `scout status`. Celui que l'utilisateur fait déjà tourner dans une fenêtre lui est laissé.
+3. La page s'ouvre dès que le tableau de bord répond. Taper `scout start` une seconde fois ouvre seulement la page.
+
+Un fichier, `start.on`, dit que Scout doit tourner, et le surveillant le regarde deux fois par seconde. `scout stop` l'efface : cela marche même quand le disque est plein, et même si le surveillant n'a pas fini de démarrer. Retaper `scout start` le touche : une moitié qui attendait est alors relancée aussitôt. Les deux moitiés lisent un tuyau que lui seul tient : quand il s'arrête, ou s'il est tué, ce tuyau se ferme et elles s'arrêtent proprement.
+
+Démarrer avec l'ordinateur tient en un petit fichier (macOS, Linux) ou en une ligne du registre (Windows), pour cet utilisateur seulement (`scout/core/autostart.py`). Aucun droit d'administrateur n'est demandé. Il contient le chemin de ce Scout et de ses données : si l'un des deux change de place, la page « État » montre l'interrupteur éteint.
+
+## Les notifications
+
+Éteintes par défaut. Allumées dans « État », elles disent sur l'écran combien de biens sont arrivés et combien de prix ont baissé. Un essai s'affiche aussitôt.
+
+- **Quoi.** Les biens de l'onglet « Nouvelles » encore à trier, et les baisses que l'utilisateur n'a pas vues. Chaque bien et chaque baisse sont annoncés une seule fois (`scout/store/notices.py`), et un bien nouveau dont le prix a baissé compte pour une baisse. Ne sont pas annoncés : ce qui est arrivé avant qu'on les allume, un bien envoyé ou déjà trié par l'utilisateur, et un bien connu qui revient sous un autre numéro.
+- **Quand.** Une par demi-heure au plus, entre 8 h et 22 h (`scout/search/steps/telling.py`). Un bien attend une heure au plus que sa page soit ouverte, puis lue par Claude : l'un ou l'autre l'écartera peut-être. Pendant une pause, rien n'est annoncé : tout l'est à la reprise.
+- **Comment.** Avec ce que chaque système a déjà (`scout/notify.py`) : `osascript` sur macOS, PowerShell sur Windows, `notify-send` sur Linux. Rien ne quitte l'ordinateur. Le texte ne nomme ni ville, ni prix, ni bien : il peut s'afficher sur un écran verrouillé.
+- **Limites.** macOS et Windows ne disent pas quand ils gardent une notification pour eux : la page explique où l'autoriser. Un refus que Scout entend est montré dans « État », et sa raison notée dans le journal. Sur macOS, un clic dessus ouvre « Éditeur de script », pas Scout. Windows et Linux n'ont pas été essayés en vrai.
+
+## Les nouvelles versions
+
+Une fois par jour, tant qu'une recherche est active, Scout demande à GitHub quelle version est publiée (`scout/search/steps/updating.py`). Si elle est plus récente, la page « État » et `scout status` le disent, avec la phrase à écrire à Claude Code. Rien n'est téléchargé ni installé tout seul. GitHub voit l'adresse Internet de l'ordinateur et le numéro de version de Scout, comme tous les sites que Scout visite. Un essai qui échoue n'est pas une panne : il est noté dans le journal, et recommencé une heure plus tard. L'interrupteur est dans « État ».
 
 ## Réglages techniques
 
@@ -357,7 +384,7 @@ dashboard:
 
 ## Sécurité et vie privée
 
-- **Tableau de bord fermé.** Il n'écoute que sur `127.0.0.1` et exige une clé, gardée dans un fichier que seul l'utilisateur peut lire. `scout dashboard` ouvre le navigateur avec un ticket valable une fois, cinq minutes, que la page échange contre la clé. Pas de cookie : un navigateur l'enverrait à tout programme de l'ordinateur. Une requête venue d'un autre site est refusée. Seule une extension reliée peut déposer une page, et rien d'autre : ni lire une annonce, ni changer un réglage. Un envoi trop gros est refusé, et un envoi trop lent est coupé au bout de trente secondes.
+- **Tableau de bord fermé.** Il n'écoute que sur `127.0.0.1` et exige une clé, gardée dans un fichier que seul l'utilisateur peut lire. `scout start` ouvre le navigateur avec un ticket valable une fois, cinq minutes, que la page échange contre la clé. Cette clé reste la même d'un lancement à l'autre, pour qu'un favori marche toujours. Risque accepté sur un ordinateur partagé : pendant que Scout est arrêté, une autre personne qui y a sa session peut prendre son port et recevoir la clé d'un onglet resté ouvert. Pas de cookie : un navigateur l'enverrait à tout programme de l'ordinateur. Une requête venue d'un autre site est refusée. Seule une extension reliée peut déposer une page, et rien d'autre : ni lire une annonce, ni changer un réglage. Un envoi trop gros est refusé, et un envoi trop lent est coupé au bout de trente secondes.
 - **Pages sans code étranger.** Rien n'est chargé d'ailleurs, sauf des images : les photos et le fond de carte. La carte est dessinée par Leaflet, le seul code de Scout que d'autres ont écrit : il est livré avec lui, tel que ses auteurs l'ont publié, et un test le vérifie. Seules les deux pages qui ont une carte s'en servent. Une annonce ne peut pas glisser de code : ses textes sont affichés comme des textes, et le navigateur refuse tout le reste.
 - **Textes non fiables.** Une annonce ou un e-mail peut contenir des consignes destinées à l'IA. Claude n'a aucun outil, et sa réponse ne déclenche aucune action.
 - **Réseau surveillé.** Une seule porte vers les sites, `scout/search/fetch.py`, qui applique toutes les [règles de collecte](sources.md#règles-que-le-code-impose-à-toutes-les-sources). Elle ne sort jamais du site demandé et ne mène jamais au réseau local de l'utilisateur.
@@ -402,7 +429,6 @@ Scout/
 │   │   └── static/       HTML, CSS, JavaScript
 │   ├── extension/        extension du navigateur, donnée par le tableau de bord
 │   └── prompts/          consignes envoyées à Claude
-├── packaging/            installeurs (jalon 8)
 ├── tests/
 │   ├── eval/             mesurer comment Claude lit, sur de vraies annonces gardées chez soi
 │   └── fixtures/         annonces inventées

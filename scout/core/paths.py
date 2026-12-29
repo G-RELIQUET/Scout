@@ -34,6 +34,16 @@ class Home:
         return self.data / "scout.lock"
 
     @property
+    def watch_lock(self) -> Path:
+        """Held by what keeps both halves running in the background."""
+        return self.data / "start.lock"
+
+    @property
+    def go_on(self) -> Path:
+        """As long as this file is there, Scout has to run. See ``scout.start``."""
+        return self.data / "start.on"
+
+    @property
     def dashboard_lock(self) -> Path:
         return self.data / "dashboard.lock"
 

@@ -64,8 +64,11 @@ def demonstration(blank: bool = False) -> Iterator[tuple[str, subprocess.Popen]]
 
 
 @contextmanager
-def served(store: Store, brain: FakeBrain | None = None) -> Iterator[str]:
-    """The dashboard on this database, and its address with a ticket. ``brain`` answers it."""
+def served(
+    store: Store, brain: FakeBrain | None = None, *, runs: bool = True, **more: object
+) -> Iterator[str]:
+    """The dashboard on this database, and its address with a ticket. ``brain`` answers it,
+    ``runs`` says whether the loop does, and ``more`` goes to its tools."""
     with socket.create_server(("127.0.0.1", 0)) as listener:
         port = listener.getsockname()[1]
         keys = Keys("k" * 43, FakeClock())
@@ -75,10 +78,11 @@ def served(store: Store, brain: FakeBrain | None = None) -> Iterator[str]:
             clock=FakeClock(),
             towns=load_towns(),
             settings=Settings(),
-            loop_is_running=lambda: True,
+            loop_is_running=lambda: runs,
             web=nowhere,
             brain=brain or FakeBrain(),
             vault=FakeVault(),
+            **more,
         )
         app = create_app(tools, keys, port)
         server = uvicorn.Server(uvicorn.Config(app, lifespan="off", ws="none", log_config=None))

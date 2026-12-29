@@ -68,20 +68,20 @@ Si votre session refuse une commande de ce guide, ne contournez pas le refus. Ex
 
 Votre session ne connaît pas encore les commandes qui viennent d'être installées. Jusqu'à la fin, appelez-les par leur chemin complet : `~/.local/bin/uv` et `~/.local/bin/scout` (Windows : `$HOME\.local\bin\uv.exe` et `$HOME\.local\bin\scout.exe`).
 
-**Scout.** La même commande installe, met à jour et répare, sur les trois systèmes. Elle ne demande ni `git`, ni copie du dépôt :
+**Scout.** La même commande installe, met à jour et répare, sur les trois systèmes. Elle prend la dernière version publiée, sans `git` ni copie du dépôt :
 
 ```sh
-uv tool install --reinstall --managed-python --python 3.13 "scout-immo @ https://github.com/G-RELIQUET/Scout/archive/refs/heads/main.zip"
+uv tool install --reinstall --managed-python --python 3.13 "scout-immo @ https://github.com/G-RELIQUET/Scout/releases/latest/download/scout.zip"
 ```
 
-Gardez `--reinstall`. Sans lui, comme avec `uv tool upgrade`, `uv` répond que tout est à jour tant que le numéro de version n'a pas bougé, même si le code a changé.
+Gardez `--reinstall`. L'adresse est la même pour toutes les versions : sans lui, `uv` peut répondre que tout est à jour.
 
 | Message de `uv` | Que faire |
 |---|---|
 | `is not on your PATH` | Rien pour l'instant : l'étape 4 le vérifie |
 | `unexpected argument '--managed-python'` | `uv` est trop ancien. Proposez `uv self update` ou, s'il refuse, une mise à jour par l'outil qui l'a installé (Homebrew, winget) |
 | `Executable already exists: scout` | Un autre programme porte ce nom. `--force` le remplacerait : jamais sans l'accord de la personne |
-| `Failed to download` | Réseau coupé ou filtré. Une version déjà installée marche toujours. Réessayez plus tard |
+| `Failed to download` | Réseau coupé ou filtré. Une version déjà installée marche toujours. Réessayez plus tard. Avec `404`, une version vient d'être publiée et son fichier n'est pas encore prêt : attendez cinq minutes |
 | Un conseil qui contient `uv tool install scout-immo` | Ne le suivez pas : sans l'adresse, `uv` chercherait sur PyPI. Reprenez la commande ci-dessus |
 
 ### Étape 4. Vérifier
@@ -95,11 +95,12 @@ Traduisez le résultat en langage courant, sans montrer le texte brut. Un champ 
 | Champ | Sens |
 |---|---|
 | `claude` | `found` : la commande `claude` existe. `signed_in` : quelqu'un est connecté. `plan` : son abonnement, vide s'il n'en a pas |
+| `newer` | Une version plus récente est publiée : proposez-lui de [mettre à jour](#mettre-à-jour). `null` : rien de plus récent, à sa connaissance |
 | `gauge` | Consommation Claude sur 5 heures et sur la semaine, avec l'heure de remise à zéro. Elle porte sur tout le compte, pas seulement sur Scout |
 | `permission` | `go` : Scout peut travailler. `no_claude` : Scout tourne, mais n'appelle pas Claude. `stop` : la limite est atteinte et Scout attend la remise à zéro, ce n'est pas une panne |
 | `problems` | Ce qui reste à régler, avec le geste à faire |
 | `loop` | `alive` : Scout tourne en ce moment, même s'il ne donne plus de nouvelles. Après une installation, `false` est normal |
-| `sites` | Les sites suivis, et ceux qui posent problème. Vide avant le premier `scout run` |
+| `sites` | Les sites suivis, et ceux qui posent problème. Vide avant le premier `scout start` |
 | `agencies` | `near` : les agences indépendantes proches de la recherche. `read` : celles que Scout lit. L'écart est normal : beaucoup de sites l'interdisent, refusent les robots ou ne se laissent pas lire |
 | `mailbox` | La boîte aux alertes, sans son adresse. `null` : aucune n'est branchée, ce qui est normal après une installation. `status` : `new` (pas encore lue), `working`, `refused` (la messagerie dit non : il faut un autre mot de passe, ou un réglage à activer chez elle, et la page « Sources » dit lequel) ou `unreachable` (Scout réessaie seul) |
 | `home` | Le dossier des données |
@@ -126,7 +127,7 @@ Un problème à la fois, puis retour à l'étape 4.
 
 1. Dites en deux ou trois phrases ce qui marche, où en est sa consommation et ce que Scout fait aujourd'hui.
 2. Laissez-lui trois repères : `scout status` pour savoir où il en est, « Mets à jour Scout depuis https://github.com/G-RELIQUET/Scout » et « Désinstalle Scout en suivant https://github.com/G-RELIQUET/Scout ».
-3. Si elle veut commencer, deux fenêtres de terminal, les siennes, qui restent ouvertes : `scout run` cherche, `scout dashboard` ouvre le tableau de bord dans son navigateur, où elle décrit sa recherche. `Ctrl` + `C` arrête l'un ou l'autre. Ne les lancez pas depuis votre session, ils s'arrêteraient avec elle.
+3. Si elle veut commencer : `scout start`. Vous pouvez le lancer vous-même, avec son accord. Le tableau de bord s'ouvre dans son navigateur, « Commencer » la guide en quatre étapes, et Scout continue une fois votre session fermée. `scout stop` l'arrête. Demandez-lui si Scout doit démarrer avec l'ordinateur : oui, lancez `scout autostart on`.
 4. Si elle demande Leboncoin, SeLoger, PAP ou Bien'ici : Scout n'ouvre jamais leurs pages. Leurs annonces arrivent par les alertes e-mail de ces sites, dans une boîte réservée à cela, ou par l'extension du navigateur. Tout se branche dans le tableau de bord, pages « Sources » et « Ajouter une annonce ». Les guides : [alertes](docs/guides/alertes.md), [extension](docs/guides/extension.md). Suivez-les avec elle, une étape à la fois. C'est chez Google et dans les réglages du navigateur que l'on se perd : demandez-lui ce qu'elle voit à l'écran, et rappelez-lui de ne vous donner aucun mot de passe.
 5. Si elle préfère d'abord regarder : `scout demo`, dans son terminal aussi, montre Scout sur des annonces inventées et ne laisse aucune trace.
 
@@ -134,13 +135,13 @@ Le reste est dans [docs/installation.md](docs/installation.md), écrit pour elle
 
 ### Mettre à jour
 
-Demandez-lui d'abord d'arrêter Scout et son tableau de bord s'ils tournent (`Ctrl` + `C` dans chaque fenêtre). Reprenez ensuite la commande de l'étape 3, puis l'étape 4. Ses données sont conservées.
+Lancez `scout stop`. S'il répond que Scout tourne encore dans une autre fenêtre, demandez-lui d'y faire `Ctrl` + `C`. Reprenez ensuite la commande de l'étape 3, puis l'étape 4, et relancez avec `scout start` si Scout tournait. Ses données sont conservées.
 
 ### Désinstaller
 
 1. Lancez `scout status --json` et notez le dossier `home`. Si Scout ne répond plus, prenez l'[emplacement habituel](docs/installation.md#ce-qui-est-installé-et-où). Si `mailbox` n'est pas `null`, une boîte aux alertes est branchée : demandez-lui d'ouvrir le tableau de bord, page « Sources », et de cliquer sur « Ne plus lire cette boîte ». C'est ce qui efface son mot de passe du trousseau ; n'y touchez pas vous-même. Proposez-lui aussi de le supprimer dans sa messagerie ([chez Google](https://myaccount.google.com/apppasswords)). Si elle a ajouté l'extension à un navigateur, elle peut l'en [retirer](docs/guides/extension.md#la-retirer). Enfin, si Scout tourne, demandez-lui de l'arrêter.
-2. Lancez `uv tool uninstall scout-immo`.
-3. Posez la question à part : « Voulez-vous aussi effacer vos données ? C'est définitif. » Si oui, montrez-lui d'abord ce que contiennent `home` et son dossier `data`. N'effacez que ce qui est à Scout : `scout.yaml` dans `home` ; dans `data`, les fichiers `scout.db`, `scout.db-wal`, `scout.db-shm`, `scout.v*.db`, `scout.lock`, `dashboard.lock` et `dashboard.json`, puis les dossiers `cache`, `empty` et `logs`. Retirez enfin `data` et `home`, seulement s'ils sont vides. Un autre fichier s'y trouve : il n'est pas à Scout, laissez-le et dites-le.
+2. Lancez `scout stop`, `scout autostart off`, puis `uv tool uninstall scout-immo`. Sans la deuxième, l'ordinateur chercherait encore Scout à chaque démarrage.
+3. Posez la question à part : « Voulez-vous aussi effacer vos données ? C'est définitif. » Si oui, montrez-lui d'abord ce que contiennent `home` et son dossier `data`. N'effacez que ce qui est à Scout : `scout.yaml` dans `home` ; dans `data`, les fichiers `scout.db`, `scout.db-wal`, `scout.db-shm`, `scout.v*.db`, `scout.lock`, `dashboard.lock`, `start.lock`, `start.on` et `dashboard.json`, puis les dossiers `cache`, `empty` et `logs`. Retirez enfin `data` et `home`, seulement s'ils sont vides. Un autre fichier s'y trouve : il n'est pas à Scout, laissez-le et dites-le.
 4. Si `uv tool list` ne montre plus rien et que la personne ne se sert pas de `uv` par ailleurs, proposez de l'enlever aussi ([commandes](docs/installation.md#tout-enlever-à-la-main)).
 
 ### Ce que Scout fait aujourd'hui

@@ -24,7 +24,7 @@ Il se compose de deux moitiés indépendantes, reliées par une base de données
 
 ## Parcours visé pour la version 1.0
 
-1. **Installer.** Vous écrivez une phrase dans Claude Code, le programme d'Anthropic qui relie l'ordinateur à votre abonnement : « Installe Scout depuis https://github.com/G-RELIQUET/Scout et guide-moi ». Claude installe ce qui manque, vérifie que tout marche et ouvre le tableau de bord. Un installeur à double-cliquer est aussi prévu.
+1. **Installer.** Vous écrivez une phrase dans Claude Code, le programme d'Anthropic qui relie l'ordinateur à votre abonnement : « Installe Scout depuis https://github.com/G-RELIQUET/Scout et guide-moi ». Claude installe ce qui manque, vérifie que tout marche et ouvre le tableau de bord.
 2. **Connecter Claude.** Scout se sert de la connexion de Claude Code. Si elle manque, il lance la connexion officielle.
 3. **Décrire sa recherche.** Une phrase suffit : « maison avec jardin à 20 minutes de Nantes, 350 000 € maximum ». Scout en tire un formulaire prérempli, à corriger et à valider.
 4. **Choisir ses sources.** Des réseaux d'agences à cocher, des alertes e-mail à brancher, une extension de navigateur pour les grands portails.
@@ -40,9 +40,9 @@ Un fichier `scout.yaml` existe aussi, mais il est facultatif et ne contient que 
 
 - **Les règles d'Anthropic excluent un site en ligne.** Une application tierce ne peut ni proposer la connexion Claude.ai, ni faire passer des requêtes par l'abonnement de ses utilisateurs ([règles officielles](https://code.claude.com/docs/en/legal-and-compliance)). Un site « connectez votre compte Claude » est donc impossible. Les mêmes règles précisent qu'elles n'empêchent pas un utilisateur de se connecter à Claude Code, non modifié, avec son propre abonnement. Scout s'appuie sur ce cas, mais elles ne parlent pas explicitement d'un outil local comme lui (voir [Risques](#risques)).
 - **Un serveur commun changerait la nature du projet.** Il rassemblerait les annonces pour tous les utilisateurs, comme Jinka, condamné en 2025 pour ses extractions sur SeLoger ([détails](sources.md#cadre-légal)).
-- **Les recherches restent chez vous.** Elles sont enregistrées sur votre machine, sans serveur Scout. Une partie en sort pour que Scout fonctionne : votre phrase de départ, vos souhaits et vos critères (sans le budget ni le lieu cherché) vont à Claude, chez Anthropic, avec le texte des annonces et les alertes ou les pages envoyées que Scout ne sait pas lire seul ; l'adresse d'un trajet va au service public de l'IGN, et la commune ou la position approchée des biens retenus à ceux des prix et des risques ; les sites consultés voient quelles annonces Scout ouvre, donc la zone recherchée.
+- **Les recherches restent chez vous.** Elles sont enregistrées sur votre machine, sans serveur Scout. Une partie en sort pour que Scout fonctionne : votre phrase de départ, vos souhaits et vos critères (sans le budget ni le lieu cherché) vont à Claude, chez Anthropic, avec le texte des annonces et les alertes ou les pages envoyées que Scout ne sait pas lire seul ; l'adresse d'un trajet va au service public de l'IGN, et la commune ou la position approchée des biens retenus à ceux des prix et des risques ; les sites consultés voient quelles annonces Scout ouvre, donc la zone recherchée ; GitHub voit une fois par jour que cet ordinateur se sert de Scout, sauf si l'on coupe la recherche de nouvelles versions.
 
-En contrepartie, Scout ne travaille que si l'ordinateur est allumé et sa fenêtre ouverte, et le tableau de bord ne s'ouvre que sur cet ordinateur. À la reprise, Scout rattrape son retard : la plupart des réseaux publient la liste complète de leurs annonces, et les e-mails attendent dans la boîte. Une annonce publiée puis retirée pendant l'arrêt lui échappe, et d'autres peuvent lui échapper sur les sites sans liste complète.
+En contrepartie, Scout ne travaille que si l'ordinateur est allumé et votre session ouverte, et le tableau de bord ne s'ouvre que sur cet ordinateur. À la reprise, Scout rattrape son retard : la plupart des réseaux publient la liste complète de leurs annonces, et les e-mails attendent dans la boîte. Une annonce publiée puis retirée pendant l'arrêt lui échappe, et d'autres peuvent lui échapper sur les sites sans liste complète.
 
 ## Principes
 
@@ -66,7 +66,7 @@ En contrepartie, Scout ne travaille que si l'ordinateur est allumé et sa fenêt
 | D8 | Hébergement | En local uniquement | Validé |
 | D9 | Leboncoin, SeLoger et autres grands portails | Par leurs propres alertes e-mail et par une extension de navigateur, sans robot | Validé |
 | D10 | Périmètre de la 1.0 | Achat. La location vient après | Validé |
-| D11 | Installation | En ligne de commande pour les contributeurs d'abord, installeur grand public au jalon 8 | Validé |
+| D11 | Installation | Par Claude Code, avec une phrase (D20). Pas d'installeur à double-cliquer : il demanderait un compte Apple et un certificat Windows payants | Validé |
 | D12 | Technique | Python 3.11+, FastAPI, SQLite, pages sans étape de compilation | Validé |
 | D13 | Code de Sellbird | Aucune reprise. Tout est réécrit, Sellbird sert d'inspiration | Validé |
 | D14 | Langues | Interface et documentation en français, code en anglais | Validé |
@@ -83,6 +83,9 @@ En contrepartie, Scout ne travaille que si l'ordinateur est allumé et sa fenêt
 | D25 | Agences locales | Un annuaire tiré d'OpenStreetMap est livré avec Scout (licence ODbL), au lieu d'une question posée à ce service depuis chaque ordinateur : ses règles le déconseillent, et il apprendrait où chacun cherche | Proposé |
 | D26 | Temps de trajet | Vers plusieurs adresses à la fois, par exemple le travail et la famille ([détails](criteres.md)) | Validé |
 | D27 | Baisses de prix | Une page et un nombre dans le menu. Le prix est suivi par bien, même remis en vente sous une autre annonce ou vendu par une autre agence. Dans le doute, Scout demande ([détails](architecture.md#les-baisses-de-prix)) | Validé |
+| D28 | Suivi d'un bien | Six étapes : à contacter, à visiter, visite prévue, visité, offre faite, sans suite. Un cœur en plus, qui va avec n'importe laquelle | Validé |
+| D29 | Lancement | Une commande, `scout start`, lance tout sans fenêtre à garder ouverte. Scout démarre avec l'ordinateur si on le lui demande. La clé du tableau de bord reste la même, pour qu'un favori marche toujours : risque accepté sur un ordinateur partagé ([détails](architecture.md#lancement)) | Validé |
+| D30 | Versions | On installe la dernière version publiée, jamais l'état de `main`. Scout dit qu'une version plus récente existe, sans l'installer. ([détails](../CONTRIBUTING.md#publier-une-version)) | Validé |
 
 Conséquence de D1 : aucun accord particulier n'est demandé aux contributeurs. Signer ses commits suffit.
 
@@ -94,11 +97,10 @@ Sans réponse, la valeur par défaut s'applique.
 
 | Question | Valeur par défaut |
 |---|---|
-| L'installation par Claude suffit-elle, ou faut-il aussi un installeur à double-cliquer ? | Les deux. À trancher avant le jalon 8 : l'installeur demande un compte Apple et un certificat Windows payants |
 | Combien de recherches en parallèle ? | Plusieurs, chacune avec son nom |
 | Une personne ou un foyer sur le même tableau de bord ? | Une. Les avis par personne viennent après la 1.0 |
 | À quelle fréquence relever ? | Les sites toutes les 2 heures, les alertes e-mail toutes les 10 minutes, réglable |
-| Comment être prévenu ? | Dans le tableau de bord ; notification système au jalon 8 |
+| Comment être prévenu ? | Dans le tableau de bord. En plus, si on l'allume dans « État » : une notification sur l'ordinateur, une par demi-heure au plus, jamais entre 22 h et 8 h, sans nom de ville ni prix ([détails](architecture.md#les-notifications)) |
 | Les mentions légales que La Boîte Immo écrit pour ses clients citent leur « base de données » et interdisent d'exploiter « tout ou partie de ces données » sans accord. Cette phrase ferme-t-elle un site ? | Pour une agence locale, oui : personne ne pèse la phrase, et le doute ferme. Le Tuc et Noovimo, dont une personne a lu les conditions, contiennent la même phrase et restent lus, comme sous une clause générale. À trancher : les fermer aussi, ou ouvrir les agences |
 
 ## Risques

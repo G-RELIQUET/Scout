@@ -77,7 +77,7 @@ async function send(wordsAlone = false) {
   if (!answer) {
     return [
       "Scout ne répond pas",
-      "Rouvrez votre tableau de bord : tapez « scout dashboard » dans un terminal. Quand il" +
+      "Rouvrez votre tableau de bord : tapez « scout start » dans un terminal. Quand il" +
         " s'affiche, cliquez de nouveau sur cette icône.",
     ];
   }

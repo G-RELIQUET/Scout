@@ -41,7 +41,7 @@ def connect(tools: Using, wanted: MailboxReceived) -> MailboxSaved:
         raise Unable(
             409,
             "Ceci est une démonstration : Scout n'y lit aucune boîte. Branchez la vôtre depuis"
-            " votre vrai tableau de bord : tapez « scout dashboard » dans un terminal.",
+            " votre vrai tableau de bord : tapez « scout start » dans un terminal.",
         )
     store, now = tools.store, tools.clock.now()
     chosen, before = mailbox_of(wanted.address, wanted.server), store.mailbox.state()

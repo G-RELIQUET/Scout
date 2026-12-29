@@ -64,11 +64,11 @@ EARLIER = (timedelta(days=5), timedelta(hours=26), timedelta(minutes=40))
 """Passes that « took place » before the user arrives: hence news, follow-up and drops."""
 
 PAST_CHOICES = (
-    (Choice.TO_CONTACT, None, "Appeler l'agence samedi matin."),
-    (Choice.VISIT_PLANNED, None, "Visite mardi à 18 h. Demander l'âge de la toiture."),
-    (Choice.DISCARDED, Refusal.PLACE, ""),
-    (Choice.TO_CONTACT, None, ""),
-    (Choice.VISITED, None, "Belle lumière, cuisine à refaire."),
+    (Choice.TO_CONTACT, None, "Appeler l'agence samedi matin.", False),
+    (Choice.VISIT_PLANNED, None, "Visite mardi à 18 h. Demander l'âge de la toiture.", True),
+    (Choice.DISCARDED, Refusal.PLACE, "", False),
+    (Choice.TO_VISIT, None, "", False),
+    (Choice.VISITED, None, "Belle lumière, cuisine à refaire.", True),
 )
 
 
@@ -119,8 +119,10 @@ class Stage:
         # The sites answer in any order: always the same homes, whichever came first.
         stock = sorted(stock, key=lambda one: min(each.external_id for each in one.listings))
         sorted_out = {estate.id for estate in stock[: len(PAST_CHOICES)]}
-        for estate, (choice, reason, note) in zip(stock, PAST_CHOICES, strict=False):
-            decision = Decision(choice=choice, decided_at=moments[1], reason=reason, note=note)
+        for estate, (choice, reason, note, loved) in zip(stock, PAST_CHOICES, strict=False):
+            decision = Decision(
+                choice=choice, decided_at=moments[1], reason=reason, note=note, loved=loved
+            )
             self._store.decisions.save(estate.id, decision)
         # And one that was too dear, until its price went down.
         found, _ = self._store.drops.lowered(limit=50)

@@ -8,7 +8,7 @@ On choisit un logement avec les yeux. Scout laisse donc la couleur aux photos : 
 
 | Élément | Règle |
 |---|---|
-| Photo | Grande, à coins ronds, sans bordure ni ombre. Le texte vient dessous. Deux petites pastilles sombres seulement : la part de la recherche que le bien remplit en haut à gauche (« 95 % »), le nombre de photos en bas à droite |
+| Photo | Grande, à coins ronds, sans bordure ni ombre. Le texte vient dessous. Trois petits signes seulement : la part de la recherche que le bien remplit en haut à gauche (« 95 % »), le cœur en haut à droite, le nombre de photos en bas à droite |
 | Titre | Très grand, gras, serré. Un seul par page |
 | Bloc gris | Réunit ce qui va ensemble, sans bordure. Ce qui se pose dessus est blanc |
 | Bouton | Toujours rond. Noir pour ce que la personne est venue faire, gris pour le reste |
@@ -27,6 +27,9 @@ En sombre, le noir et le blanc s'échangent. Aucune autre couleur, sauf les lett
 | Coche | Répond au critère | Garder |
 | Croix | N'y répond pas | Écarter |
 | Point d'interrogation | L'annonce n'en dit rien : à vérifier | Demander à l'agence |
+| Cœur | | Coup de cœur : vide sur fond sombre, plein sur fond blanc |
+
+Le cœur va avec n'importe quelle étape du suivi. Sur un bien encore à trier, il le garde aussi. Un bien écarté n'en a pas.
 
 Une couleur ne porte jamais seule une information : un mot ou un signe la double toujours. Pas de dégradé, pas d'emoji, pas de décor qui n'apprend rien.
 
@@ -118,6 +121,7 @@ On trie vite, dans plusieurs onglets, et on ferme la page sans attendre.
 - **Bouton de la souris enfoncé** : rien ne bouge à ce moment-là. Une mise en page qui dépend de `:focus-visible` ou de `:active` déplace les boutons sous le pointeur, et le clic se perd.
 - **Page fermée aussitôt** : un choix passe par `queue`, qui envoie le dernier vœu de l'utilisateur quand la page se ferme. Le serveur écrit les décisions une par une, dans leur ordre d'arrivée.
 - **Plusieurs onglets** : ce qui change dans l'un se voit dans les autres (`tellOthers`, `onOthers`). Une page ouverte depuis des heures ne renvoie jamais un vieux choix.
+- **Deux clics de suite** : l'étape et le cœur partent ensemble. Le second clic part de ce que l'utilisateur voit, pas de ce que le serveur a déjà enregistré : sinon, il annulerait le premier.
 - **Chiffres** : après un tri, ils viennent du serveur. La page ne les calcule pas.
 - **Alerte** : elle reste jusqu'à ce qu'on la ferme, et un lecteur d'écran ne la dit qu'une fois.
 

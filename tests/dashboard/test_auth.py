@@ -455,7 +455,7 @@ def test_without_the_key_the_api_stays_shut(browser, visits, key, authorization)
     for path in ("/api/listings", "/api", "/api/", "/%61pi/listings", f"/api/listings?key={key}"):
         response = browser.get(path, headers=headers)
         assert response.status_code == 401, path
-        assert "« scout dashboard »" in response.json()["message"]
+        assert "« scout start »" in response.json()["message"]
     assert visits == []
 
 

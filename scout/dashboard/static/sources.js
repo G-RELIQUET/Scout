@@ -81,7 +81,7 @@ async function render(main) {
     isNew
       ? empty("sign", "Aucun site pour l'instant", [
           "Scout les ajoute la première fois qu'il est lancé. Dans un terminal, tapez ",
-          h("code", {}, "scout run"),
+          h("code", {}, "scout start"),
           " : ils apparaîtront ici tout seuls.",
         ])
       : [

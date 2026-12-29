@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 import httpx2
 import pytest
 
+from scout import notify
 from scout.brain.read_listing import TASK as READ
 from scout.brain.runtime import Account, Reply
 from scout.brain.schemas import reading_format
@@ -71,6 +72,8 @@ from scout.search.steps import (
     collect,
     judge_property,
 )
+from scout.search.steps.telling import TellingPass
+from scout.search.steps.updating import UpdatePass
 from scout.store import Store
 from tests.brain.fake_claude import usage_report
 from tests.fakes import NANTES, START, FakeClock, a_listing, a_search, a_square
@@ -125,8 +128,10 @@ def test_only_the_reading_of_listings_waits_for_claude_and_ends_by_itself(kit):
     mailbox = MailboxPass(kit, vault=None, opens=None, every=timedelta(hours=1))
     parts = {"web": None, "reader": None, "reception": Reception(kit)}
     more = {"tour": tour, "mailbox": mailbox, "public": PublicPass(kit, web=None, services=())}
+    more["telling"] = TellingPass(kit, pytest.fail)
+    more["updating"] = UpdatePass(kit, web=None)
     tasks = service.tasks(Settings(), kit, SITES, **parts, **more)
-    names = ["sites", "captures", "reading", "agencies", "mailbox", "public"]
+    names = ["sites", "captures", "reading", "agencies", "mailbox", "public", "notices", "updates"]
     assert [task.name for task in tasks] == names
     assert [task.name for task in tasks if task.needs_claude] == ["reading"]
     assert [task.name for task in tasks if task.wind_down is not None] == ["reading"]
@@ -168,6 +173,23 @@ def test_the_mailbox_is_read_at_the_pace_of_the_settings(tmp_path):
     store.mailbox.failed(box, MailboxStatus.UNREACHABLE, "Cette boîte ne répond pas.", clock.now())
     assert not asyncio.run(is_wanted_after(44))
     assert asyncio.run(is_wanted_after(1))
+
+
+def test_what_is_new_is_told_on_the_screen(tmp_path):
+    home = Home(tmp_path)
+    home.data.mkdir()
+    Store.open(home.database)
+
+    async def assembled() -> service.Loop:
+        loop, web = service.assemble(
+            home, Settings(), FakeClock(), say=print, still_ours=lambda: True
+        )
+        await web.close()
+        return loop
+
+    (task,) = (one for one in asyncio.run(assembled())._tasks if one.name == TaskName.NOTICES)
+    assert task.run.__self__._show is notify.show
+    assert not task.wanted()  # as long as nobody asked for it
 
 
 def test_each_question_goes_to_the_model_of_the_settings(monkeypatch):
@@ -646,6 +668,14 @@ def scout_run(tmp_path, monkeypatch) -> Callable[..., Running]:
     return start
 
 
+NOT_SITES = {  # a newer Scout, the past sales, the risks
+    "api.github.com",
+    "www.data.gouv.fr",
+    "tabular-api.data.gouv.fr",
+    "www.georisques.gouv.fr",
+}
+
+
 def test_from_a_search_to_its_verdicts(scout_run):
     flats = {"9900001": Flat(), "9900002": Flat(price=900_000)}
     scout = scout_run(flats_in_angers(), flats)
@@ -666,9 +696,11 @@ def test_from_a_search_to_its_verdicts(scout_run):
     assert scout.outcomes() == {"9900001": Outcome.KEPT, "9900002": Outcome.DISCARDED}
 
     moments = scout.internet.moments
-    assert set(moments) == {source.info.home.split("/")[2] for source in SOURCES}
-    for one_site in moments.values():
-        assert all(after - before >= timedelta(seconds=10) for before, after in pairwise(one_site))
+    sites = {source.info.home.split("/")[2] for source in SOURCES}
+    assert sites <= set(moments) <= sites | NOT_SITES, "the last ones, if there was time for them"
+    for site in sites:
+        ours = moments[site]
+        assert all(after - before >= timedelta(seconds=10) for before, after in pairwise(ours))
 
 
 LAKE = "www.agence-du-lac.example"

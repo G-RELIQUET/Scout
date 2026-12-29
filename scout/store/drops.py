@@ -37,7 +37,8 @@ _REFUSED_AT = """
 
 LOWERED = f"""
     SELECT held.* FROM (
-        SELECT asks.property_id, drops.*, max(dropped_at) AS latest, sum(seen_at IS NULL) AS unseen
+        SELECT asks.property_id, drops.*, max(dropped_at) AS latest,
+            sum(seen_at IS NULL) AS unseen, sum(seen_at IS NULL AND NOT told) AS untold
         FROM drops
             JOIN listings AS asks ON asks.id = listing_id
             JOIN listings AS asked ON asked.id = was_id
@@ -52,9 +53,10 @@ LOWERED = f"""
         AND (choice IS NULL OR choice IN ({KEPT})
             OR coalesce(price <= ({_REFUSED_AT}) - {LEAST}, noticed_at > decided_at))
 """  # noqa: S608, only names from this program
-"""One line for each home for sale whose price was lowered: its last drop, and how many of them the
-user has not seen. Two listings that are no longer one home say nothing of each other: the drop
-from one to the other is gone as soon as the user separates them."""
+"""One line for each home for sale whose price was lowered: its last drop, how many of them the
+user has not seen, and how many of these they were not told of either. Two listings that are no
+longer one home say nothing of each other: the drop from one to the other is gone as soon as the
+user separates them."""
 
 _LAST_PRICE = "SELECT price FROM prices WHERE listing_id = {} ORDER BY seen_at DESC LIMIT 1"
 

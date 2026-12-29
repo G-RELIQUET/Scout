@@ -1,0 +1,63 @@
+/* « Premiers pas »: four steps, one under the other. */
+
+.page > * + * {
+  margin-top: var(--s7);
+}
+.steps {
+  display: grid;
+  gap: var(--s7);
+  max-width: 48rem;
+  padding: 0;
+  list-style: none;
+}
+.steps > li {
+  --mark: 2.75rem;
+  display: grid;
+  grid-template-columns: var(--mark) minmax(0, 1fr);
+  gap: var(--s5);
+
+  & h2 {
+    padding-top: max(0px, (var(--mark) - 1.2 * var(--h2)) / 2);
+  }
+  & [hidden] {
+    display: none;
+  }
+  & .tag:not([hidden]) {
+    margin-left: var(--s3);
+    vertical-align: middle;
+  }
+  & .row:empty {
+    display: none;
+  }
+  /* Hidden, it would not be said aloud when it is filled: it only takes no room. */
+  & [role="status"]:empty {
+    position: absolute;
+  }
+}
+/* Its number, then a tick in its place. */
+.mark {
+  display: grid;
+  place-items: center;
+  width: var(--mark);
+  height: var(--mark);
+  border: 1.5px solid var(--edge);
+  border-radius: 50%;
+  font-weight: 650;
+
+  & .icon {
+    width: 55%;
+    height: 55%;
+    stroke-width: 2.6;
+  }
+}
+[data-done] > .mark {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+@media (width < 36rem) {
+  .steps > li {
+    --mark: 2.25rem;
+    gap: var(--s4);
+  }
+}

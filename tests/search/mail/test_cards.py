@@ -16,6 +16,7 @@ from scout.core.mailbox import Card
 from scout.core.portals import BY_KEY
 from scout.search.mail.base import Envelope, Message
 from scout.search.mail.cards import MOST, cards_of, lost_in
+from tests.patience import in_time
 
 ALERTS = Path(__file__).parents[2] / "fixtures" / "alertes"
 EXPECTED = json.loads((ALERTS / "expected.json").read_text(encoding="utf-8"))
@@ -2100,7 +2101,7 @@ def test_links_made_to_be_slow_are_counted_at_once(piece):
     hostile = "".join(piece.format(n) for n in range(500_000 // len(piece)))
     start = time.process_time()
     assert lost_in(message(hostile, hostile), BY_KEY["leboncoin"], ()) == 0
-    assert time.process_time() - start < 3
+    in_time(time.process_time() - start, 3)
 
 
 # ---- What was made to be slow, or broken ----
@@ -2146,7 +2147,7 @@ def test_too_long_a_message_is_an_error(html):
     start = time.process_time()
     with pytest.raises(SiteChangedError):
         cards(html)
-    assert time.process_time() - start < 6
+    in_time(time.process_time() - start, 6)
     assert seen(html, "\n".join(HOUSE)) == [HOUSE]
 
 
@@ -2211,7 +2212,7 @@ def test_a_message_made_to_be_slow_is_over_soon(html):
     """As long as they can be."""
     start = time.process_time()
     assert len(cards(html)) <= MOST
-    assert time.process_time() - start < 10  # a second on a recent computer
+    in_time(time.process_time() - start, 10)  # a second on a recent computer
 
 
 @pytest.mark.parametrize(
@@ -2227,4 +2228,4 @@ def test_a_message_made_to_be_slow_is_over_soon(html):
 def test_a_text_made_to_be_slow_is_over_soon(text):
     start = time.process_time()
     assert len(cards(text=text)) <= MOST
-    assert time.process_time() - start < 10
+    in_time(time.process_time() - start, 10)

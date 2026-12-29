@@ -5,7 +5,7 @@ Everything inside Scout is aware UTC. Local time only exists on screen
 """
 
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 
@@ -25,6 +25,12 @@ class SystemClock:
 
     async def sleep(self, seconds: float) -> None:
         await asyncio.sleep(seconds)
+
+
+def is_within(moment: datetime | None, length: timedelta, now: datetime) -> bool:
+    """Whether ``moment`` is less than ``length`` ago. One to come is not: a clock that was set
+    back does not make Scout wait for months."""
+    return moment is not None and moment <= now < moment + length
 
 
 def to_text(moment: datetime) -> str:

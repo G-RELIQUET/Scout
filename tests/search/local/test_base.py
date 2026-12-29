@@ -14,6 +14,7 @@ from scout.core.scope import Scope, Zone
 from scout.core.state import SourceInfo
 from scout.search.local.base import AgencySource, links, named_links, next_page
 from scout.search.sources.base import Page, Target
+from tests.patience import in_time
 
 HOME = "https://www.agence.example"
 INFO = SourceInfo(key="agence.example", label="Agence", home=HOME, kinds=frozenset(Kind))
@@ -290,5 +291,5 @@ def test_a_page_of_links_without_an_end_is_soon_read(link):
     page = Page(f"{HOME}/vente", "".join(link.format(n) for n in range(40_000)))
     started = process_time()
     found = named_links(page)
-    assert process_time() - started < 10  # a second on a recent computer, and hours before
+    in_time(process_time() - started, 10)  # a second on a recent computer, and hours before
     assert found[0][0] == f"{HOME}/0" and len(found) == 5_000

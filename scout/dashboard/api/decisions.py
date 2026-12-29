@@ -15,13 +15,17 @@ def decide(tools: Using, estate_id: Id, wanted: DecisionReceived) -> DecisionSav
 
     ``decided_at`` moves with the choice: writing a note does not reorder the list. And when a
     home is found too dear, even once more: from then on it has to cost less than on that day.
-    A reason only goes with ``discarded``, else 422. 404 when there is no such property. 409
-    when it was put with another one, that the user has sorted: that choice stays.
+    A reason only goes with ``discarded``, and a heart never does, else 422. 404 when there is
+    no such property. 409 when it was put with another one, that the user has sorted: that
+    choice stays.
     """
-    if wanted.reason and wanted.choice is not Choice.DISCARDED:
+    is_discarded = wanted.choice is Choice.DISCARDED
+    if wanted.reason and not is_discarded:
         raise Unable(
             422, "Un motif ne va qu'avec un bien écarté. Écartez ce bien, ou ôtez le motif."
         )
+    if wanted.loved and is_discarded:
+        raise Unable(422, "Un bien écarté n'a pas de cœur. Gardez ce bien, ou ôtez le cœur.")
     before = tools.store.decisions.get(estate_id)
     note, decided_at = wanted.note, tools.clock.now()
     if before and note is None:
@@ -31,8 +35,15 @@ def decide(tools: Using, estate_id: Id, wanted: DecisionReceived) -> DecisionSav
     )
     if before and before.choice is wanted.choice and not is_too_dear:
         decided_at = before.decided_at
+    loved = wanted.loved
+    if loved is None:
+        loved = before is not None and before.loved and not is_discarded
     decision = Decision(
-        choice=wanted.choice, reason=wanted.reason, note=note or "", decided_at=decided_at
+        choice=wanted.choice,
+        reason=wanted.reason,
+        note=note or "",
+        loved=loved,
+        decided_at=decided_at,
     )
     home = tools.store.decisions.save(estate_id, decision)
     if home is None:
@@ -53,5 +64,6 @@ def describe(decision: Decision) -> DecisionSent:
         reason=decision.reason,
         reason_label=REFUSAL_LABELS.get(decision.reason),
         note=decision.note,
+        loved=decision.loved,
         decided_at=decision.decided_at,
     )

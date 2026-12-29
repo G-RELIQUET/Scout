@@ -31,7 +31,7 @@ from scout.store.database import Database
 from tests.fakes import START, a_listing, a_search
 
 SECOND, MINUTE, HOUR = timedelta(seconds=1), timedelta(minutes=1), timedelta(hours=1)
-RESTART = "Pour le relancer, tapez « scout run » dans un terminal."
+RESTART = "Pour le relancer, tapez « scout start » dans un terminal."
 MAILBOX = Mailbox(address="mes-alertes@gmail.com", server="imap.gmail.com")
 LIMIT = (
     "Scout est en pause. La limite {} de votre abonnement Claude est presque atteinte, et Scout"
@@ -101,6 +101,7 @@ def test_the_page_says_all_that_is_known_of_a_running_loop(status, loop):
     )
     assert status() == {
         "version": __version__,
+        "newer": None,
         "demo": False,
         "alive": True,
         "mute": False,
@@ -285,7 +286,7 @@ def test_scout_says_that_it_never_ran(status):
     answer = status()
     assert (answer["alive"], answer["status"], answer["seen_at"]) == (False, None, None)
     assert answer["sentence"] == (
-        "Scout n'a encore jamais été lancé. Pour le lancer, tapez « scout run » dans un terminal."
+        "Scout n'a encore jamais été lancé. Pour le lancer, tapez « scout start » dans un terminal."
     )
     assert (answer["gauge"], answer["five_hour_max_percent"]) == (None, 70)
     assert (answer["problems"], answer["runs"]) == ([], [])
@@ -540,6 +541,27 @@ def test_the_trouble_of_a_public_service_is_said_until_it_ends(status, loop, ran
     assert status()["problems"] == told[1:]
     store.sources.worked("risks", START)
     assert status()["problems"] == [], "whatever the last pass said"
+
+
+def test_a_refused_notice_is_a_problem_until_the_notices_are_turned_off(status, loop, ran, store):
+    loop()
+    store.notices.enable(True, START)
+    ran("Cet ordinateur n'a pas laissé Scout prévenir.", task=TaskName.NOTICES)
+    (problem,) = status()["problems"]
+    assert problem.startswith("Cet ordinateur n'a pas laissé Scout prévenir.")
+    store.notices.enable(False, START)
+    assert status()["problems"] == []
+
+
+def test_a_refused_notice_is_past_once_a_trial_has_shown(status, loop, ran, store):
+    """Allowed in the settings of the computer, then turned off and on again in « État »."""
+    loop()
+    store.notices.enable(True, START)
+    ran("Cet ordinateur n'a pas laissé Scout prévenir.", task=TaskName.NOTICES)
+    assert status()["problems"]
+    store.notices.enable(False, START + HOUR)
+    store.notices.enable(True, START + HOUR)
+    assert status()["problems"] == []
 
 
 def test_a_search_changed_since_is_no_longer_the_problem_of_the_last_pass(

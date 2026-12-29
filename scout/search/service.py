@@ -10,6 +10,7 @@ from functools import partial
 from types import FrameType
 from typing import Any
 
+from scout import notify
 from scout.brain.calls import Asks, Brain
 from scout.brain.compare_listings import compare_listings
 from scout.brain.guard import Guard
@@ -56,6 +57,8 @@ from scout.search.steps import (
     judge_property,
     look_for,
 )
+from scout.search.steps.telling import TellingPass
+from scout.search.steps.updating import GITHUB, UpdatePass
 from scout.store import Store
 
 log = logging.getLogger(__name__)
@@ -100,7 +103,7 @@ def assemble(
     store = Store.open(home.database)
     store.sources.register(
         (source.info for source in SOURCES),
-        (site for service in SERVICES for site in service.sites),
+        (GITHUB, *(site for service in SERVICES for site in service.sites)),
     )
     store.matches.one_more_try()
     kit = Kit(store=store, towns=load_towns(), clock=clock, judge=judge, compare=compare)
@@ -123,6 +126,8 @@ def assemble(
             tour=AgencyTour(kit, web, READERS, load_agencies),
             mailbox=mailbox,
             public=PublicPass(kit, web, SERVICES),
+            telling=TellingPass(kit, notify.show),
+            updating=UpdatePass(kit, web),
         ),
         clock,
         handlers(kit, SOURCES, mailbox),
@@ -155,10 +160,13 @@ def tasks(
     tour: AgencyTour | None = None,
     mailbox: MailboxPass | None = None,
     public: PublicPass | None = None,
+    telling: TellingPass | None = None,
+    updating: UpdatePass | None = None,
 ) -> tuple[Task, ...]:
     """What the loop does. Without a ``tour``, the local agencies are left alone. Without a
     ``mailbox``, so are the alerts. Without ``public``, nothing is asked of the public
-    services.
+    services. Without ``telling``, nothing shows outside of the dashboard. Without
+    ``updating``, nobody looks for a newer Scout.
     """
     reading, captures = ReadingPass(kit, reader, reception), CapturePass(kit, reception)
     found = [
@@ -219,6 +227,28 @@ def tasks(
                 at_most=timedelta(hours=1),
                 run=public.run,
                 wanted=public.wanted,
+            )
+        )
+    if telling is not None:
+        found.append(
+            Task(
+                name=TaskName.NOTICES,
+                label="Notifications",
+                every=timedelta(minutes=1),
+                at_most=timedelta(minutes=2),
+                run=telling.run,
+                wanted=telling.wanted,
+            )
+        )
+    if updating is not None:
+        found.append(
+            Task(
+                name=TaskName.UPDATES,
+                label="Nouvelle version",
+                every=timedelta(minutes=15),
+                at_most=timedelta(minutes=5),
+                run=updating.run,
+                wanted=updating.wanted,
             )
         )
     return tuple(found)

@@ -18,6 +18,7 @@ from scout.search.sources import sitemap
 from scout.search.sources.base import Target
 from scout.search.sources.sitemap import SitemapSource, distinct, read_sitemap
 from scout.search.sources.text import facts
+from tests.patience import in_time
 
 HEAD = '<?xml version="1.0" encoding="UTF-8"?>\n'
 SITE = "https://www.agence.example"
@@ -199,7 +200,7 @@ def test_a_billion_laughs_are_refused_at_once():
     start = time.process_time()
     with pytest.raises(SiteChangedError):
         read_sitemap(body.encode())
-    assert time.process_time() - start < 1
+    in_time(time.process_time() - start, 1)
 
 
 def test_a_small_zip_that_becomes_huge_is_stopped():
@@ -231,7 +232,7 @@ def test_an_ordinary_large_file_is_read_quickly_in_little_memory():
     assert len(body) > 30_000_000
     start = time.process_time()
     assert len(read_sitemap(body).addresses) == 40_000
-    assert time.process_time() - start < 10  # half a second on an ordinary computer
+    in_time(time.process_time() - start, 10)  # half a second on an ordinary computer
     tenth = body[: len(body) // 10].rpartition(b"<url>")[0] + b"</urlset>"
     tracemalloc.start()  # ten times slower
     read_sitemap(tenth)

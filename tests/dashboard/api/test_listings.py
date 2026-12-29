@@ -757,11 +757,11 @@ def sort_out(add, store):
 
 def test_the_user_finds_what_they_follow_the_last_sorted_first(sort_out, tracked):
     answer = tracked()
-    followed = ["given_up", "visited", "visit_planned", "to_contact"]
+    followed = ["given_up", "offer_made", "visited", "visit_planned", "to_visit", "to_contact"]
     assert ids(answer) == [sort_out[choice] for choice in followed]
     assert answer["counts"] == dict.fromkeys(Choice, 1)
-    assert [card["decision"]["note"] for card in answer["estates"]] == ["Une note"] * 4
-    assert [card["verdict"] for card in answer["estates"]] == [None] * 4  # no search on the screen
+    assert [card["decision"]["note"] for card in answer["estates"]] == ["Une note"] * 6
+    assert [card["verdict"] for card in answer["estates"]] == [None] * 6  # no search on the screen
 
 
 def test_discarded_properties_only_show_when_asked_for(sort_out, tracked):
@@ -808,7 +808,19 @@ def test_followed_properties_come_thirty_at_a_time(add, store, client):
 
 
 def test_nothing_sorted_is_an_empty_list_and_not_a_failure(tracked):
-    assert tracked() == {"estates": [], "counts": dict.fromkeys(Choice, 0)}
+    assert tracked() == {"estates": [], "counts": dict.fromkeys(Choice, 0), "loved": 0}
+
+
+def test_those_with_a_heart_are_found_whatever_their_step(sort_out, store, client, tracked):
+    for choice in ("visited", "given_up"):
+        before = store.decisions.get(sort_out[choice])
+        store.decisions.save(sort_out[choice], replace(before, loved=True))
+    loved = client.get("/api/tracked", params={"loved": True}).json()
+    assert ids(loved) == [sort_out["given_up"], sort_out["visited"]]
+    assert (loved["loved"], loved["counts"]) == (2, dict.fromkeys(Choice, 1))
+    everyone = tracked()
+    assert (everyone["loved"], len(everyone["estates"])) == (2, 6)
+    assert [card["decision"]["loved"] for card in everyone["estates"]].count(True) == 2
 
 
 def test_a_property_that_the_user_follows_stays_once_withdrawn(add, store, tracked, clock):

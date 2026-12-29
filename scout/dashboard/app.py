@@ -24,9 +24,11 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
+from scout import notify
 from scout.brain.calls import Asks, Brain, OnItsOwnLoop
 from scout.brain.guard import Guard
 from scout.brain.runtime import Claude
+from scout.core.autostart import Autostart
 from scout.core.clock import Clock, SystemClock
 from scout.core.errors import AlreadyRunningError, DashboardError
 from scout.core.geo import load_towns
@@ -56,6 +58,7 @@ PAGES: Mapping[str, str] = {
     "/sources": "sources.html",
     "/etat": "status.html",
     "/ajouter": "add.html",
+    "/bienvenue": "welcome.html",
 }
 """One file per page, in ``STATIC``. They hold no data: ``base.js`` asks the API for it."""
 
@@ -119,7 +122,7 @@ def create_app(tools: Tools, keys: Keys, port: int) -> FastAPI:
             raise Unable(
                 403,
                 "Cette adresse a déjà servi, ou date de plus de cinq minutes. Dans un terminal,"
-                " tapez « scout dashboard » pour en obtenir une nouvelle.",
+                " tapez « scout start » pour en obtenir une nouvelle.",
             )
         return _Key(key=key)
 
@@ -188,7 +191,7 @@ def serve(
     """
     for library in ("uvicorn", "asyncio"):
         logging.getLogger(library).addHandler(_OUR_LOG)
-    _treat_stop_signals_as_ctrl_c()
+    treat_stop_signals_as_ctrl_c()
     clock = SystemClock()
     give_up = time.monotonic() + PATIENCE
     while True:
@@ -207,9 +210,25 @@ def serve(
                 return
             if time.monotonic() > give_up:
                 raise DashboardError(
-                    "Le tableau de bord est déjà lancé, mais il ne répond pas. Fermez la fenêtre"
-                    " où il tourne, puis réessayez."
+                    "Le tableau de bord est déjà lancé, mais il ne répond pas. Arrêtez-le avec"
+                    " « scout stop », puis réessayez."
                 ) from error
+
+
+def reopen(
+    home: Home,
+    say: Callable[[str], object],
+    open_browser: Callable[[str], object] = webbrowser.open,
+) -> bool:
+    """Open the page of the dashboard that runs for this folder. False when none answers."""
+    if not is_held(home.dashboard_lock):  # another program may have taken its port
+        return False
+    other = Keys.of_server(home.dashboard_key, SystemClock())
+    if other is None or not _answers(other[1]):
+        return False
+    address = _address(*other)
+    _open(address, lambda sentence: say(f"{sentence} {address}"), open_browser)
+    return True
 
 
 def _run(
@@ -243,6 +262,8 @@ def _run(
             brain=asks,
             vault=Keychain(),
             demo=demo,
+            autostart=None if demo else Autostart(home),
+            show=None if demo else notify.show,
         )
         server = uvicorn.Server(
             uvicorn.Config(
@@ -353,7 +374,7 @@ def _open(
         )
 
 
-def _treat_stop_signals_as_ctrl_c() -> None:
+def treat_stop_signals_as_ctrl_c() -> None:
     """A service manager, a closed terminal, a closed Windows console.
 
     Python raises ``KeyboardInterrupt`` for each. A second one ends the wait of the first.

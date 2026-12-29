@@ -28,6 +28,7 @@ from scout.search.local import generic
 from scout.search.local.generic import Generic, GenericSource
 from scout.search.sources.base import GONE, Page, Target
 from scout.search.sources.text import facts
+from tests.patience import in_time
 
 SITES = Path(__file__).parents[2] / "fixtures" / "generic"
 HOME = "https://www.agence.example/"
@@ -863,7 +864,7 @@ def test_an_address_made_to_be_slow(piece):
     started = time.process_time()
     source.read_address(address)
     look(mapped(address.removeprefix(HOME)), address)
-    assert time.process_time() - started < 6  # half a second on a recent computer
+    in_time(time.process_time() - started, 6)  # half a second on a recent computer
 
 
 def test_a_site_map_without_an_end_is_not_read_to_its_end(monkeypatch):

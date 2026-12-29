@@ -2,11 +2,12 @@
  *  those that Scout is not sure of: only the user can tell whether two listings are one home. */
 
 import {
-  api, attempt, button, count, empty, euros, fill, h, icon, link, notice, number, onStatus, path,
-  refill, refreshStatus, start, tellOthers,
+  api, attempt, button, count, empty, euros, fill, h, icon, link, notice, number, onOthers, onStatus,
+  path, refill, refreshStatus, start, tellOthers,
 } from "/static/base.js";
 import {
-  comesFrom, estateAddress, estateRow, named, queue, reach, readOn, skeletonRows, STEPS, wayBack,
+  beats, comesFrom, draft, estateAddress, estateRow, heartOf, named, queue, reach, readOn,
+  skeletonRows, STEPS, wayBack,
 } from "/static/estate.js";
 
 const items = new Map(); // the cards on the screen, by id
@@ -72,14 +73,73 @@ async function more(event) {
 function add(card) {
   const row = estateRow(card, isRefused(card) && button("small", "Toujours trop cher", refuse));
   row.tabIndex = -1; // for the way back, see `comeBack`
-  const tags = marks(card).map(({ words, kind }) => h("li", { class: ["tag", kind] }, words));
-  row.querySelector(".facts").lastElementChild.before(
-    h("p", { class: "says" }, card.says),
-    ...(tags.length ? [h("ul", { class: "marks" }, tags)] : []),
-  );
+  const tags = h("ul", { class: "marks" });
+  const facts = row.querySelector(".facts");
+  facts.lastElementChild.before(h("p", { class: "says" }, card.says), tags);
+  const told = h("p", { class: "small soft", role: "status" });
+  if (!isRefused(card)) {
+    facts.after(heartOf(card, () => love(card, told)));
+    row.append(told);
+  }
+  // `saved`: what the server has, `home`: its name there.
+  Object.assign(card, { told, saved: card.decision, home: card.id });
+  mark(card, tags);
   list.append(h("li", { data: { id: card.id } }, row));
   items.set(card.id, card);
 }
+
+function mark(card, tags) {
+  const all = marks(card);
+  tags.hidden = !all.length;
+  fill(tags, all.map(({ words, kind }) => h("li", { class: ["tag", kind] }, words)));
+}
+
+/** A heart keeps a home still to sort, and changes nothing else of one that is kept. */
+async function love(card, told) {
+  const before = card.decision;
+  const wanted = { choice: before?.choice ?? "to_contact", loved: !before?.loved };
+  const mine = { ...before, ...wanted };
+  show(card, mine);
+  const typed = draft(card.id); // before it is kept, a note waits in this browser
+  const send = () => {
+    const body = { ...wanted, note: typed.get() ?? undefined };
+    const address = `/estates/${card.home}/decision`;
+    return api(address, { method: "PUT", body, keepalive: true });
+  };
+  const tell = (note) => tellOthers({ id: card.home, wanted: { ...wanted, reason: null }, note });
+  const save = async () => {
+    const saved = await send();
+    card.home = saved.id; // it may have been put with another one since this page was read
+    card.saved = { ...mine, note: saved.note };
+    typed.clear();
+    tell(saved.note);
+  };
+  const leave = () => {
+    tell(typed.get() ?? before?.note);
+    send().then(typed.clear, () => {});
+  };
+  const done = await attempt(null, () => inTurn(save, card.id, leave));
+  if (done) fill(told, !before && "Gardé. ", beats(wanted.loved));
+  else if (card.decision === mine) show(card, card.saved); // no other click since
+}
+
+function show(card, decision) {
+  const row = list.querySelector(`[data-id="${card.id}"] .estate`);
+  card.decision = decision;
+  row.querySelector(".heart").beat(decision?.loved);
+  mark(card, row.querySelector(".marks"));
+}
+
+// Sorted in another tab of the browser. The list is read again when the home has to leave it, or
+// was discarded: as soon as it can be seen.
+onOthers(({ id, wanted, note }) => {
+  const card = [...items.values()].find((one) => one.home === id);
+  if (!card) return;
+  if (isRefused(card) || ["discarded", "given_up"].includes(wanted?.choice)) return whenSeen(again);
+  card.saved = wanted && { ...wanted, note };
+  show(card, card.saved);
+  fill(card.told); // what was said of its heart may be over
+});
 
 const isRefused = ({ decision }) => decision?.choice === "discarded";
 

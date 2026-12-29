@@ -35,11 +35,10 @@ from scout.dashboard.schemas import (
 from scout.store import Store
 
 router = APIRouter()
-_RESTART = "Pour le relancer, tapez « scout run » dans un terminal."
+_RESTART = "Pour le relancer, tapez « scout start » dans un terminal."
 _SILENT = (
-    "Scout ne donne plus de nouvelles. S'il vient de démarrer, attendez une minute. Sinon, lisez"
-    " ce que dit la fenêtre où il tourne, puis fermez-la : cette page vous dira comment le"
-    " relancer."
+    "Scout ne donne plus de nouvelles. S'il vient de démarrer, attendez une minute. Sinon,"
+    " relancez-le : dans un terminal, tapez « scout stop », puis « scout start »."
 )
 _LACKS = {
     "search": "Aucune recherche n'est active. Réglez la vôtre dans « Ma recherche ».",
@@ -79,6 +78,7 @@ def status(tools: Using) -> StatusSent:
     problems = _problems(loop, sites, box, asked, last_ones, changed_at)
     return StatusSent(
         version=__version__,
+        newer=tools.store.updates.after(__version__),
         demo=tools.demo is not None,
         alive=loop.runs,
         mute=loop.is_silent,
@@ -202,7 +202,7 @@ def _sentence(loop: LoopSeen, lacks: str | None, plan: str | None) -> str:
     if loop.last is None and not loop.runs:
         return (
             "Scout n'a encore jamais été lancé."
-            " Pour le lancer, tapez « scout run » dans un terminal."
+            " Pour le lancer, tapez « scout start » dans un terminal."
         )
     if loop.runs and not loop.is_silent:
         return "Scout démarre."
@@ -286,17 +286,25 @@ def _troubles(sites: list[SourceState], now: datetime) -> Iterator[str]:
 
 
 def _last_passes(store: Store) -> Iterator[Run]:
-    """The last one of each task. A reading that went wrong is past once nothing waits for
-    Claude any more: the next one, days later maybe, will have other listings to read.
+    """The last one of each task, unless what it says is past.
 
     Not of the mailbox, nor of the public services: they say themselves how they are doing, and
     the user may have mended it since.
     """
-    for task in (one for one in TaskName if one not in (TaskName.MAILBOX, TaskName.PUBLIC)):
-        for run in store.runs.latest(1, task):
-            is_past = task is TaskName.READING and run.report.errors
-            if not is_past or store.waits_for_claude():
-                yield run
+    apart = {TaskName.MAILBOX, TaskName.PUBLIC, TaskName.UPDATES}
+    for task in (one for one in TaskName if one not in apart):
+        yield from (run for run in store.runs.latest(1, task) if not _is_past(run, store))
+
+
+def _is_past(run: Run, store: Store) -> bool:
+    """A reading that went wrong, once nothing waits for Claude any more: the next one, days later
+    maybe, will have other listings to read. A notice, once the user has turned them off, or on
+    again: a trial has shown by then."""
+    if run.task == TaskName.NOTICES:
+        since = store.notices.wanted_since()
+        return since is None or run.started_at < since
+    is_a_failed_reading = run.task == TaskName.READING and bool(run.report.errors)
+    return is_a_failed_reading and not store.waits_for_claude()
 
 
 def _last_end(store: Store) -> datetime | None:

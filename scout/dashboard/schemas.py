@@ -80,6 +80,7 @@ class DecisionSent(Sent):
     reason: Refusal | None
     reason_label: str | None
     note: str
+    loved: bool
     decided_at: datetime
 
 
@@ -198,6 +199,7 @@ class Inbox(Sent):
 class Tracked(Sent):
     estates: list[EstateCard]  # the last sorted first
     counts: dict[Choice, int]  # of every choice, those not asked for included
+    loved: int  # how many have a heart, whatever their choice
 
 
 class FactLine(Sent):
@@ -377,6 +379,7 @@ class DecisionReceived(Received):
     choice: Choice
     reason: Refusal | None = None  # only with ``discarded``
     note: str | None = Field(None, max_length=5000)  # None: the note stays as it is
+    loved: bool | None = None  # a heart. None: as it is
 
 
 # --- The search -----------------------------------------------------------------
@@ -541,6 +544,18 @@ class SourceReceived(Received):
     enabled: bool
 
 
+class SwitchReceived(Received):
+    enabled: bool
+
+
+class SwitchSent(Sent):
+    enabled: bool | None  # None: nothing to choose here
+
+
+class NoticesSent(SwitchSent):
+    told: str | None = None  # French: what has just happened, and what to do if nothing showed
+
+
 class AgencySent(Sent):
     """A local agency near the searches, and whether its site can be read."""
 
@@ -615,6 +630,7 @@ class RunSent(Sent):
 
 class StatusSent(Sent):
     version: str
+    newer: str | None  # a version that was published since, and that is not installed
     demo: bool  # the listings are invented: ``scout demo``
     alive: bool  # the loop runs
     mute: bool  # although it runs, it gives no more news

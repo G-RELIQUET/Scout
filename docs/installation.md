@@ -47,12 +47,15 @@ Sans la commande `claude`, l'ensemble occupe environ 160 Mo. Tout reste dans vot
 
 ## Votre première recherche
 
-1. Dans [un terminal](#ouvrir-un-terminal), tapez `scout run` et laissez cette fenêtre ouverte : c'est elle qui cherche.
-2. Dans une autre fenêtre, tapez `scout dashboard`. Le tableau de bord s'ouvre dans votre navigateur. Lui aussi s'arrête quand on ferme sa fenêtre.
-3. Dans « Ma recherche », écrivez ce que vous cherchez en une phrase, par exemple « maison avec jardin à 15 km de Nantes, 350 000 € maximum ». Claude remplit le formulaire, vous corrigez, vous enregistrez. Vous pouvez aussi le remplir vous-même : seuls le type de bien, le lieu et le budget sont indispensables.
-4. Scout part chercher. Les annonces arrivent une à une dans « Nouveautés », sous « Déjà en ligne » pour commencer. Claude lit celles qui peuvent convenir : la phrase qui les résume arrive un peu après elles.
+1. Dans [un terminal](#ouvrir-un-terminal), tapez `scout start`. Le tableau de bord s'ouvre dans votre navigateur.
+2. Vous pouvez fermer le terminal : Scout continue sans lui, jusqu'à ce que vous l'arrêtiez avec `scout stop` ou que vous éteigniez l'ordinateur. Pour qu'il revienne tout seul avec l'ordinateur, page « État », « Démarrer Scout avec l'ordinateur ».
+3. Cliquez sur « Commencer ». La page « Premiers pas » vous guide en quatre étapes : Claude, votre recherche, les alertes des grands sites, et ce que Scout fait sur votre ordinateur. Les deux premières suffisent. Chacune se coche toute seule, et vous pouvez y revenir depuis « État ».
+4. Dans « Ma recherche », écrivez ce que vous cherchez en une phrase, par exemple « maison avec jardin à 15 km de Nantes, 350 000 € maximum ». Claude remplit le formulaire, vous corrigez, vous enregistrez. Vous pouvez aussi le remplir vous-même : seuls le type de bien, le lieu et le budget sont indispensables.
+5. Scout part chercher. Les annonces arrivent une à une dans « Nouveautés », sous « Déjà en ligne » pour commencer. Claude lit celles qui peuvent convenir : la phrase qui les résume arrive un peu après elles.
 
 Un nombre à côté de « Baisses », dans le menu : des biens qui vous intéressent coûtent moins qu'avant. Scout ne connaît que les prix vus depuis son installation : les premiers jours, cette page est vide.
+
+Pour savoir sans ouvrir Scout qu'un bien est arrivé ou qu'un prix a baissé, page « État », « Me prévenir des nouveautés ». Votre ordinateur affiche alors une notification, une par demi-heure au plus, jamais entre 22 h et 8 h. Quand Scout est en pause, il attend la reprise pour vous prévenir.
 
 Scout va lentement, pour ne gêner aucun site : trois secondes entre deux pages, 300 pages par site et par jour. Pour une grande zone, il lui faut donc plusieurs jours pour tout lire. Les nouvelles annonces, elles, passent en premier.
 
@@ -96,11 +99,14 @@ Elles se tapent dans [un terminal](#ouvrir-un-terminal), la fenêtre où l'on é
 
 | Commande | Effet |
 |---|---|
+| `scout start` | Lance Scout et ouvre votre tableau de bord. S'il tourne déjà, ouvre seulement le tableau de bord |
+| `scout stop` | Arrête Scout |
 | `scout status` | Dit si Scout marche, où en est votre consommation Claude et ce qu'il reste à régler |
 | `scout login` | Ouvre la connexion officielle à Claude. Le compte choisi devient aussi celui de Claude Code sur cet ordinateur |
-| `scout run` | Cherche tant que la fenêtre reste ouverte. `Ctrl` + `C` l'arrête |
-| `scout dashboard` | Ouvre le tableau de bord tant que la fenêtre reste ouverte. `Ctrl` + `C` l'arrête, sans arrêter la recherche |
+| `scout autostart on` ou `off` | Démarre Scout avec l'ordinateur, ou plus. La page « État » le fait aussi |
 | `scout demo` | Montre Scout sur des annonces inventées |
+
+`scout start` lance deux programmes : celui qui cherche et celui qui affiche. Si l'un tombe en panne, il est relancé tout seul. Pour en suivre un dans une fenêtre, arrêtez Scout, puis tapez `scout run` (la recherche) ou `scout dashboard` (le tableau de bord) : il s'arrête avec `Ctrl` + `C`.
 
 Le seuil d'arrêt et le rythme des passages se règlent, si besoin, dans un fichier `scout.yaml` à placer dans le dossier de vos données ([réglages possibles](architecture.md#réglages-techniques)). Scout le lit à son lancement.
 
@@ -118,7 +124,9 @@ Le seuil d'arrêt et le rythme des passages se règlent, si besoin, dans un fich
 
 > Mets à jour Scout depuis https://github.com/G-RELIQUET/Scout.
 
-Arrêtez d'abord Scout et son tableau de bord, avec `Ctrl` + `C` dans chaque fenêtre. Vos données sont conservées.
+Scout s'arrête le temps de la mise à jour, puis repart. Vos données sont conservées.
+
+Une fois par jour, dès que vous avez une recherche, Scout demande à GitHub, le site qui le distribue, si une version plus récente est publiée. GitHub voit alors l'adresse Internet de votre ordinateur, rien d'autre sur vous. La page « État » vous prévient, et rien ne s'installe tout seul. Pour couper cette vérification : même page, « Me signaler les nouvelles versions ».
 
 ## Désinstaller
 
@@ -139,20 +147,20 @@ Si vous avez branché une boîte aux alertes, commencez par le tableau de bord :
 | Scout dit que personne n'est connecté | Tapez `scout login` et connectez-vous dans la page qui s'ouvre. Si elle affiche un code, collez-le dans le terminal et nulle part ailleurs |
 | Scout ne voit pas d'abonnement | Vous êtes peut-être connecté avec un autre compte : tapez `scout login` et choisissez celui qui a l'abonnement |
 | Scout n'arrive pas à lire votre consommation | Vérifiez votre connexion Internet. Si le message reste, tapez `claude update`, puis `scout login`. En attendant, Scout n'utilise pas Claude |
-| Scout est arrêté à 80 % | C'est voulu, pour vous laisser de quoi travailler ([ce que Scout consomme](#ce-que-scout-consomme)). Il reprend seul après la remise à zéro, si sa fenêtre est restée ouverte |
-| Scout dit qu'il tourne déjà | Une autre fenêtre le fait tourner. Gardez-la, ou arrêtez-la avec `Ctrl` + `C` |
-| Le navigateur demande d'ouvrir Scout depuis le terminal | Tapez `scout dashboard`. Lui seul donne à votre navigateur la clé du tableau de bord |
+| Scout est arrêté à 80 % | C'est voulu, pour vous laisser de quoi travailler ([ce que Scout consomme](#ce-que-scout-consomme)). Il reprend seul après la remise à zéro |
+| Scout dit qu'il tourne déjà | Il a été lancé par `scout start`, ou dans une autre fenêtre. `scout stop` l'arrête, ou vous dit de fermer cette fenêtre |
+| Le navigateur demande d'ouvrir Scout depuis le terminal | Tapez `scout start`. Lui seul donne à votre navigateur la clé du tableau de bord |
 | Le tableau de bord s'affiche mal ou sans couleurs | Mettez votre navigateur à jour. Il faut Chrome ou Edge 123, Firefox 121, Safari 17.5, ou une version plus récente |
-| Le tableau de bord ne répond plus | Sa fenêtre de terminal a été fermée. Tapez de nouveau `scout dashboard` |
+| Le tableau de bord ne répond plus | Tapez `scout stop`, puis `scout start` |
 | Des annonces n'ont pas leur phrase de résumé | Claude ne les a peut-être pas encore lues : la page « État » dit s'il est en train de lire, et ce qui l'en empêche. Sinon, l'annonce n'a pas de description, Claude n'y est pas arrivé après trois essais, ou Scout a refusé sa phrase, par exemple pour un contact ou un chiffre qui n'est pas dans l'annonce |
-| Aucune annonce n'arrive | Regardez la page « État ». Scout est arrêté : tapez `scout run`. Sinon, votre recherche est peut-être trop stricte : l'onglet « Écartées par Scout » dit quel critère écarte le plus |
+| Aucune annonce n'arrive | Regardez la page « État ». Scout est arrêté : tapez `scout start`. Sinon, votre recherche est peut-être trop stricte : l'onglet « Écartées par Scout » dit quel critère écarte le plus |
 | Un site a refusé Scout | Scout n'insiste pas. Il réessaie le lendemain, puis une fois par semaine. Les autres sites continuent |
 | Rien n'arrive de Leboncoin ou de SeLoger | La page « Sources » dit combien d'alertes sont arrivées de chaque site. Aucune : regardez les indésirables de la boîte, puis vérifiez que l'alerte est créée avec la bonne adresse ([guide](guides/alertes.md)) |
 | Votre boîte aux alertes refuse Scout | Lisez ce que dit la page « Sources ». Le plus souvent, il lui faut un mot de passe fait pour lui, pas celui de votre compte ([guide](guides/alertes.md)). Parfois, c'est un réglage à activer dans votre messagerie. Scout n'essaie plus tant que vous n'avez pas saisi de nouveau le mot de passe : une messagerie se bloque après trop d'essais |
-| L'extension dit que Scout ne répond pas | Votre tableau de bord est fermé. Tapez `scout dashboard`, puis cliquez de nouveau ([guide](guides/extension.md)) |
-| Scout ne donne plus de nouvelles | S'il vient de démarrer, attendez une minute. Sinon, lisez ce que dit sa fenêtre, fermez-la, puis tapez `scout run` |
-| Scout dit que son dossier a été déplacé | Remettez ce dossier à sa place, puis tapez `scout run`. Sans lui, Scout repart de zéro |
-| Un changement dans `scout.yaml` reste sans effet | Arrêtez Scout avec `Ctrl` + `C`, puis tapez `scout run` |
+| L'extension dit que Scout ne répond pas | Votre tableau de bord est fermé. Tapez `scout start`, puis cliquez de nouveau ([guide](guides/extension.md)) |
+| Scout ne donne plus de nouvelles | S'il vient de démarrer, attendez une minute. Sinon, tapez `scout stop`, puis `scout start` |
+| Scout dit que son dossier a été déplacé | Remettez ce dossier à sa place, puis tapez `scout start`. Sans lui, Scout repart de zéro |
+| Un changement dans `scout.yaml` reste sans effet | Tapez `scout stop`, puis `scout start` |
 | Un téléchargement échoue | Vérifiez votre connexion et réessayez. Le réseau d'une entreprise peut bloquer ces adresses : essayez ailleurs ou demandez au service informatique |
 
 Pour tout le reste, écrivez à Claude Code : « Scout ne marche pas. Répare-le en suivant https://github.com/G-RELIQUET/Scout. »
@@ -183,10 +191,10 @@ Vous pouvez aussi ouvrir un [ticket](https://github.com/G-RELIQUET/Scout/issues)
    ```
 
 3. **Fermez ce terminal et ouvrez-en un autre.** Il connaîtra `uv`.
-4. **Installez Scout.** La ligne est la même partout :
+4. **Installez Scout.** La ligne est la même partout, et prend toujours la dernière version publiée :
 
    ```sh
-   uv tool install --reinstall --managed-python --python 3.13 "scout-immo @ https://github.com/G-RELIQUET/Scout/archive/refs/heads/main.zip"
+   uv tool install --reinstall --managed-python --python 3.13 "scout-immo @ https://github.com/G-RELIQUET/Scout/releases/latest/download/scout.zip"
    ```
 
    Ne tapez pas `pip install scout` : ce nom appartient à un autre projet.
@@ -198,7 +206,7 @@ Vous pouvez aussi ouvrir un [ticket](https://github.com/G-RELIQUET/Scout/issues)
 
    S'il reste quelque chose à régler, Scout le dit. Voir [Quand ça bloque](#quand-ça-bloque).
 
-Pour mettre à jour, arrêtez Scout et son tableau de bord, puis retapez la ligne de l'étape 4.
+Pour mettre à jour, tapez `scout stop`, puis de nouveau la ligne de l'étape 4, puis `scout start`.
 
 ## Tout enlever à la main
 
@@ -207,9 +215,11 @@ Pour mettre à jour, arrêtez Scout et son tableau de bord, puis retapez la lign
    - page « Ajouter une annonce », « Délier » à côté de chaque navigateur, puis retirez l'extension de ce navigateur ([comment faire](guides/extension.md#la-retirer)).
 
    Scout est déjà parti ? Cherchez « Scout » dans le trousseau de l'ordinateur : « Trousseaux d'accès » sur macOS, « Gestionnaire d'identification » sur Windows, « Mots de passe et clés » sur Linux.
-2. **Arrêtez Scout et son tableau de bord** avec `Ctrl` + `C` dans leurs fenêtres, puis tapez dans un terminal :
+2. **Scout.** Dans un terminal, tapez ces trois lignes, une à la fois. La deuxième dit à l'ordinateur de ne plus chercher Scout à chaque démarrage :
 
    ```sh
+   scout stop
+   scout autostart off
    uv tool uninstall scout-immo
    ```
 

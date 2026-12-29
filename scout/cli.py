@@ -17,10 +17,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import NoReturn
 
-from scout import __version__
+from scout import __version__, start
 from scout.brain.guard import Guard, Permission, Ruling
 from scout.brain.runtime import Account, Claude
 from scout.core.agency import AgencyState, Standing
+from scout.core.autostart import Autostart
 from scout.core.clock import Clock, SystemClock
 from scout.core.codec import to_plain
 from scout.core.errors import BrainError, ClaudeMissingError, ClaudeSignedOutError, ScoutError
@@ -48,8 +49,9 @@ logger = logging.getLogger(__name__)
 _HELP = """\
 Scout cherche votre logement à votre place, avec votre abonnement Claude.
 
-  scout run        lance Scout. Pour l'arrêter : Ctrl-C
-  scout dashboard  ouvre le tableau de bord : votre recherche et vos annonces
+  scout start      lance Scout et ouvre votre tableau de bord
+  scout stop       arrête Scout
+  scout autostart  démarre Scout avec l'ordinateur : « on » pour oui, « off » pour non
   scout status     dit où en est Scout et ce qu'il y a à corriger
   scout login      ouvre la connexion officielle à Claude
   scout demo       montre Scout avec des annonces inventées
@@ -57,6 +59,8 @@ Scout cherche votre logement à votre place, avec votre abonnement Claude.
 
 Pour aider quelqu'un ou écrire un programme :
 
+  scout run              lance la recherche seule, dans cette fenêtre
+  scout dashboard        lance le tableau de bord seul, dans cette fenêtre
   scout run --verbose    note plus de détails dans le journal
   scout status --json    donne le même état, lisible par un programme
   scout demo --blank     commence sans recherche, comme au premier jour
@@ -66,6 +70,12 @@ Pour aider quelqu'un ou écrire un programme :
 def main(argv: Sequence[str] | None = None) -> int:
     """Run one command and return its exit code.
 
+    ``scout start``
+        Both halves in the background, then the page. See ``scout.start``.
+    ``scout stop``
+        End them.
+    ``scout autostart on`` or ``off``
+        With the computer or not, from the next session on. See ``scout.core.autostart``.
     ``scout run``
         Hold the lock and work until Ctrl-C or a stop signal, which are normal
         ends. ``--verbose`` logs more.
@@ -77,7 +87,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         Works while the loop runs, and before its first run. ``--json`` prints the
         same for programs::
 
-            {"version", "home", "loop": {"alive", "snapshot"}, "claude": {"found",
+            {"version", "newer", "home", "loop": {"alive", "snapshot"}, "claude": {"found",
              "signed_in", "plan"}, "gauge", "permission", "limits", "sites",
              "agencies": {"near", "read"},
              "mailbox": null or {"status", "problem", "read_at"},
@@ -101,7 +111,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         asked = _parser().parse_args(argv)
     except SystemExit as end:  # --version, --help, or a command that does not exist
         return int(end.code or 0)
-    home = find_home()
+    home = find_home({"SCOUT_HOME": asked.home} if getattr(asked, "home", None) else None)
     try:
         return asked.command(home, asked)
     except ScoutError as error:
@@ -144,14 +154,26 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"Scout {__version__}")
     parser.set_defaults(command=_help)
     commands = parser.add_subparsers()
+    start = commands.add_parser("start")
+    start.add_argument("--watch", action="store_true")  # what runs in the background
+    start.add_argument("--asked", action="store_true")  # by ``scout start``, not the computer
+    start.add_argument("--home")
+    start.set_defaults(command=_start)
+    commands.add_parser("stop").set_defaults(command=_stop)
+    autostart = commands.add_parser("autostart")
+    autostart.add_argument("wanted", choices=("on", "off"))
+    autostart.set_defaults(command=_autostart)
     run = commands.add_parser("run")
     run.add_argument("--verbose", action="store_true")
+    run.add_argument("--watched", action="store_true")
     run.set_defaults(command=_run)
     status = commands.add_parser("status")
     status.add_argument("--json", action="store_true")
     status.set_defaults(command=_status)
     commands.add_parser("login").set_defaults(command=_login)
-    commands.add_parser("dashboard").set_defaults(command=_dashboard)
+    dashboard = commands.add_parser("dashboard")
+    dashboard.add_argument("--watched", action="store_true")
+    dashboard.set_defaults(command=_dashboard)
     demo = commands.add_parser("demo")
     demo.add_argument("--blank", action="store_true")
     demo.set_defaults(command=_demo)
@@ -163,9 +185,41 @@ def _help(home: Home, asked: argparse.Namespace) -> int:
     return 0
 
 
+def _start(home: Home, asked: argparse.Namespace) -> int:
+    from scout.dashboard import app  # heavy: the other commands do without it
+
+    prepare(home)
+    if asked.watch:
+        start_logging(home, name="start.log")
+        app.treat_stop_signals_as_ctrl_c()
+        with suppress(KeyboardInterrupt):
+            start.watch(home, asked=asked.asked)
+        return 0
+    load_settings(home.settings_file)  # what is wrong there is said here, not in the background
+    start.start(home, _show, reopen=lambda: app.reopen(home, _show))
+    return 0
+
+
+def _stop(home: Home, asked: argparse.Namespace) -> int:
+    start.stop(home, _show)
+    return 0
+
+
+def _autostart(home: Home, asked: argparse.Namespace) -> int:
+    if asked.wanted == "on":
+        Autostart(home).turn_on()
+        _show("Scout démarrera avec l'ordinateur. Pour changer d'avis : scout autostart off")
+    else:
+        Autostart(home).turn_off()
+        _show("Scout ne démarrera plus avec l'ordinateur.")
+    return 0
+
+
 def _run(home: Home, asked: argparse.Namespace) -> int:
     prepare(home)
     settings = load_settings(home.settings_file)
+    if asked.watched:
+        start.when_alone()
     start_logging(home, verbose=asked.verbose)
     logger.info("Scout %s, Python %s, %s", __version__, sys.version.split()[0], sys.platform)
     with suppress(KeyboardInterrupt):
@@ -181,7 +235,11 @@ def _dashboard(home: Home, asked: argparse.Namespace) -> int:
     settings = load_settings(home.settings_file)
     start_logging(home, name="dashboard.log")
     with suppress(KeyboardInterrupt):
-        app.serve(home, settings, _show)
+        if asked.watched:  # nobody reads what it says, and ``scout start`` opens the page
+            start.when_alone()
+            app.serve(home, settings, _show, open_browser=lambda address: True)
+        else:
+            app.serve(home, settings, _show)
     return 0
 
 
@@ -257,6 +315,7 @@ class _Findings:
     sites: list[SourceState] | None = None
     agencies: list[AgencyState] = field(default_factory=list)  # near the searches
     mailbox: MailboxState | None = None  # none is connected
+    newer: str | None = None  # a version that was published since this one
     last_runs: list[Run] | None = None
     limits: ClaudeSettings | None = None
     claude_found: bool = True
@@ -293,6 +352,9 @@ def _look(home: Home) -> _Findings:
     clock = SystemClock()
     findings = _Findings(home=home, now=clock.now())
     _look_at_the_loop(findings)
+    with findings.noting_problems():
+        for problem in start.what_is_wrong(home):
+            findings.note(problem)
     _look_at_the_settings(findings)
     asyncio.run(_look_at_claude(findings, clock))
     complaint = findings.news and findings.news.brain_problem
@@ -310,13 +372,14 @@ def _look_at_the_loop(findings: _Findings) -> None:
             findings.sites, findings.last_runs = [], []
     if store is None:
         return
+    with findings.noting_problems():  # before the state, which the loop writes first
+        findings.last_runs = _last_passes(store)
     with findings.noting_problems():
         findings.snapshot = store.loop.read()
         if findings.alive and findings.news is None:
             findings.note(
                 "Scout est en marche, mais ne donne plus de nouvelles. S'il vient de démarrer, "
-                "attendez une minute. Sinon, lisez ce que dit sa fenêtre, fermez-la, puis "
-                "relancez-le : scout run"
+                "attendez une minute. Sinon, relancez-le : scout stop, puis scout start"
             )
     with findings.noting_problems():
         findings.sites = store.sources.all()
@@ -327,7 +390,7 @@ def _look_at_the_loop(findings: _Findings) -> None:
         if box and box.problem and box.status is MailboxStatus.REFUSED:
             findings.note(about("Boîte aux alertes", box.problem))
     with findings.noting_problems():
-        findings.last_runs = _last_passes(store)
+        findings.newer = store.updates.after(__version__)
 
 
 def _last_passes(store: Store) -> list[Run]:
@@ -348,7 +411,7 @@ def _look_at_the_settings(findings: _Findings) -> None:
     if written and (written.claude, written.search) != (obeyed.claude, obeyed.search):
         findings.note(
             "Le fichier « scout.yaml » a changé, et Scout suit les réglages lus à son lancement. "
-            "Pour qu'il suive les nouveaux, arrêtez-le avec Ctrl-C, puis relancez-le : scout run"
+            "Pour qu'il suive les nouveaux, relancez-le : scout stop, puis scout start"
         )
 
 
@@ -384,6 +447,7 @@ def _for_programs(findings: _Findings) -> dict[str, object]:
     box = findings.mailbox
     return {
         "version": __version__,
+        "newer": findings.newer,
         "home": str(findings.home.root),
         "loop": {"alive": findings.alive, "snapshot": findings.snapshot},
         "claude": {
@@ -410,6 +474,9 @@ def _for_programs(findings: _Findings) -> dict[str, object]:
 
 def _for_people(findings: _Findings) -> Iterator[str]:
     yield f"Scout {__version__}"
+    if findings.newer:
+        yield f"Nouvelle version : {findings.newer}. Pour l'installer, écrivez à Claude Code :"
+        yield "  « Mets à jour Scout depuis https://github.com/G-RELIQUET/Scout »"
     yield f"État : {_describe_loop(findings)}"
     if not findings.claude_found:
         yield "Claude : absent de cet ordinateur"
@@ -440,12 +507,12 @@ def _describe_loop(findings: _Findings) -> str:
     if findings.alive is None:
         return "inconnu"
     if snapshot is None:
-        return "en marche" if findings.alive else "arrêté. Pour le lancer : scout run"
+        return "en marche" if findings.alive else "arrêté. Pour le lancer : scout start"
     last = when(snapshot.heartbeat_at, now)
     if not findings.alive:
         if snapshot.status is LoopStatus.STOPPED:
-            return f"arrêté {last}. Pour le relancer : scout run"
-        return f"arrêté sans prévenir, dernier signe de vie {last}. Pour le relancer : scout run"
+            return f"arrêté {last}. Pour le relancer : scout start"
+        return f"arrêté sans prévenir, dernier signe de vie {last}. Pour le relancer : scout start"
     if news is None:
         return f"en marche, mais sans nouvelles depuis {last}"
     if news.status is LoopStatus.PAUSED:
@@ -563,6 +630,8 @@ _TASKS = {
     TaskName.MAILBOX: "boîte aux alertes",
     TaskName.CAPTURES: "annonces envoyées",
     TaskName.PUBLIC: "services publics",
+    TaskName.NOTICES: "notifications",
+    TaskName.UPDATES: "nouvelle version de Scout",
 }
 
 

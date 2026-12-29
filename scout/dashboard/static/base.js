@@ -110,6 +110,8 @@ const ICONS = {
   undo: "M8 7l-4 4 4 4M4 11h10a5 5 0 0 1 0 10h-3",
   trash: "M5 7h14M10 4h4M7 7l1 13h8l1-13M10.5 11v5M13.5 11v5",
   note: "M5 19l1-4L16 5l3 3L9 18zM14 7l3 3",
+  heart:
+    "M12 20S4 15 4 9.3A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 8 2.3C20 15 12 20 12 20z",
   photo: "M4 8h3l2-3h6l2 3h3v11H4zM12 16.5a3.3 3.3 0 1 0 0-6.6 3.3 3.3 0 0 0 0 6.6z",
   pause: "M9 6v12M15 6v12",
   play: "M8 5.5v13l10-6.5z",
@@ -257,8 +259,7 @@ export class Refusal extends Error {
 }
 
 const SILENCE =
-  "Le tableau de bord ne répond plus. Regardez la fenêtre où vous l'avez lancé, " +
-  "ou relancez-le avec « scout dashboard ».";
+  "Le tableau de bord ne répond plus. Pour le rouvrir, tapez « scout start » dans un terminal.";
 
 const PATIENCE = 30_000; // the loop may keep the database busy for ten seconds
 
@@ -472,7 +473,7 @@ function showLocked() {
       h("p", {}, "Votre tableau de bord ne s'ouvre qu'à vous. Ce navigateur n'a pas sa clé."),
       h("p", {},
         "Dans un terminal, tapez ",
-        h("code", {}, "scout dashboard"),
+        h("code", {}, "scout start"),
         " : cette page s'ouvrira de nouveau, avec la clé.",
       ),
     ),

@@ -10,6 +10,7 @@ import httpx2
 from fastapi import Depends, HTTPException, Path, Query, Request
 
 from scout.brain.calls import Asks
+from scout.core.autostart import Autostart
 from scout.core.clock import Clock
 from scout.core.geo import Towns
 from scout.core.secrets import Vault
@@ -59,6 +60,8 @@ class Tools:
     brain: Asks  # to turn a sentence into a search. The loop has its own
     vault: Vault  # where the password of the mailbox goes, and is read again by the loop alone
     demo: Callable[[str], str] | None = None  # see ``serve``
+    autostart: Autostart | None = None  # None: the computer stays as it is
+    show: Callable[[str], None] | None = None  # words on the screen. None: nobody is told
     turn: Lock = field(default_factory=Lock)  # of what the user decides, one at a time
 
     def loop(self) -> LoopSeen:

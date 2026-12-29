@@ -319,7 +319,7 @@ class Gate:
                 scope,
                 401,
                 "Cette page n'est plus reliée à Scout. Dans un terminal, tapez"
-                " « scout dashboard » : elle s'ouvrira à nouveau.",
+                " « scout start » : elle s'ouvrira à nouveau.",
             )
         return None
 

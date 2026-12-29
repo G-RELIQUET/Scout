@@ -18,6 +18,7 @@ from scout import __version__, cli, demo
 from scout.brain.guard import Guard, Permission, Ruling
 from scout.brain.runtime import Account, Claude
 from scout.core.agency import Agency, Look, Standing
+from scout.core.autostart import Autostart
 from scout.core.clock import SystemClock
 from scout.core.errors import (
     TRIES_AGAIN,
@@ -28,7 +29,7 @@ from scout.core.errors import (
     StoreError,
 )
 from scout.core.french import percent, when
-from scout.core.lock import is_held
+from scout.core.lock import FolderLock, is_held
 from scout.core.mailbox import MailboxStatus, mailbox_of
 from scout.core.paths import Home, prepare
 from scout.core.scope import Scope
@@ -169,7 +170,7 @@ def line(lines: list[str], start: str) -> str:
 def test_status_before_the_first_run(world, home, capsys):
     assert show(capsys) == [
         f"Scout {__version__}",
-        "État : arrêté. Pour le lancer : scout run",
+        "État : arrêté. Pour le lancer : scout start",
         "Claude : connecté, abonnement Max",
         f"Limite de 5 heures : {percent(12)} utilisés, remise à zéro {when(SOON, START)}",
         f"Limite de la semaine : {percent(7)} utilisés, remise à zéro {when(FRIDAY, START)}",
@@ -198,7 +199,7 @@ def test_status_uses_the_folder_kept_for_claude_once_it_is_there(world, home, ra
 @pytest.mark.parametrize(
     ("snapshot", "text"),
     [
-        (None, "arrêté. Pour le lancer : scout run"),
+        (None, "arrêté. Pour le lancer : scout start"),
         (RUNNING, "en marche"),
         (
             replace(RUNNING, next_pass_at=SOON),
@@ -235,12 +236,12 @@ def test_status_uses_the_folder_kept_for_claude_once_it_is_there(world, home, ra
         ),
         (
             replace(RUNNING, status=LoopStatus.STOPPED),
-            f"arrêté {when(START, START)}. Pour le relancer : scout run",
+            f"arrêté {when(START, START)}. Pour le relancer : scout start",
         ),
         (
             replace(RUNNING, heartbeat_at=START - timedelta(hours=20)),
             "arrêté sans prévenir, dernier signe de vie "
-            f"{when(START - timedelta(hours=20), START)}. Pour le relancer : scout run",
+            f"{when(START - timedelta(hours=20), START)}. Pour le relancer : scout start",
         ),
     ],
 )
@@ -262,7 +263,7 @@ def test_status_of_a_loop_that_gives_no_news(world, ran_before, capsys, status):
     )
     lines = show(capsys)
     assert line(lines, "État : ") == f"en marche, mais sans nouvelles depuis {when(last, START)}"
-    assert "relancez-le : scout run" in line(lines, "À corriger : ")
+    assert "relancez-le : scout stop, puis scout start" in line(lines, "À corriger : ")
     assert f"Scout s'arrête à {percent(80)}." in lines  # its settings may be older than it
     assert show_json(capsys)["loop"]["alive"] is True
 
@@ -297,6 +298,15 @@ def test_status_believes_the_lock_more_than_the_last_sign_of_life(world, ran_bef
     assert data["problems"] == []
 
 
+def test_status_says_that_a_newer_version_is_out(world, home, ran_before, capsys):
+    assert show_json(capsys)["newer"] is None
+    Store.existing(home.database).updates.keep("99.1", START)
+    assert show_json(capsys)["newer"] == "99.1"
+    lines = show(capsys)
+    at = lines.index("Nouvelle version : 99.1. Pour l'installer, écrivez à Claude Code :")
+    assert "Mets à jour Scout depuis https://github.com/G-RELIQUET/Scout" in lines[at + 1]
+
+
 def test_status_says_what_the_loop_complains_about(world, ran_before, capsys):
     """Started from elsewhere, it may not find what is found from here."""
     missing = "Claude Code est introuvable sur cet ordinateur."
@@ -305,6 +315,22 @@ def test_status_says_what_the_loop_complains_about(world, ran_before, capsys):
     assert problem.endswith(missing) and "minutes" in problem
     world.ruling = Ruling(permission=Permission.NO_CLAUDE, problem=missing)
     assert show_json(capsys)["problems"] == [missing]  # seen from here too: said once
+
+
+def test_status_never_shows_a_pass_more_recent_than_the_state(
+    world, ran_before, monkeypatch, capsys
+):
+    """The loop writes its state, then that the pass has ended: here, in the middle of the look."""
+    world.snapshot = replace(RUNNING, next_pass_at=START)
+    world.runs = [Run(1, "sites", START)]
+
+    def read(self: LoopState) -> LoopSnapshot:
+        world.runs = [Run(1, "sites", START, START, RunOutcome.DONE)]
+        return world.snapshot
+
+    monkeypatch.setattr(LoopState, "read", read)
+    [last] = show_json(capsys)["last_runs"]
+    assert last["outcome"] is None
 
 
 def test_status_lists_the_last_pass_of_each_task(world, ran_before, capsys):
@@ -350,8 +376,12 @@ def test_status_names_every_task_in_french(world, ran_before, capsys, task):
             TaskName.MAILBOX: "boîte aux alertes",
             TaskName.CAPTURES: "annonces envoyées",
             TaskName.PUBLIC: "services publics",
+            TaskName.NOTICES: "notifications",
+            TaskName.UPDATES: "nouvelle version de Scout",
         }[task]
     )
+    world.snapshot = RUNNING
+    next_pass = line(show(capsys), "État : ")
     world.snapshot = replace(RUNNING, working_on=(task,))
     assert (
         line(show(capsys), "État : ")
@@ -362,6 +392,8 @@ def test_status_names_every_task_in_french(world, ran_before, capsys, task):
             TaskName.MAILBOX: "en marche, lecture de vos alertes en cours",
             TaskName.CAPTURES: "en marche, lecture de vos envois en cours",
             TaskName.PUBLIC: "en marche, services publics interrogés en ce moment",
+            TaskName.NOTICES: next_pass,  # over in a second: nobody needs to know
+            TaskName.UPDATES: next_pass,
         }[task]
     )
 
@@ -550,7 +582,7 @@ def test_status_when_one_part_fails_alone(world, capsys):
 
 
 @pytest.mark.parametrize(
-    ("held", "text"), [(True, "en marche"), (False, "arrêté. Pour le lancer : scout run")]
+    ("held", "text"), [(True, "en marche"), (False, "arrêté. Pour le lancer : scout start")]
 )
 def test_status_with_an_unreadable_database_still_shows_the_rest(
     world, ran_before, capsys, held, text
@@ -667,6 +699,7 @@ def test_status_for_programs(world, home, ran_before, capsys):
     data = json.loads(text)
     assert list(data) == [
         "version",
+        "newer",
         "home",
         "loop",
         "claude",
@@ -767,6 +800,79 @@ def test_run_goes_on_without_a_log(world, home, capsys):
     assert cli.main(["run"]) == 0
     assert [name for name, *_ in world.calls] == ["serve"]
     assert "Scout ne peut pas écrire dans son journal" in capsys.readouterr().err
+
+
+# --- scout start, scout stop ------------------------------------------------------
+
+
+def test_start_goes_to_the_background_with_the_page_of_this_folder(home, monkeypatch, capsys):
+    pages = []
+    monkeypatch.setattr(app, "reopen", lambda *arguments: pages.append(arguments[0]) or True)
+    monkeypatch.setattr(cli.start, "start", lambda home, say, reopen: say(str((home, reopen()))))
+    assert cli.main(["start"]) == 0
+    assert capsys.readouterr().out == f"{(home, True)}\n"
+    assert pages == [home]
+
+
+def test_start_says_what_is_wrong_in_the_settings_before_it_leaves(home, monkeypatch, capsys):
+    monkeypatch.setattr(cli.start, "start", pytest.fail)
+    write_settings(home, "dashboard:\n  port: beaucoup\n")
+    assert cli.main(["start"]) == 1
+    assert "scout.yaml" in capsys.readouterr().err
+
+
+def test_the_watcher_works_on_the_folder_it_is_given(world, tmp_path, monkeypatch, capsys):
+    """Started with the computer, it knows nothing of the variables of a terminal."""
+    seen = []
+    monkeypatch.setattr(cli.start, "watch", lambda home, asked: seen.append((home, asked)))
+    command = ["start", "--watch", "--home", str(tmp_path / "ailleurs")]
+    assert cli.main(command) == 0
+    assert cli.main([*command, "--asked"]) == 0
+    assert seen == [(Home(tmp_path / "ailleurs"), False), (Home(tmp_path / "ailleurs"), True)]
+    assert (tmp_path / "ailleurs" / "data" / "logs" / "start.log").exists()
+    assert capsys.readouterr() == ("", "")
+
+
+def test_status_says_why_the_dashboard_does_not_start(world, home, ran_before, capsys):
+    (home.logs / "dashboard.err").write_text("Le port 5757 est déjà pris.", "utf-8")
+    with FolderLock(home.watch_lock):
+        lines = show(capsys)
+    assert "Le port 5757 est déjà pris." in line(lines, "À corriger : ")
+
+
+def test_stop(home, monkeypatch, capsys):
+    monkeypatch.setattr(cli.start, "stop", lambda home, say: say(f"arrêt de {home.root}"))
+    assert cli.main(["stop"]) == 0
+    assert capsys.readouterr().out == f"arrêt de {home.root}\n"
+
+
+def test_autostart(home, monkeypatch, tmp_path, capsys):
+    at_start = Autostart(home, "linux", tmp_path / "user")
+    monkeypatch.setattr(cli, "Autostart", lambda home: at_start)
+    assert cli.main(["autostart", "on"]) == 0
+    assert at_start.is_on()
+    assert "démarrera avec l'ordinateur" in capsys.readouterr().out
+    assert cli.main(["autostart", "off"]) == 0
+    assert not at_start.is_on()
+    assert "ne démarrera plus" in capsys.readouterr().out
+    assert cli.main(["autostart"]) == 2
+
+
+@pytest.mark.parametrize("command", ["run", "dashboard"])
+def test_a_half_listens_to_the_watcher_only_when_it_has_one(world, monkeypatch, command):
+    listening, opened = [], []
+
+    def serve(*arguments: object, open_browser: Callable[[str], object] = opened.append) -> None:
+        open_browser("http://127.0.0.1:5757/")
+
+    monkeypatch.setattr(app, "serve", serve)
+    monkeypatch.setattr(cli.start, "when_alone", lambda: listening.append(command))
+    assert cli.main([command]) == 0
+    assert listening == []
+    opened.clear()
+    assert cli.main([command, "--watched"]) == 0
+    assert listening == [command]
+    assert opened == []  # started with the computer, it opens no window
 
 
 # --- scout dashboard, scout demo --------------------------------------------------
@@ -892,7 +998,7 @@ def test_an_unknown_command_shows_the_right_ones(command, capsys):
 def test_help(command, capsys, home):
     assert cli.main(command) == 0
     out, err = capsys.readouterr()
-    assert all(f"scout {name}" in out for name in ("run", "status", "login", "--version"))
+    assert all(f"scout {name}" in out for name in ("start", "stop", "status", "login", "--version"))
     assert err == ""
     assert not home.root.exists()
 

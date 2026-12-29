@@ -22,6 +22,7 @@ import {
   start,
   time,
 } from "/static/base.js";
+import { switches } from "/static/switches.js";
 
 const MINUTE = 60_000;
 const HEARD = 1.5 * MINUTE; // the loop speaks every ten seconds: beyond that, it won't answer
@@ -46,8 +47,8 @@ function part(element, read, draw = (values) => values) {
 // --- In one sentence ----------------------------------------------------------------------
 
 const SILENCE =
-  "Le tableau de bord ne répond plus. Regardez la fenêtre où vous l'avez lancé, ou relancez-le" +
-  " dans un terminal. Ce qui suit date de son dernier signe de vie.";
+  "Le tableau de bord ne répond plus. Relancez-le dans un terminal." +
+  " Ce qui suit date de son dernier signe de vie.";
 
 /** The first sentence, and those that explain it. */
 function sentences({ silent, sentence }) {
@@ -74,10 +75,10 @@ const details = part(h("p", { class: "text" }), (status) => sentences(status)[1]
 /** What to type when one half of Scout is stopped. */
 const remedy = part(
   h("div", { class: "stack" }),
-  ({ silent, alive }) => (silent ? "scout dashboard" : !alive && "scout run"),
-  (command) => command && [
-    h("p", {}, h("code", { class: "command" }, command)),
-    h("p", { class: "text" }, NOTES[command]),
+  ({ silent, alive }) => (silent || !alive) && (silent ? "page" : "search"),
+  (stopped) => stopped && [
+    h("p", {}, h("code", { class: "command" }, "scout start")),
+    h("p", { class: "text" }, NOTES[stopped]),
     h("details", {},
       h("summary", {}, "Comment ouvrir un terminal\u00a0?"),
       h("p", {}, "Sur Mac\u00a0: ", h("kbd", {}, "Cmd"), " + ", h("kbd", {}, "Espace"),
@@ -101,10 +102,10 @@ const way = part(
 );
 
 const NOTES = {
-  "scout run":
-    "Ouvrez pour cela une nouvelle fenêtre, et gardez-la ouverte\u00a0: Scout s'arrête avec elle." +
-    " Le tableau de bord peut rester ouvert, il se mettra à jour tout seul.",
-  "scout dashboard": "Cette page se remettra à jour toute seule.",
+  search:
+    "Vous pourrez refermer le terminal\u00a0: Scout continue sans lui." +
+    " Cette page se mettra à jour toute seule.",
+  page: "Votre tableau de bord s'ouvrira de nouveau.",
 };
 
 // --- What may be asked --------------------------------------------------------------------
@@ -117,7 +118,7 @@ const ACTIONS = {
 
 const NO_ANSWER =
   "Scout n'a pas répondu. Votre demande est gardée\u00a0: il s'en occupera dès qu'il le pourra." +
-  " Si cela dure, regardez la fenêtre où il tourne.";
+  " Si cela dure, tapez «\u00a0scout stop\u00a0», puis «\u00a0scout start\u00a0» dans un terminal.";
 
 const buttons = h("div", { class: "row" });
 const answer = h("p", { class: "answer", role: "status" });
@@ -290,6 +291,15 @@ function gauge(id, name, { percent: value, resets_at, over }, stop) {
   );
 }
 
+// --- On this computer --------------------------------------------------------------------------
+
+const onThisComputer = h("section"); // not shown as long as it is empty
+
+async function showSwitches() {
+  const lines = await switches(["/autostart", "/notices", "/updates"]);
+  if (lines.length) fill(onThisComputer, h("h2", {}, "Sur cet ordinateur"), lines);
+}
+
 // --- The last passes -------------------------------------------------------------------------
 
 const passes = part(
@@ -358,10 +368,27 @@ function lasted(milliseconds) {
   return `${Math.floor(minutes / 60)}\u00a0h\u00a0${String(minutes % 60).padStart(2, "0")}`;
 }
 
+// --- Its version -----------------------------------------------------------------------------
+
+const ORIGIN = "https://github.com/G-RELIQUET/Scout"; // shown, never opened
+
+const version = part(
+  h("section"),
+  ({ version, newer }) => [version, newer],
+  ([version, newer]) => [
+    newer && h("h2", {}, `La version ${newer} de Scout est prête`),
+    newer && h("p", { class: "text" },
+      "Pour l'installer, écrivez à Claude Code\u00a0: «\u00a0Mets à jour Scout depuis ", ORIGIN,
+      "\u00a0». Vos données sont conservées."),
+    h("p", { class: "small soft" }, `Version ${version} de Scout`),
+    h("p", { class: "small" }, link("/bienvenue", "Revoir les premiers pas")),
+  ],
+);
+
 // --- The page ----------------------------------------------------------------------------------
 
 function update(status) {
-  const parts = [sign, headline, details, remedy, way, problems, plan, passes];
+  const parts = [sign, headline, details, remedy, way, problems, plan, passes, version];
   for (const one of parts) one.show(status);
   showButtons(status);
   tell(status);
@@ -382,10 +409,12 @@ start(async (main) => {
     ),
     problems.element,
     plan.element,
+    onThisComputer,
     passes.element,
-    h("p", { class: "small soft" }, `Version ${status.version} de Scout`),
+    version.element,
     told,
   );
   update(status);
   onStatus(update);
+  showSwitches();
 });

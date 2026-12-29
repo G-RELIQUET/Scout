@@ -1,5 +1,6 @@
-/** « Suivi »: the properties that the user kept, step by step. With `?choice=discarded`, those
- *  that the user discarded, to change one's mind.
+/** « Suivi »: the properties that the user kept, step by step. With `?choice=loved`, those with a
+ *  heart, whatever their step. With `?choice=discarded`, those that the user discarded, to change
+ *  one's mind.
  *
  * What leaves this list stays on the screen until the page is drawn again: nothing moves under
  * the pointer, and a mistake is mended on the spot. */
@@ -9,21 +10,23 @@ import {
   refill, start, tellOthers,
 } from "/static/base.js";
 import {
-  comesFrom, draft, estateRow, named, queue, reach, readOn, REFUSALS, skeletonRows, stepField, STEPS, wayBack,
-  whereItIs,
+  beats, comesFrom, draft, estateRow, heartOf, named, queue, reach, readOn, REFUSALS, skeletonRows,
+  stepField, STEPS, wayBack, whereItIs,
 } from "/static/estate.js";
 
+const TABS = { loved: "Coups de cœur", ...STEPS };
 const asks = asked("choice");
-const choice = Object.hasOwn(STEPS, asks) || asks === "discarded" ? asks : null; // null: all steps
+const choice = Object.hasOwn(TABS, asks) || asks === "discarded" ? asks : null; // null: all steps
 if (choice === "discarded") document.title = "Biens écartés · Scout";
-else if (choice) document.title = `Suivi · ${STEPS[choice]} · Scout`;
+else if (choice) document.title = `Suivi · ${TABS[choice]} · Scout`;
 
 const here = (step) => path("/suivi", { choice: step });
 
-let counts = {}; // on the server, by choice
+let counts = {}; // on the server, by tab
 let searching = true; // for the user: else nothing can come here yet
-// By id: { card, line, row, marks, moved, saved, last }. `saved` is the choice on the server, null
-// once it is undone, and `last` the one before that.
+// By id: { card, line, row, marks, moved, wanted, saved, last }. `saved` is what the server knows,
+// { choice, loved }, null once it is undone, and `last` what it was before that. `wanted` is what
+// the user sees: two clicks in a row must not take back each other.
 const items = new Map();
 const list = h("ol", { class: "rows" });
 const foot = h("div", { class: "foot" });
@@ -36,7 +39,7 @@ async function render(main) {
   const place = recall();
   const [searches] = await Promise.all([api("/searches"), extend(place?.rows)]);
   searching = searches.some((one) => one.active);
-  tabs.hidden = !items.size && totalOf(counts) === 0 && !choice; // on the first day, five zeros
+  tabs.hidden = !items.size && totalOf(counts) === 0 && !choice; // on the first day, only zeros
   const map = link("/carte?from=suivi", [icon("map"), "Carte"], "small");
   map.addEventListener("click", () => comesFrom(location.pathname + location.search));
   const head = discarded
@@ -49,7 +52,7 @@ async function render(main) {
 
 const badges = {};
 const tabs = h("nav", { class: "tabs", "aria-label": "Étapes" },
-  Object.entries({ all: "Tous", ...STEPS }).map(([step, label]) => {
+  Object.entries({ all: "Tous", ...TABS }).map(([step, label]) => {
     const [href, current] = step === "all" ? [here(), !choice] : [here(step), step === choice];
     return h("a", { href, "aria-current": current ? "page" : null },
       label, " ", (badges[step] = h("span", { class: "count" })),
@@ -60,17 +63,23 @@ const tabs = h("nav", { class: "tabs", "aria-label": "Étapes" },
 // --- The list ---
 
 /** Whether a property sorted this way has its place in the list. */
-const belongs = (one) => (choice ? one === choice : Object.hasOwn(STEPS, one));
-const totalOf = (counts) =>
-  Object.entries(counts).reduce((sum, [one, many]) => sum + (belongs(one) ? many : 0), 0);
+function belongs(one) {
+  if (!one) return false;
+  if (choice === "loved") return one.loved;
+  return choice ? one.choice === choice : Object.hasOwn(STEPS, one.choice);
+}
+const keptOf = (counts) => Object.keys(STEPS).reduce((sum, step) => sum + counts[step], 0);
+const totalOf = (counts) => (choice ? counts[choice] : keptOf(counts));
 
 /** How many have their place in the list, and are not on the screen. */
 const beyond = () =>
   Math.max(0, totalOf(counts) - [...items.values()].filter((item) => belongs(item.saved)).length);
 
 async function read(offset) {
-  const page = await api(path("/tracked", { choice, offset }));
-  return { ...page, total: totalOf(page.counts) };
+  const wanted = choice === "loved" ? { loved: true } : { choice };
+  const page = await api(path("/tracked", { ...wanted, offset }));
+  const counts = { ...page.counts, loved: page.loved };
+  return { ...page, counts, total: totalOf(counts) };
 }
 
 /** Adds the rows that follow. */
@@ -86,12 +95,20 @@ const extend = (least) =>
 // way to take back what was just done here.
 onOthers(({ id, wanted, note }) => {
   const item = items.get(id);
-  const now = wanted?.choice ?? null;
-  if (item?.saved === now) {
+  const now = wanted && { choice: wanted.choice, loved: Boolean(wanted.loved) };
+  const stays = item?.saved?.choice === now?.choice && belongs(item?.saved) === belongs(now);
+  if (item && stays) {
     const { decision } = item.card;
     const { reason } = wanted ?? decision;
     Object.assign(decision, { note, reason, reason_label: REFUSALS[reason] });
     mark(item);
+    if (now?.loved !== item.saved?.loved) {
+      recount();
+      fill(item.told); // what was said of the heart is over
+    }
+    item.saved = item.wanted = now;
+    item.last = now ?? item.last;
+    show(item);
   } else if (!item && !belongs(now)) recount();
   else if (!document.hidden) again();
   else document.addEventListener("visibilitychange", again, { once: true });
@@ -109,9 +126,13 @@ async function more(event) {
 
 function add(card) {
   const moved = movedSince(card);
-  const item = { card, moved, saved: card.decision.choice, last: card.decision.choice };
+  const { choice: step, loved } = card.decision;
+  const saved = { choice: step, loved };
+  const item = { card, moved, wanted: saved, saved, last: saved };
+  const { heart, actions } = changes(item);
   // Said once: beside the price, or below it when it is news.
-  item.row = estateRow(moved ? { ...card, previous_price: null } : card, ...changes(item));
+  item.row = estateRow(moved ? { ...card, previous_price: null } : card, ...actions);
+  if (heart) item.row.querySelector(".facts").after(heart);
   item.row.tabIndex = -1; // for the way back, see `comeBack`
   mark(item);
   item.line = h("li", { data: { id: card.id } }, item.row);
@@ -150,9 +171,13 @@ function marks({ previous_price, price, price_changed_at, online, lost, decision
 
 /** Gives the new choice of a property, null to sort it again. True when it went well. */
 async function change(item, wanted, button = null) {
+  if (button?.ariaBusy === "true") return false; // the first of two clicks is on its way
+  item.wanted = wanted;
   const action = () => save(item, wanted);
   const last = () => leave(item, wanted);
   const done = await attempt(button, () => inTurn(action, item.card.id, last));
+  if (!done && item.wanted === wanted) item.wanted = item.saved; // not changed since
+  show(item);
   redraw();
   return done;
 }
@@ -167,10 +192,16 @@ async function save(item, wanted) {
   const news = newsOf(item, wanted);
   const saved = await send(news);
   tellOthers({ ...news, note: saved?.note ?? news.note });
-  if (wanted) counts[wanted] += 1;
-  if (item.saved) counts[item.saved] -= 1;
+  tally(wanted, 1);
+  tally(item.saved, -1);
   item.saved = wanted;
   item.last = wanted ?? item.last;
+}
+
+function tally(one, by) {
+  if (!one) return;
+  counts[one.choice] += by;
+  if (one.loved) counts.loved += by;
 }
 
 /** This page won't be there for the answer: the other tabs hear of it at once. */
@@ -181,9 +212,9 @@ function leave(item, wanted) {
 }
 
 /** What the server and the other tabs have to know. See `tellOthers`. */
-function newsOf({ card: { id, decision } }, choice) {
-  const reason = choice === "discarded" ? decision.reason : null;
-  return { id, wanted: choice && { choice, reason }, note: draft(id).get() ?? decision.note };
+function newsOf({ card: { id, decision } }, wanted) {
+  const reason = wanted?.choice === "discarded" ? decision.reason : null;
+  return { id, wanted: wanted && { ...wanted, reason }, note: draft(id).get() ?? decision.note };
 }
 
 /** The server keeps its note when nothing was typed here since. Without a choice, it forgets the
@@ -198,11 +229,12 @@ async function send({ id, wanted, note }) {
   return saved;
 }
 
-/** The step of a property that was kept, and the way to undo a choice, then to give it again. The
- *  focus then goes to the row, never to the button that a second press would push. */
+/** The step of a property that was kept, its heart, and the way to undo a choice, then to give it
+ *  again. The focus then goes to the row, never to the button that a second press would push. */
 function changes(item) {
-  const told = h("p", { class: "small soft", role: "status" });
+  const told = (item.told = h("p", { class: "small soft", role: "status" }));
   const step = choice !== "discarded" && steps(item, told);
+  const heart = choice !== "discarded" && heartOf(item.card, () => love(item, told));
   const place = h("div");
   const draw = () => {
     const again = choice === "discarded"
@@ -211,7 +243,7 @@ function changes(item) {
     const [name, words, kind] = item.saved
       ? ["undo", "Remettre à trier", step && "small"]
       : again;
-    if (step) step.hidden = !item.saved;
+    if (step) step.hidden = heart.hidden = !item.saved;
     fill(place, button(kind, [icon(name), words], async (event) => {
       if (!(await change(item, item.saved ? null : item.last, event.currentTarget))) return;
       const inside = place.contains(document.activeElement);
@@ -221,23 +253,40 @@ function changes(item) {
     }, { "aria-label": `${words} : ${named(item.card)}` }));
   };
   draw();
-  return [step, place, told];
+  return { heart, actions: [step, place, told] };
 }
 
 function steps(item, told) {
-  const moved = async ({ target }) => {
-    const wanted = target.value;
-    if (await change(item, wanted)) fill(told, `Rangé dans « ${STEPS[wanted]} »`);
-    else if (target.value === wanted) target.value = item.saved; // not changed since
+  const moved = async ({ target: { value } }) => {
+    if (!item.wanted) return;
+    if (await change(item, { ...item.wanted, choice: value })) {
+      fill(told, `Rangé dans « ${STEPS[value]} »`);
+    }
   };
-  return stepField(`Étape : ${named(item.card)}`, item.saved, moved);
+  return stepField(`Étape : ${named(item.card)}`, item.saved.choice, moved);
+}
+
+async function love(item, told) {
+  if (!item.wanted) return;
+  const loved = !item.wanted.loved;
+  const done = change(item, { ...item.wanted, loved });
+  show(item);
+  if (await done) fill(told, beats(loved));
+}
+
+/** The step and the heart that the user wants, as long as nothing says that they were refused. */
+function show({ row, wanted }) {
+  if (!wanted) return;
+  const step = row.querySelector(".step select");
+  if (step) step.value = wanted.choice;
+  row.querySelector(".heart")?.beat(wanted.loved);
 }
 
 // --- What goes with the list ---
 
 /** The counts, then the rest of the list, or how a property gets here. */
 function redraw() {
-  const kept = Object.keys(STEPS).reduce((sum, step) => sum + counts[step], 0);
+  const kept = keptOf(counts);
   for (const [step, badge] of Object.entries(badges)) fill(badge, number(counts[step] ?? kept));
   const { discarded } = counts;
   const others = discarded > 1
@@ -257,6 +306,12 @@ function nothing(kept) {
     return empty("sign", "Vous n'avez écarté aucun bien",
       "Quand vous en écartez un, il se range ici. Vous pouvez alors changer d'avis.");
   }
+  if (kept && choice === "loved") {
+    return empty("sign", "Aucun coup de cœur",
+      "Cliquez sur le cœur d'un bien, en haut de sa photo : il arrive ici, quelle que soit son"
+        + " étape.",
+      link(here(), "Voir tous les biens suivis"));
+  }
   if (kept) {
     return empty("sign", "Aucun bien à cette étape",
       "Pour en mettre un ici, changez son étape dans la liste ou sur sa fiche.",
@@ -264,7 +319,7 @@ function nothing(kept) {
   }
   return empty("sign", "Vous ne suivez encore aucun bien",
     "Dans « Nouveautés », cliquez sur « Garder » : le bien arrive ici. Vous notez ensuite où"
-      + " vous en êtes : à contacter, visite prévue, visité ou sans suite.",
+      + " vous en êtes : à contacter, à visiter, visite prévue, visité, offre faite ou sans suite.",
     searching
       ? link("/", "Voir les nouveautés", "main")
       : link("/recherche", "Décrire ma recherche", "main"));

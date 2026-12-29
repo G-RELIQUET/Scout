@@ -869,7 +869,7 @@ def test_the_choice_of_the_user_comes_before_the_one_of_the_search(store, add, c
     kept, discarded = add(), add(Outcome.DISCARDED)
     for one in (kept, discarded):
         store.decisions.save(one.property_id, Decision(choice=choice, decided_at=LATER))
-    wanted = choice in (Choice.TO_CONTACT, Choice.VISIT_PLANNED, Choice.VISITED)
+    wanted = choice not in (Choice.DISCARDED, Choice.GIVEN_UP)
     assert set(unread(store)) == ({kept.external_id, discarded.external_id} if wanted else set())
 
 

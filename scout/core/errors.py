@@ -107,6 +107,10 @@ class CaptureError(ScoutError):
     """No listing comes out of what the user has sent. The message says why."""
 
 
+class NoticeError(ScoutError):
+    """The computer does not show the notices of Scout. The message says why."""
+
+
 class SourceError(ScoutError):
     """One site can't be read for now. The others go on."""
 

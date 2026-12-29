@@ -5,6 +5,7 @@ import time
 import pytest
 
 from scout.core.portals import BY_KEY, PORTALS, is_under, portal_of, why_not
+from tests.patience import in_time
 
 LISTINGS = {
     "https://www.leboncoin.fr/ad/ventes_immobilieres/2900000001": ("leboncoin", "2900000001"),
@@ -116,7 +117,7 @@ def test_an_address_made_to_be_slow_costs_nothing():
         start = next(iter(portal.first), "x")
         for end in ("a/" * 50_000, "1" * 100_000 + "!", "1a" * 59, "-" * 119, "1234-" * 23 + "!"):
             portal.number(f"https://{portal.host}/{start}/{end}")
-    assert time.process_time() - began < 1
+    in_time(time.process_time() - began, 1)
 
 
 @pytest.mark.parametrize(

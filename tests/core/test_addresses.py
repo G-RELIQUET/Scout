@@ -1,6 +1,7 @@
 import pytest
 
 from scout.core.addresses import is_on_a_site, page_address
+from tests.patience import in_time
 
 PAGE = "https://www.agence.example/annonces/12"
 
@@ -65,7 +66,7 @@ def test_an_address_made_to_be_slow_is_read_at_once():
     for piece in ("a", "utm_", "&", "=", ".", "at_a&", "%"):
         page_address(f"https://agence.example/?{piece * 300_000}")
         page_address(f"https://{piece * 100_000}.example/")
-    assert process_time() - began < 3
+    in_time(process_time() - began, 3)
 
 
 def test_a_photo_is_on_a_public_site():

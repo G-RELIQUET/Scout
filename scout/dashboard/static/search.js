@@ -692,14 +692,15 @@ function draw(main, page) {
     show(h("span", { class: "hidden-text" }, "C'est enregistré. "), "Scout en prend connaissance…");
     try {
       const { alive } = await api("/status");
-      const run = [" Pour qu'il cherche, tapez ", h("code", {}, "scout run"), " dans un terminal."];
+      const run = [" Pour qu'il cherche, tapez ", h("code", {}, "scout start"), " dans un terminal."];
       if (!alive) return show("Scout est arrêté.", run);
       const answer = (await answerTo(control)) ?? "Scout est occupé, il en tiendra compte bientôt.";
       const { status, lacks, looked } = await api("/status");
       const isFirst = status === "running" && !lacks && !looked;
       if (!show(answer, isFirst && " La première fois, comptez quelques minutes.")) return;
       const news = path("/", { search: page.searches.length > 1 ? page.current.id : null });
-      fill(after, link(news, "Voir les nouveautés"));
+      const goOn = isFirst && link("/bienvenue", "Continuer les premiers pas");
+      fill(after, link(news, "Voir les nouveautés"), goOn);
     } catch {
       show(); // it is saved, and the top bar says that the dashboard no longer answers
     }

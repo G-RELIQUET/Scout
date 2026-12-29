@@ -49,6 +49,8 @@ class TaskName(StrEnum):
     MAILBOX = "mailbox"  # reads the alerts that the big sites have sent
     CAPTURES = "captures"  # reads what the user sends
     PUBLIC = "public"  # asks the public services
+    NOTICES = "notices"  # tells the user that something is worth a look
+    UPDATES = "updates"  # looks for a newer Scout
 
 
 HEARTBEAT_LOST_AFTER = timedelta(seconds=90)
