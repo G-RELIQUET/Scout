@@ -438,8 +438,8 @@ def test_a_sentence_waits_for_the_limits_of_its_own_model(home, port, monkeypatc
     """The loop asks other models: when their week is over, the user may still write a search."""
 
     class SpentClaude:
-        def __init__(self, folder: Path) -> None:
-            assert folder == home.empty
+        def __init__(self, folder: Path, *, seen: Path) -> None:
+            assert (folder, seen) == (home.empty, home.claude)
 
         async def usage(self) -> dict[str, object]:
             return usage_report(**{spent: 100})

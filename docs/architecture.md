@@ -349,6 +349,8 @@ Un fichier, `start.on`, dit que Scout doit tourner, et le surveillant le regarde
 
 Démarrer avec l'ordinateur tient en un petit fichier (macOS, Linux) ou en une ligne du registre (Windows), pour cet utilisateur seulement (`scout/core/autostart.py`). Aucun droit d'administrateur n'est demandé. Il contient le chemin de ce Scout et de ses données : si l'un des deux change de place, la page « État » montre l'interrupteur éteint.
 
+Un programme lancé ainsi ne connaît pas les dossiers que le terminal connaît, et certains outils, comme nvm, y rangent la commande `claude`. Chaque fois que Scout la trouve, il note donc où elle est (`claude.txt`, dans ses données), et il regarde là quand le chemin habituel ne la donne pas (`locate`, `scout/brain/runtime.py`).
+
 ## Les notifications
 
 Éteintes par défaut. Allumées dans « État », elles disent sur l'écran combien de biens sont arrivés et combien de prix ont baissé. Un essai s'affiche aussitôt.

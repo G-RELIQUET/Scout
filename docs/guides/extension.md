@@ -9,7 +9,7 @@ C'est le rôle de l'extension de Scout, un petit programme que l'on ajoute à so
 Le copier-coller marche avec tous les navigateurs :
 
 1. Devant l'annonce d'un seul bien, sélectionnez son texte, description comprise, et copiez-le.
-2. Dans Scout, ouvrez « Sources ». Tout en bas, cliquez sur « Ajouter une annonce ».
+2. Dans Scout, ouvrez « Nouveautés ». En haut à droite, cliquez sur « Ajouter une annonce ».
 3. Collez le texte. Si vous collez aussi l'adresse de la page, Scout pourra la rouvrir pour vous.
 4. Cliquez sur « Envoyer à Scout ».
 
@@ -21,7 +21,7 @@ Elle n'est pas encore dans la boutique des navigateurs : c'est prévu. D'ici là
 
 Les mots entre guillemets sont ceux de Chrome ; les autres navigateurs disent à peu près la même chose.
 
-1. Dans Scout, ouvrez « Sources ». Tout en bas, cliquez sur « Ajouter une annonce », puis sur « Télécharger l'extension ». Vous recevez un fichier, `extension-scout.zip`.
+1. Dans Scout, ouvrez « Nouveautés ». En haut à droite, cliquez sur « Ajouter une annonce », puis sur « Télécharger l'extension ». Vous recevez un fichier, `extension-scout.zip`.
 2. Ouvrez ce fichier : il en sort un dossier, `extension-scout`. Rangez-le là où il restera, par exemple dans vos documents, car votre navigateur en a besoin à chaque démarrage. Sous Windows, « Extraire tout » peut le mettre dans un autre dossier du même nom : gardez celui où se trouvent les fichiers.
 3. Dans un nouvel onglet, écrivez `chrome://extensions` à la place de l'adresse, puis appuyez sur Entrée.
 4. En haut à droite, activez « Mode développeur », et laissez-le activé. Sans lui, votre navigateur dit cette extension « potentiellement dangereuse », puis la retire à son prochain démarrage : il le fait pour toutes celles qui ne viennent pas de sa boutique.
@@ -79,6 +79,6 @@ Les annonces déjà envoyées restent dans Scout.
 | « Rien à envoyer ici » | Ce n'est pas la page d'une annonce, c'est un document PDF, ou la page n'est pas encore affichée. Attendez un peu, puis recommencez |
 | « Adresse trop longue » | Copiez le texte de l'annonce, puis collez-le dans la page « Ajouter une annonce » |
 | « Pas sur ce site » | Ses conditions interdisent de copier ses annonces. Il n'y a rien à réparer |
-| « C'est envoyé », mais l'annonce n'arrive pas | La page « Ajouter une annonce » dit pourquoi, sous « Derniers envois ». Si Scout est arrêté, tapez `scout run` dans [un terminal](../installation.md#ouvrir-un-terminal) |
+| « C'est envoyé », mais l'annonce n'arrive pas | La page « Ajouter une annonce » dit pourquoi, sous « Derniers envois ». Si Scout est arrêté, tapez `scout start` dans [un terminal](../installation.md#ouvrir-un-terminal) |
 
 Autre chose ? Voyez [Quand ça bloque](../installation.md#quand-ça-bloque).

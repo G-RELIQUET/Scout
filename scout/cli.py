@@ -276,7 +276,7 @@ def _login(home: Home, asked: argparse.Namespace) -> int:
         "Le compte choisi sera aussi celui de Claude Code sur cet ordinateur.",
         flush=True,
     )
-    account = asyncio.run(Claude(home.empty).sign_in())
+    account = asyncio.run(Claude(home.empty, seen=home.claude).sign_in())
     if not account.signed_in:
         raise ClaudeSignedOutError(
             "La connexion à Claude n'a pas abouti. Pour réessayer : scout login"
@@ -417,7 +417,7 @@ def _look_at_the_settings(findings: _Findings) -> None:
 
 async def _look_at_claude(findings: _Findings, clock: Clock) -> None:
     with _empty_folder(findings.home) as folder:
-        claude = Claude(folder)
+        claude = Claude(folder, seen=findings.home.claude)
         try:
             findings.account = await claude.account()
         except ScoutError as error:

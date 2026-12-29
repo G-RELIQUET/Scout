@@ -6,7 +6,7 @@ import logging
 import os
 import subprocess
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
@@ -85,8 +85,9 @@ def world(monkeypatch, home):
         return value
 
     class FakeClaude(Claude):
-        def __init__(self, folder: Path, command: Sequence[str] | None = None) -> None:
-            super().__init__(folder, command)
+        def __init__(self, folder: Path, *, seen: Path) -> None:
+            assert seen == home.claude
+            super().__init__(folder, seen=seen)
             self.folder = folder
 
         async def account(self) -> Account:

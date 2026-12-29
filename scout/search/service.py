@@ -108,7 +108,7 @@ def assemble(
     store.matches.one_more_try()
     kit = Kit(store=store, towns=load_towns(), clock=clock, judge=judge, compare=compare)
     web = Web(store, home.cache, settings.search, clock)
-    claude = Claude(home.empty)
+    claude = Claude(home.empty, seen=home.claude)
     guard = Guard(claude, settings.claude, clock)
     brain = Brain(claude, guard, store.brain_calls, clock)
     every = timedelta(minutes=settings.search.mailbox_minutes)

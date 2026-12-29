@@ -468,6 +468,79 @@ def test_the_path_comes_before_the_usual_places(tmp_path):
     assert locate(environ, "linux") == on_path
 
 
+def test_where_it_was_seen_comes_after_the_path(tmp_path):
+    """An older one may lie in a usual place: the one of the user's terminal is the right one."""
+    usual = program(tmp_path / "home" / ".local" / "bin" / "claude")
+    seen = tmp_path / "nvm" / "v24" / "bin" / "claude"
+    environ = {"HOME": str(tmp_path / "home"), "PATH": folders(tmp_path / "bin")}
+    assert locate(environ, "darwin", seen) == usual  # gone since: another version of Node
+    program(seen)
+    assert locate(environ, "darwin", seen) == str(seen)
+    on_path = program(tmp_path / "bin" / "claude")
+    assert locate(environ, "linux", seen) == on_path
+
+
+def test_on_windows_a_known_place_is_the_last_one(tmp_path):
+    seen = Path(program(tmp_path / "far" / "claude.exe"))
+    environ = {"USERPROFILE": str(tmp_path / "home"), "PATH": folders(tmp_path / "npm")}
+    assert locate(environ, "win32", seen) == str(seen)
+    behind = program(tmp_path / "npm" / NPM)
+    assert locate(environ, "win32", seen) == behind
+
+
+@pytest.fixture
+def terminal(fake, tmp_path, monkeypatch) -> Path:
+    """The folder where only a terminal finds ``claude``. No other one on this computer."""
+    folder = tmp_path / "nvm é" / "bin"
+    monkeypatch.delenv("SCOUT_CLAUDE_PATH")
+    monkeypatch.setattr(runtime, "_SYSTEM_FOLDERS", ())
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("PATH", folders(folder))
+    script = Path(program(folder / "claude"))
+    script.write_text(f'#!/bin/sh\nexec "{COMMAND[0]}" "{COMMAND[1]}" "$@"\n', encoding="utf-8")
+    return folder
+
+
+A_SCRIPT = pytest.mark.skipif(sys.platform == "win32", reason="a script needs another form there")
+
+
+@A_SCRIPT
+def test_a_scout_started_with_the_computer_finds_what_the_terminal_found(
+    terminal, tmp_path, monkeypatch
+):
+    seen = tmp_path / "claude.txt"
+    assert asyncio.run(Claude(tmp_path / "empty", seen=seen).account()).signed_in
+    assert seen.read_text(encoding="utf-8") == str(terminal / "claude")
+    monkeypatch.setenv("PATH", "/nowhere")
+    assert asyncio.run(Claude(tmp_path / "empty", seen=seen).account()).signed_in
+    with pytest.raises(ClaudeMissingError):  # nothing else led there
+        asyncio.run(Claude(tmp_path / "empty").account())
+
+
+@A_SCRIPT
+@pytest.mark.parametrize("kept", [b"", b"claude", b"/no/such/claude", b"\xff\xfe", b"/a\0b"])
+def test_a_note_that_leads_nowhere_changes_nothing(terminal, tmp_path, monkeypatch, kept):
+    seen = tmp_path / "claude.txt"
+    seen.write_bytes(kept)
+    claude = Claude(tmp_path / "empty", seen=seen)
+    monkeypatch.setenv("PATH", "/nowhere")
+    with pytest.raises(ClaudeMissingError):
+        asyncio.run(claude.account())
+    assert seen.read_bytes() == kept
+    monkeypatch.setenv("PATH", folders(terminal))
+    assert asyncio.run(claude.account()).signed_in
+    assert seen.read_text(encoding="utf-8") == str(terminal / "claude")
+
+
+@A_SCRIPT
+def test_a_note_that_cannot_be_kept_stops_nothing(terminal, tmp_path):
+    """The data folder was moved while Scout runs: it must not come back either."""
+    (tmp_path / "empty").mkdir()
+    gone = tmp_path / "gone" / "claude.txt"
+    assert asyncio.run(Claude(tmp_path / "empty", seen=gone).account()).signed_in
+    assert not gone.parent.exists()
+
+
 def test_the_choice_of_the_user_is_the_only_one_tried(tmp_path):
     environ = {"PATH": folders(tmp_path), "SCOUT_CLAUDE_PATH": str(tmp_path / "mine")}
     program(tmp_path / "claude")

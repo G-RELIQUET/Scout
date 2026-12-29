@@ -47,6 +47,8 @@ Sans la commande `claude`, l'ensemble occupe environ 160 Mo. Tout reste dans vot
 
 ## Votre première recherche
 
+En bref. Le [guide d'utilisation](guides/utiliser.md) détaille chaque étape, avec des images.
+
 1. Dans [un terminal](#ouvrir-un-terminal), tapez `scout start`. Le tableau de bord s'ouvre dans votre navigateur.
 2. Vous pouvez fermer le terminal : Scout continue sans lui, jusqu'à ce que vous l'arrêtiez avec `scout stop` ou que vous éteigniez l'ordinateur. Pour qu'il revienne tout seul avec l'ordinateur, page « État », « Démarrer Scout avec l'ordinateur ».
 3. Cliquez sur « Commencer ». La page « Premiers pas » vous guide en quatre étapes : Claude, votre recherche, les alertes des grands sites, et ce que Scout fait sur votre ordinateur. Les deux premières suffisent. Chacune se coche toute seule, et vous pouvez y revenir depuis « État ».
@@ -143,7 +145,7 @@ Si vous avez branché une boîte aux alertes, commencez par le tableau de bord :
 | Ce que vous voyez | Que faire |
 |---|---|
 | `command not found`, ou « scout » n'est pas reconnu | Fermez toutes les fenêtres de terminal et rouvrez-en une. Si rien ne change, tapez `uv tool update-shell` et recommencez |
-| Scout ne trouve pas Claude | Il lui manque la commande `claude`. Installez-la avec le [guide officiel](https://code.claude.com/docs/fr/terminal-guide), puis tapez `scout login` |
+| Scout ne trouve pas Claude | Il lui manque la commande `claude`. Installez-la avec le [guide officiel](https://code.claude.com/docs/fr/terminal-guide), puis tapez `scout login`. Si elle marche déjà dans un terminal, tapez-y seulement `scout status` : Scout retient où elle est |
 | Scout dit que personne n'est connecté | Tapez `scout login` et connectez-vous dans la page qui s'ouvre. Si elle affiche un code, collez-le dans le terminal et nulle part ailleurs |
 | Scout ne voit pas d'abonnement | Vous êtes peut-être connecté avec un autre compte : tapez `scout login` et choisissez celui qui a l'abonnement |
 | Scout n'arrive pas à lire votre consommation | Vérifiez votre connexion Internet. Si le message reste, tapez `claude update`, puis `scout login`. En attendant, Scout n'utilise pas Claude |

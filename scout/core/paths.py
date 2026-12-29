@@ -58,6 +58,11 @@ class Home:
         return self.data / "empty"
 
     @property
+    def claude(self) -> Path:
+        """Where the ``claude`` command was last found. See ``scout.brain.runtime.locate``."""
+        return self.data / "claude.txt"
+
+    @property
     def cache(self) -> Path:
         return self.data / "cache"
 

@@ -882,12 +882,16 @@ def test_a_site_made_to_be_slow_does_not_hold_the_loop():
     links = [f"/biens-{a}{b}{c}/maison" for a in letters[:16] for b in letters for c in letters]
     home = Page(HOME, html(*links))
 
-    async def longest_wait():
-        longest, looking = 0, asyncio.create_task(Generic().look(INFO, home, Site(else_=ODD)))
+    async def share_of_one_turn():
+        """A share, not seconds: a busy computer makes the whole reading as slow as its turns."""
+        longest, began = 0, time.perf_counter()
+        looking = asyncio.create_task(Generic().look(INFO, home, Site(else_=ODD)))
         while not looking.done():
             started = time.perf_counter()
             await asyncio.sleep(0.01)
             longest = max(longest, time.perf_counter() - started)
-        return longest
+        return longest / (time.perf_counter() - began)
 
-    assert asyncio.run(longest_wait()) < 1
+    # 4 % on a recent computer, and 36 at least when a step of the reading holds the loop. The
+    # computer may stop for an instant, but not three times.
+    assert any(asyncio.run(share_of_one_turn()) < 0.25 for _ in range(3))

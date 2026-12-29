@@ -10,7 +10,7 @@ Vous décrivez votre recherche une fois. Tant qu'il tourne sur votre ordinateur,
 
 *La démonstration, `scout demo` : ces annonces et leurs photos sont inventées.*
 
-## Comment il marchera
+## Comment il marche
 
 1. **Vous décrivez votre recherche**, en une phrase ou dans un formulaire : ville ou périmètre, prix, surface, chambres, jardin, balcon, DPE, et une trentaine d'autres critères.
 2. **Scout relève les annonces** des réseaux d'agences et des agences de votre secteur. Leboncoin, SeLoger, PAP et Bien'ici interdisent les robots : il ne peut pas s'y connecter ni y chercher à votre place. Il lit donc les alertes que ces sites envoient par e-mail à une adresse réservée. Une extension de navigateur lui transmet l'annonce que vous regardez, là où les conditions du site le permettent.
@@ -26,7 +26,7 @@ Il faut un abonnement Claude payant. Dans l'[application Claude](https://code.cl
 
 Dans une conversation ordinaire, Claude n'a pas accès à votre ordinateur et ne peut rien installer. Claude Code dans un terminal convient aussi.
 
-Claude installe ce qui manque, vérifie que tout marche et vous accompagne. Tout est expliqué dans le [guide d'installation](docs/installation.md), avec la marche à la main.
+Claude installe ce qui manque, vérifie que tout marche et vous accompagne. Tout est expliqué dans le [guide d'installation](docs/installation.md), avec la marche à la main. Ensuite, le [guide d'utilisation](docs/guides/utiliser.md) vous mène jusqu'à votre premier tri.
 
 Pour voir Scout à l'œuvre sans rien chercher : `scout demo` ouvre le tableau de bord sur des annonces inventées.
 
@@ -44,6 +44,7 @@ Pour voir Scout à l'œuvre sans rien chercher : `scout demo` ouvre le tableau d
 | Document | Contenu |
 |---|---|
 | [Installation](docs/installation.md) | Installer Scout, le mettre à jour, l'enlever |
+| [Utiliser Scout](docs/guides/utiliser.md) | De l'installation au premier tri, puis au quotidien |
 | [Recevoir les alertes](docs/guides/alertes.md) | Leboncoin, SeLoger, PAP et Bien'ici : une adresse réservée, à brancher une fois |
 | [Envoyer une annonce](docs/guides/extension.md) | L'extension du navigateur : un clic, et l'annonce affichée arrive dans Scout |
 | [Cadrage](docs/cadrage.md) | Le projet, les décisions, les questions ouvertes, les risques |
