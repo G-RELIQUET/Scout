@@ -121,6 +121,10 @@ const ICONS = {
   alert: "M12 4L2.8 20h18.4zM12 10v4.5M12 17.3v.1",
   info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5.5M12 7.6v.1",
   search: "M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L20 20",
+  sun:
+    "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2.8v2M12 19.2v2M2.8 12h2M19.2 12h2M5.5 5.5l1.4 1.4" +
+    "M17.1 17.1l1.4 1.4M5.5 18.5l1.4-1.4M17.1 6.9l1.4-1.4",
+  moon: "M20 14.2A8.3 8.3 0 1 1 9.8 4a6.6 6.6 0 0 0 10.2 10.2z",
   keyboard: "M3 6h18v12H3zM7 10h.1M11 10h.1M15 10h.1M18 10h.1M8 14h8",
   map: "M3.5 6.5L9 4l6 2.5L20.5 4v13.5L15 20l-6-2.5L3.5 20zM9 4v13.5M15 6.5V20",
   car:
@@ -366,6 +370,7 @@ export function start(render, shapes = () => ["60%", "85%", "70%", "40%"].map(sh
       h("a", { class: "home", href: "/" }, mark(), "Scout"),
       h("nav", { "aria-label": "Pages" }, links),
       state,
+      look,
     ),
     demo,
   );
@@ -623,6 +628,37 @@ const others = new BroadcastChannel("scout");
 export const tellOthers = (news) => others.postMessage(news);
 export const onOthers = (hear) =>
   others.addEventListener("message", ({ data }) => hear(data));
+
+// --- Light or dark ---------------------------------------------------------------------------
+
+const LOOK = "look"; // not « scout-… »: a taste is kept when the folder of Scout is another one
+const byNight = matchMedia("(prefers-color-scheme: dark)");
+
+/** « light », « dark », or `null` when the pages look like the rest of the computer. */
+export const chosenLook = () => document.documentElement.dataset.look ?? null;
+
+/** Every page that is open follows: the other tabs hear of it from the browser. */
+export function chooseLook(chosen) {
+  if (chosen) localStorage.setItem(LOOK, chosen);
+  else localStorage.removeItem(LOOK);
+  dispatchEvent(new StorageEvent("storage", { key: LOOK }));
+}
+
+/** Its name says what a click does, its drawing too: a sun when it is dark. */
+const look = h("button", {
+  class: "look",
+  type: "button",
+  onclick: () => chooseLook(isDark() ? "light" : "dark"),
+});
+const isDark = () => (chosenLook() ?? (byNight.matches ? "dark" : "light")) === "dark";
+function drawLook() {
+  const words = isDark() ? "Passer en clair" : "Passer en sombre";
+  look.ariaLabel = look.title = words;
+  fill(look, icon(isDark() ? "sun" : "moon"));
+}
+drawLook();
+addEventListener("storage", ({ key }) => [LOOK, null].includes(key) && drawLook());
+byNight.addEventListener("change", drawLook);
 
 // --- How Scout is doing ----------------------------------------------------------------------
 

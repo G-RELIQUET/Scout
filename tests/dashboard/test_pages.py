@@ -1310,6 +1310,7 @@ BAR = """(() => {
     const box = (element) => element.getBoundingClientRect();
     const room = document.documentElement.clientWidth;  // without the bar that scrolls
     const state = box(document.querySelector(".top .state"));
+    const look = box(document.querySelector(".top .look"));
     const trouble = [];
     for (const one of document.querySelectorAll(".top nav a")) {
         const { left, right, top, bottom } = box(one);
@@ -1318,7 +1319,9 @@ BAR = """(() => {
         if (left < 0 || right > room) trouble.push(`${one.text} is cut`);
         if (over && level) trouble.push(`${one.text} is covered`);
     }
-    if (state.right > room) trouble.push("the state is cut");
+    if (state.right > look.left) trouble.push("the state is covered");
+    if (look.right > room) trouble.push("the look is cut");
+    if (look.width < 40 || look.height < 40) trouble.push("the look is small");
     if (room > 384 && state.height > 40) trouble.push("the state is on two lines");
     if (box(document.querySelector(".top .home svg")).width < 28) trouble.push("the logo is cut");
     if (document.documentElement.scrollWidth > room) trouble.push("the page is too wide");

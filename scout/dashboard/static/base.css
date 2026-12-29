@@ -27,7 +27,7 @@
 
 @layer base {
   :root {
-    color-scheme: light dark;
+    color-scheme: light dark; /* that of the computer, unless the user chose: see look.js */
 
     --paper: light-dark(#fff, #111);
     --sunken: light-dark(#f4f4f4, #1e1e1e); /* a container, a button */
@@ -75,6 +75,12 @@
     accent-color: var(--ink);
     overflow-y: scroll; /* or a page jumps sideways when its content comes in */
     scroll-padding-block: calc(var(--bar) + var(--s4)) var(--s4);
+  }
+  :root[data-look="light"] {
+    color-scheme: light;
+  }
+  :root[data-look="dark"] {
+    color-scheme: dark;
   }
 
   body {
@@ -250,7 +256,6 @@
       min-width: 0;
       min-height: 2.5rem;
       padding-inline: 0.875rem;
-      margin-right: -0.875rem; /* its words are on the edge of the page */
       border-radius: var(--full);
       font-size: var(--small);
       font-weight: 550;
@@ -258,8 +263,23 @@
       text-decoration: none;
       transition: background-color var(--quick);
     }
-    & .state:hover {
+    & :is(.state, .look):hover {
       background: var(--sunken);
+    }
+    & .look {
+      flex: none;
+      display: grid;
+      place-items: center;
+      width: 2.5rem;
+      height: 2.5rem;
+      margin-left: calc(-1 * var(--s3)); /* close to the words before it */
+      margin-right: -0.625rem; /* its drawing is on the edge of the page */
+      border: 1px solid transparent;
+      border-radius: var(--full);
+      background: none;
+      color: var(--ink);
+      cursor: pointer;
+      transition: background-color var(--quick);
     }
     & .state::before {
       content: "";
@@ -1455,7 +1475,7 @@
     }
     .top {
       display: grid;
-      grid-template: "home state" 3.25rem "pages pages" 3.25rem / auto minmax(0, 1fr);
+      grid-template: "home state look" 3.25rem "pages pages pages" 3.25rem / auto minmax(0, 1fr) auto;
       gap: 0 var(--s4);
 
       & nav {
@@ -1466,7 +1486,7 @@
       }
       & .state {
         justify-self: end;
-        max-width: calc(100% + 0.875rem);
+        max-width: 100%;
       }
     }
   }

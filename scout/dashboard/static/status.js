@@ -8,6 +8,8 @@ import {
   api,
   ask,
   attempt,
+  chooseLook,
+  chosenLook,
   clock,
   count,
   fill,
@@ -291,6 +293,25 @@ function gauge(id, name, { percent: value, resets_at, over }, stop) {
   );
 }
 
+// --- Light or dark ----------------------------------------------------------------------------
+
+const LOOKS = [[null, "Comme l'ordinateur"], ["light", "Clair"], ["dark", "Sombre"]];
+
+/** The button of the top bar goes from one to the other. Here one can also leave it to the
+ *  computer again. */
+function looks() {
+  const boxes = LOOKS.map(([chosen]) =>
+    h("input", { type: "radio", name: "look", onchange: () => chooseLook(chosen) }));
+  const show = () => boxes.forEach((box, index) => { box.checked = LOOKS[index][0] === chosenLook(); });
+  show();
+  addEventListener("storage", show);
+  return h("section", {},
+    h("h2", { id: "looks" }, "Affichage"),
+    h("div", { class: "choices", role: "radiogroup", "aria-labelledby": "looks" },
+      LOOKS.map(([, name], index) => h("label", {}, boxes[index], name))),
+  );
+}
+
 // --- On this computer --------------------------------------------------------------------------
 
 const onThisComputer = h("section"); // not shown as long as it is empty
@@ -409,6 +430,7 @@ start(async (main) => {
     ),
     problems.element,
     plan.element,
+    looks(),
     onThisComputer,
     passes.element,
     version.element,

@@ -20,7 +20,7 @@ On choisit un logement avec les yeux. Scout laisse donc la couleur aux photos : 
 | Gris | Réunir, ou passer au second plan | `--sunken`, `--strong`, `--soft` |
 | Rouge | Une panne, une erreur de saisie, une suppression. Pas un site qui refuse Scout : il n'y a rien à réparer, c'est dit en gris | `--alert` |
 
-En sombre, le noir et le blanc s'échangent. Aucune autre couleur, sauf les lettres du DPE, qui gardent les leurs : elles sont officielles.
+En sombre, le noir et le blanc s'échangent. Une page prend l'affichage de l'ordinateur, sauf si l'utilisateur a choisi : le soleil ou la lune de la barre du haut, ou « Affichage », dans « État ». `look.js` lit ce choix avant tout dessin. Une couleur s'écrit donc avec `light-dark()`, jamais avec `prefers-color-scheme` seul. Aucune autre couleur, sauf les lettres du DPE, qui gardent les leurs : elles sont officielles.
 
 | Signe | Pour un bien | Pour l'utilisateur |
 |---|---|---|

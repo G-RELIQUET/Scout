@@ -147,6 +147,7 @@ Si vous avez branché une boîte aux alertes, commencez par le tableau de bord :
 | Scout dit que personne n'est connecté | Tapez `scout login` et connectez-vous dans la page qui s'ouvre. Si elle affiche un code, collez-le dans le terminal et nulle part ailleurs |
 | Scout ne voit pas d'abonnement | Vous êtes peut-être connecté avec un autre compte : tapez `scout login` et choisissez celui qui a l'abonnement |
 | Scout n'arrive pas à lire votre consommation | Vérifiez votre connexion Internet. Si le message reste, tapez `claude update`, puis `scout login`. En attendant, Scout n'utilise pas Claude |
+| Les pages sont noires, ou blanches | Scout prend l'affichage de votre ordinateur. Pour en changer, cliquez sur le soleil ou la lune, en haut à droite |
 | Scout est arrêté à 80 % | C'est voulu, pour vous laisser de quoi travailler ([ce que Scout consomme](#ce-que-scout-consomme)). Il reprend seul après la remise à zéro |
 | Scout dit qu'il tourne déjà | Il a été lancé par `scout start`, ou dans une autre fenêtre. `scout stop` l'arrête, ou vous dit de fermer cette fenêtre |
 | Le navigateur demande d'ouvrir Scout depuis le terminal | Tapez `scout start`. Lui seul donne à votre navigateur la clé du tableau de bord |
