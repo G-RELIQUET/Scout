@@ -27,7 +27,7 @@ Suivez les étapes dans l'ordre. Pour une mise à jour ou une désinstallation, 
 
 Relevez en silence :
 
-1. **Où vous êtes.** Si la variable `CLAUDE_CODE_REMOTE` vaut `true`, votre session tourne dans le cloud et n'atteint pas l'ordinateur de la personne. N'installez rien. Invitez-la à ouvrir Claude Code sur son ordinateur (application Claude, onglet « Code », environnement « Local ») et à y redonner sa phrase. Par SSH ou dans WSL, dites où Scout sera installé et demandez si c'est le bon endroit.
+1. **Où vous êtes.** Si la variable `CLAUDE_CODE_REMOTE` vaut `true`, votre session tourne dans le cloud et n'atteint pas l'ordinateur de la personne. N'installez rien. Invitez-la à ouvrir Claude Code sur son ordinateur (application Claude, onglet « Code », environnement « Local ») et à y redonner sa phrase. Faites de même si vos commandes tournent dans une machine isolée : un Linux qui ne voit qu'un dossier partagé, alors que la personne est sur un Mac ou sous Windows. C'est le cas d'une conversation ordinaire de l'application Claude. N'y installez rien, même pour essayer : Scout n'y aurait ni navigateur, ni trousseau, ni démarrage avec l'ordinateur. Par SSH ou dans WSL, dites où Scout sera installé et demandez si c'est le bon endroit.
 2. **Le système** : macOS, Windows ou Linux.
 3. **Ce qui est déjà là** : `uv`, `scout`, et ce que répond `uv tool list`. Cherchez aussi dans `~/.local/bin` (Windows : `$HOME\.local\bin`), car une session déjà ouverte ne connaît pas les commandes installées après elle.
 
@@ -46,9 +46,13 @@ Deux phrases, selon la situation. Par exemple :
 - **Déjà installé** : « Scout est déjà installé et il répond. Voulez-vous passer à la dernière version ? »
 - **À réparer** : « Scout est installé mais ne démarre plus. Je peux le réinstaller sans toucher à vos données : d'accord ? »
 
-Pour une première installation, demandez ensuite un seul accord pour l'ensemble, sans citer ce qui est déjà là :
+Pour une première installation, demandez ensuite un seul accord pour l'ensemble, dans ces mots, sans citer ce qui est déjà là :
 
-> Il me faut deux programmes. `uv`, de l'éditeur Astral, sert à installer Scout, avec une copie de Python à part. Scout vient de sa page GitHub. Le tout occupe environ 160 Mo dans votre dossier personnel. Pour l'enlever, il suffira de me le demander. Je les installe ?
+> Pour installer Scout, j'ajoute deux programmes gratuits sur votre ordinateur : Scout, depuis sa page GitHub, et `uv`, de l'éditeur Astral, l'outil qui l'installe et le met à jour. Vos autres programmes ne changent pas, et il suffira de me demander pour tout enlever. Je commence ?
+
+N'y ajoutez ni taille, ni détail technique : trop d'informations d'un coup font hésiter. Tout est dans le [guide](docs/installation.md#ce-qui-est-installé-et-où), si la personne veut en savoir plus.
+
+Des données de Scout sont déjà là, d'une installation passée ? N'en faites pas une question : Scout les garde toujours. Dites seulement : « Votre recherche et vos avis déjà enregistrés sont gardés. »
 
 ### Étape 3. Installer
 

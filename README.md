@@ -20,9 +20,11 @@ Vous décrivez votre recherche une fois. Tant qu'il tourne sur votre ordinateur,
 
 ## Installation
 
-Il faut un abonnement Claude payant. Écrivez cette phrase dans [Claude Code](https://code.claude.com/docs/fr/quickstart), sur votre ordinateur :
+Il faut un abonnement Claude payant. Dans l'[application Claude](https://code.claude.com/docs/fr/desktop-quickstart), sur votre ordinateur, ouvrez l'onglet **Code**, choisissez l'environnement **Local** et un dossier, même vide. Écrivez-y cette phrase :
 
 > Installe Scout depuis https://github.com/G-RELIQUET/Scout et guide-moi.
+
+Dans une conversation ordinaire, Claude n'a pas accès à votre ordinateur et ne peut rien installer. Claude Code dans un terminal convient aussi.
 
 Claude installe ce qui manque, vérifie que tout marche et vous accompagne. Tout est expliqué dans le [guide d'installation](docs/installation.md), avec la marche à la main.
 
