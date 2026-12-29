@@ -1343,15 +1343,21 @@ const stepsTo = (form) =>
         " ni Hotmail, ni Proton."),
     ],
     ["Préparez un mot de passe pour Scout",
-      h("p", {}, "Google donne à chaque programme un mot de passe à lui : Scout ne connaîtra" +
-        " jamais celui de votre compte. Ouvrez ces deux pages dans l'ordre. Sur chacune, le rond" +
-        " en haut à droite doit montrer la nouvelle adresse, pas la vôtre : cliquez dessus pour" +
-        " en changer."),
-      h("div", { class: "row" }, twoSteps(), forPrograms()),
-      h("p", {}, "Google demande un nom : écrivez « Scout ». Il montre alors le mot de passe," +
-        " 16 lettres, une seule fois : gardez la page ouverte pour l'étape 3."),
+      h("p", {}, "Google fabrique un mot de passe réservé à Scout : vous n'avez qu'à le copier." +
+        " Scout ne connaîtra jamais celui de votre compte. Sur les deux pages qui suivent, le" +
+        " rond en haut à droite doit montrer la nouvelle adresse, pas la vôtre : cliquez dessus" +
+        " pour en changer."),
+      h("div", { class: "row" }, twoSteps()),
+      h("p", {}, "C'est obligatoire : sans elle, Google ne donne pas ce mot de passe."),
+      h("div", { class: "row" }, forPrograms()),
+      h("p", {}, "Dans la case vide, écrivez « Scout », puis cliquez sur « Créer ». Google montre" +
+        " 16\u00a0lettres, une seule fois : copiez-les, et laissez sa page ouverte jusqu'à la fin de" +
+        " l'étape 3."),
       h("p", { class: "small soft" }, "La seconde page est introuvable ? La validation en deux" +
         " étapes n'est pas encore active."),
+      h("p", { class: "small soft" }, "Google n'arrive pas à valider votre identité ? Il connaît" +
+        " votre appareil ou votre numéro depuis trop peu de temps. Créez déjà vos alertes, puis" +
+        " revenez dans sept jours : Scout lira celles des trente derniers jours."),
     ],
     ["Donnez-les à Scout", form],
     ["Créez une alerte sur chaque site",

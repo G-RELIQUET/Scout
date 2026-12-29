@@ -27,6 +27,7 @@ ELSEWHERE = {
     "Toujours autoriser",
     "session",
     # What a mailbox shows, or says in its own help: Google, Yahoo, Apple, Orange, GMX, La Poste
+    "Impossible de valider votre identité",
     "Ajouter un compte",
     "Connexion et sécurité",
     "Connexions externes",

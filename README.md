@@ -13,7 +13,7 @@ Vous décrivez votre recherche une fois. Tant qu'il tourne sur votre ordinateur,
 ## Comment il marchera
 
 1. **Vous décrivez votre recherche**, en une phrase ou dans un formulaire : ville ou périmètre, prix, surface, chambres, jardin, balcon, DPE, et une trentaine d'autres critères.
-2. **Scout relève les annonces** des réseaux d'agences et des agences de votre secteur. Pour Leboncoin, SeLoger, PAP et Bien'ici, il lit les alertes e-mail envoyées à une adresse réservée. Une extension de navigateur lui transmet l'annonce que vous regardez, là où les conditions du site le permettent.
+2. **Scout relève les annonces** des réseaux d'agences et des agences de votre secteur. Leboncoin, SeLoger, PAP et Bien'ici interdisent les robots : il ne peut pas s'y connecter ni y chercher à votre place. Il lit donc les alertes que ces sites envoient par e-mail à une adresse réservée. Une extension de navigateur lui transmet l'annonce que vous regardez, là où les conditions du site le permettent.
 3. **Claude lit les descriptions** pour trouver ce que les filtres habituels ignorent : exposition, travaux, vis-à-vis, calme.
 4. **Les services publics complètent** : le temps de trajet vers votre travail ou votre famille, le prix comparé aux ventes passées de la commune, les risques connus.
 5. **Vous triez** dans le tableau de bord, en liste ou sur une carte. Un bien qui vous intéresse baisse de prix, même remis en vente sous une autre annonce ? Scout vous le signale. Chaque annonce arrive avec la part de votre recherche qu'elle remplit, ses raisons et le lien vers l'original.
