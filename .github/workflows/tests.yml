@@ -1,9 +1,11 @@
 name: Tests
 
 on:
+  # When it opens, then at every push to its branch. A branch without one is not tested: listed
+  # below too, it would be tested twice.
   pull_request:
   push:
-    branches: [main, "jalon-*"]
+    branches: [main]
 
 # Code from strangers runs here: it may read the repository, nothing more.
 permissions:

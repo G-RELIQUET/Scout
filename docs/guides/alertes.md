@@ -1,6 +1,6 @@
 # Recevoir les annonces de Leboncoin, SeLoger, PAP et Bien'ici
 
-Ces sites interdisent les robots : Scout n'ouvre jamais leurs pages. Mais ils écrivent à ceux qui le demandent quand une annonce correspond à leur recherche. Scout lit ces e-mails, les « alertes », et ajoute leurs annonces aux autres.
+Ces sites interdisent les robots : Scout ne peut pas s'y connecter ni y chercher à votre place, et n'ouvre jamais leurs pages. Mais ils écrivent à ceux qui le demandent quand une annonce correspond à leur recherche. Scout lit ces e-mails, les « alertes », et ajoute leurs annonces aux autres.
 
 Il lui faut une boîte mail à part. Quatre étapes, à faire une seule fois, votre téléphone à portée de main :
 
@@ -21,6 +21,8 @@ Il y lit les messages des grands sites, et rien d'autre. Il n'écrit à personne
 
 ## 1. Créer une adresse pour vos alertes
 
+Vous avez déjà une adresse qui ne sert qu'à cela ? Passez à l'[étape 2](#2-préparer-un-mot-de-passe-pour-scout).
+
 [Créez un compte Google](https://accounts.google.com/signup) pour votre utilisation personnelle : il est gratuit, et donne une adresse Gmail. Ne la confiez qu'aux sites d'annonces.
 
 Vous avez déjà une adresse Gmail ? Elle ne change pas : on peut en avoir plusieurs.
@@ -32,8 +34,18 @@ D'autres messageries conviennent aussi ([voir le tableau](#avec-une-autre-messag
 Google donne à chaque programme un mot de passe à lui, le « mot de passe d'application ». Scout ne connaîtra jamais celui de votre compte, et vous pourrez lui retirer le sien quand vous voudrez.
 
 1. **Regardez quel compte est ouvert.** Sur les pages de Google, cliquez sur le rond en haut à droite, avec votre photo ou votre initiale : le menu doit montrer la nouvelle adresse. S'il montre la vôtre, choisissez l'autre dans ce menu, ou « Ajouter un compte ». Refaites-le sur chacune des deux pages qui suivent.
-2. **Activez la [validation en deux étapes](https://myaccount.google.com/signinoptions/two-step-verification).** Pour ouvrir ce compte ailleurs, Google demandera son mot de passe, puis une confirmation sur votre téléphone. Le plus simple : donnez votre numéro et recopiez le code qui arrive. Si cette page a changé, [l'aide de Google](https://support.google.com/accounts/answer/185839?hl=fr) dit où trouver ce réglage.
-3. **Créez un [mot de passe d'application](https://myaccount.google.com/apppasswords).** Google demande un nom : écrivez « Scout ». Il montre alors le mot de passe : 16 lettres, en quatre blocs. Gardez cette page ouverte pour l'étape 3, car il ne les montrera plus.
+2. **Activez la [validation en deux étapes](https://myaccount.google.com/signinoptions/two-step-verification).** C'est obligatoire : sans elle, Google ne donne pas de mot de passe d'application. Elle ne vaut que pour ce compte, et Scout n'aura jamais de code à vous demander. Pour ouvrir ce compte ailleurs, Google demandera son mot de passe, puis une confirmation sur votre téléphone. Le plus simple : donnez votre numéro et recopiez le code qui arrive. Si cette page a changé, [l'aide de Google](https://support.google.com/accounts/answer/185839?hl=fr) dit où trouver ce réglage.
+3. **Créez un mot de passe d'application.** Vous ne l'inventez pas : Google le fabrique, vous le copiez.
+   - Ouvrez [cette page](https://myaccount.google.com/apppasswords). Si Google redemande un mot de passe, c'est celui du compte des alertes.
+   - Elle montre une case vide, pour le nom de l'application. Écrivez-y « Scout » : c'est une étiquette, pour vous y retrouver plus tard.
+   - Cliquez sur « Créer ». Une fenêtre montre 16 lettres, en quatre blocs, du genre `abcd efgh ijkl mnop`.
+   - Copiez-les, et laissez cette fenêtre ouverte jusqu'à la fin de l'étape 3 : Google ne les montrera plus.
+
+**Google répond « Impossible de valider votre identité » ?** Il bloque ces réglages quand il ne connaît pas votre appareil ou votre numéro depuis [au moins sept jours](https://support.google.com/accounts/answer/7162782?hl=fr). Inutile d'insister :
+
+- Essayez une fois depuis un appareil où ce compte est ouvert depuis plus longtemps, votre téléphone par exemple.
+- Sinon, ajoutez un numéro de téléphone de récupération à ce compte, ouvrez-le dans l'application Gmail de votre téléphone, et revenez dans sept jours.
+- En attendant, passez à l'[étape 4](#4-créer-une-alerte-sur-chaque-site) : les alertes s'accumulent dans la boîte. Une fois branché, Scout lira celles des trente derniers jours.
 
 Page fermée trop tôt ? Supprimez ce mot de passe dans la liste, et créez-en un autre. Inutile de le noter ailleurs : Scout le retient pour vous.
 

@@ -42,7 +42,7 @@ Relevez en silence :
 
 Deux phrases, selon la situation. Par exemple :
 
-- **Première installation** : « Je vais installer Scout et vérifier avec vous qu'il marche. Il est en construction : il cherche chez dix-sept réseaux d'agences et dans les agences de votre secteur. Pour Leboncoin, SeLoger, PAP et Bien'ici, il lit les alertes que vous leur demandez. »
+- **Première installation** : « Je vais installer Scout et vérifier avec vous qu'il marche. Il est en construction : il cherche chez dix-sept réseaux d'agences et dans les agences de votre secteur. Leboncoin, SeLoger, PAP et Bien'ici interdisent les robots : il ne peut pas s'y connecter, mais il lit les alertes qu'ils vous envoient par e-mail. »
 - **Déjà installé** : « Scout est déjà installé et il répond. Voulez-vous passer à la dernière version ? »
 - **À réparer** : « Scout est installé mais ne démarre plus. Je peux le réinstaller sans toucher à vos données : d'accord ? »
 
@@ -132,7 +132,7 @@ Un problème à la fois, puis retour à l'étape 4.
 1. Dites en deux ou trois phrases ce qui marche, où en est sa consommation et ce que Scout fait aujourd'hui.
 2. Laissez-lui trois repères : `scout status` pour savoir où il en est, « Mets à jour Scout depuis https://github.com/G-RELIQUET/Scout » et « Désinstalle Scout en suivant https://github.com/G-RELIQUET/Scout ».
 3. Si elle veut commencer : `scout start`. Vous pouvez le lancer vous-même, avec son accord. Le tableau de bord s'ouvre dans son navigateur, « Commencer » la guide en quatre étapes, et Scout continue une fois votre session fermée. `scout stop` l'arrête. Demandez-lui si Scout doit démarrer avec l'ordinateur : oui, lancez `scout autostart on`.
-4. Si elle demande Leboncoin, SeLoger, PAP ou Bien'ici : Scout n'ouvre jamais leurs pages. Leurs annonces arrivent par les alertes e-mail de ces sites, dans une boîte réservée à cela, ou par l'extension du navigateur. Tout se branche dans le tableau de bord, pages « Sources » et « Ajouter une annonce ». Les guides : [alertes](docs/guides/alertes.md), [extension](docs/guides/extension.md). Suivez-les avec elle, une étape à la fois. C'est chez Google et dans les réglages du navigateur que l'on se perd : demandez-lui ce qu'elle voit à l'écran, et rappelez-lui de ne vous donner aucun mot de passe.
+4. Si elle demande Leboncoin, SeLoger, PAP ou Bien'ici, expliquez d'abord pourquoi il y a quelque chose à faire : « Ces sites interdisent les robots. Scout ne peut pas s'y connecter ni y chercher à votre place. Mais ils vous écrivent quand une annonce correspond à votre recherche, et Scout lit ces e-mails. Il lui faut une boîte qui ne reçoit que cela. En avez-vous déjà une ? » Si oui, passez à l'étape 2 du guide des alertes. Leurs annonces arrivent aussi par l'extension du navigateur. Tout se branche dans le tableau de bord, pages « Sources » et « Ajouter une annonce ». Les guides : [alertes](docs/guides/alertes.md), [extension](docs/guides/extension.md). Suivez-les avec elle, une étape à la fois. C'est chez Google et dans les réglages du navigateur que l'on se perd : demandez-lui ce qu'elle voit à l'écran, et rappelez-lui de ne vous donner aucun mot de passe.
 5. Si elle préfère d'abord regarder : `scout demo`, dans son terminal aussi, montre Scout sur des annonces inventées et ne laisse aucune trace.
 
 Le reste est dans [docs/installation.md](docs/installation.md), écrit pour elle. Donnez-lui l'adresse complète : https://github.com/G-RELIQUET/Scout/blob/main/docs/installation.md
