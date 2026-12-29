@@ -23,6 +23,7 @@ from scout.core.listing import (
 from scout.core.scope import Scope, Zone
 from scout.search.sources.base import Page, Target
 from scout.search.sources.espaces_atypiques import EspacesAtypiques
+from tests.patience import in_time
 
 PAGES = Path(__file__).parents[2] / "fixtures" / "espaces_atypiques"
 HOME = "https://www.espaces-atypiques.com"
@@ -364,4 +365,4 @@ def test_a_page_of_figures_is_read_at_once():
         ("12 lots de copropriété", "12345 " * 50_000),
     ).known
     assert (known.price, known.living_area, known.city) == (312_000, 84.5, "ANGERS")
-    assert time.process_time() - start < 5
+    in_time(time.process_time() - start, 5)

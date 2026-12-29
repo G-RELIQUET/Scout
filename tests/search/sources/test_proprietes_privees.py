@@ -38,6 +38,7 @@ from scout.core.scope import Scope, Zone
 from scout.search.sources import proprietes_privees
 from scout.search.sources.base import Page, Survey, Target
 from scout.search.sources.proprietes_privees import MAP, SITEMAP, ProprietesPrivees
+from tests.patience import in_time
 
 PAGES = Path(__file__).parents[2] / "fixtures" / "proprietes_privees"
 HOME = "https://www.proprietes-privees.com"
@@ -265,7 +266,7 @@ def test_a_text_written_to_waste_time_does_not(before):
     """The second one is never closed: the quote at its end is lost."""
     start = time.process_time()
     assert survey((before, r"properties:{\"" * 20_000)).listed == 6
-    assert time.process_time() - start < 10
+    in_time(time.process_time() - start, 10)
 
 
 @pytest.mark.parametrize(

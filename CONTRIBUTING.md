@@ -65,7 +65,7 @@ Chaque Scout regarde une fois par jour, et le dit à son utilisateur le lendemai
 - Python 3.11 ou plus récent. Code et noms en anglais, interface et documentation en français.
 - `scout/search` et `scout/dashboard` ne s'importent jamais l'un l'autre.
 - Chaque comportement a son test. Aucun test n'appelle le réseau ni Claude.
-- Un test de lenteur compte le temps de calcul (`time.process_time`), avec une marge de dix, jamais l'heure : sur un ordinateur chargé, un programme attend son tour.
+- Un test de lenteur compte le temps de calcul (`time.process_time`), jamais l'heure : sur un ordinateur chargé, un programme attend son tour. Sa limite, dix fois le temps mesuré sur un ordinateur récent, passe par `in_time` (`tests/patience.py`), qui l'allonge sur une machine lente.
 - Une consigne envoyée à Claude se mesure avant et après le changement ([comment](scout/prompts/README.md#modifier-une-consigne)).
 - Une page, un bouton ou une phrase du tableau de bord suit le [guide de design](docs/design.md).
 - Une erreur se signale. Une source en panne ne doit jamais passer pour une source sans annonce.

@@ -17,6 +17,7 @@ from scout.core.listing import Channel, Fact, Listing, ListingDraft, Origin, Pri
 from scout.core.pairs import Comparison, Likeness
 from scout.core.portals import PASTED
 from scout.search.group import compare, says_the_same
+from tests.patience import in_time
 
 SAME, UNSURE, UNLIKELY, DIFFERENT = Likeness
 NOW = datetime(2026, 12, 23, 9, 0, tzinfo=UTC)
@@ -1205,7 +1206,7 @@ def test_no_text_can_hold_scout_up(pattern):
     one, other = {"title": endless, "text": endless}, {"title": endless, "text": f"Fin. {endless}"}
     start = process_time()
     compared(one, other, price=289_000, living_area=104, land_area=812)
-    assert process_time() - start < 1
+    in_time(process_time() - start, 1)
 
 
 def test_a_thousand_pairs_take_less_than_a_second():
@@ -1230,7 +1231,7 @@ def test_a_thousand_pairs_take_less_than_a_second():
     start = process_time()
     for one, other in pairs:
         compare(one, other)
-    assert process_time() - start < 1
+    in_time(process_time() - start, 1)
 
 
 # One that is gone, and the one that its agency published next

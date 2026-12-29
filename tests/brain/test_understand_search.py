@@ -28,6 +28,7 @@ from scout.core.criteria import (
 from scout.core.errors import BrainReplyError, BudgetReachedError
 from scout.core.geo import load_towns
 from tests.fakes import FakeBrain
+from tests.patience import in_time
 
 REQUIRED, WISHED = Level.REQUIRED, Level.WISHED
 SENTENCE = "Maison à Rezé, 350 000 € maximum, si possible un jardin, au calme"
@@ -518,4 +519,4 @@ def test_a_sentence_made_to_be_slow_is_not(ask):
         unclear=[long] * 50,
         sentence=long,
     )
-    assert time.process_time() - began < 2
+    in_time(time.process_time() - began, 2)

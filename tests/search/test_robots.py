@@ -6,6 +6,7 @@ import pytest
 
 from scout.core.state import Texts
 from scout.search.robots import Robots
+from tests.patience import in_time
 
 HOME = "https://www.exemple.example"
 FOR_ALL = "User-agent: *\n"
@@ -210,7 +211,7 @@ def test_no_rule_takes_more_than_a_moment(end):
     robots = Robots.read(text, "ScoutImmo")
     begin = time.process_time()
     robots.allows(f"{HOME}/{'a' * 5_000}")
-    assert time.process_time() - begin < 1
+    in_time(time.process_time() - begin, 1)
 
 
 # How long to wait

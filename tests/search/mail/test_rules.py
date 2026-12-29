@@ -17,6 +17,7 @@ from scout.core.portals import BY_KEY
 from scout.search.mail.base import Envelope, Message, draft_of
 from scout.search.mail.cards import cards_of
 from scout.search.mail.rules import description_of, read_card, said, together
+from tests.patience import in_time
 
 TOWNS = load_towns()
 ALERTS = Path(__file__).parents[2] / "fixtures" / "alertes"
@@ -2217,4 +2218,4 @@ def test_a_card_made_to_be_slow_is_read_at_once(piece):
     card = Card(text=(piece * 4_000)[:4_000])
     start = time.process_time()
     read_card(card, TOWNS)
-    assert time.process_time() - start < 1
+    in_time(time.process_time() - start, 1)

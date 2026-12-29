@@ -25,6 +25,7 @@ from scout.core.errors import (
 from scout.core.mailbox import Mailbox, mailbox_of
 from scout.search.mail import imap
 from scout.search.mail.base import LARGEST, TOGETHER, Envelope, Folder, Message
+from tests.patience import in_time
 from tests.search.mail.server import HANGS_UP, HARMLESS, SAYS_NOTHING, Mail, Server
 
 TRUST = imap._trust  # what the computer trusts. The tests have a server of their own
@@ -785,13 +786,13 @@ def test_no_message_can_keep_scout_busy(start, then):
     raw = start + then * ((LARGEST - len(start)) // len(then))
     began = time.process_time()
     imap._mail(envelope, raw)
-    assert time.process_time() - began < 2
+    in_time(time.process_time() - began, 2)
 
 
 def test_nor_can_a_sender(server):
     began = time.process_time()
     assert message(server, "From: " + '"\\' * 1_400_000 + "\n\nMaison").text == "Maison"
-    assert time.process_time() - began < 2
+    in_time(time.process_time() - began, 2)
 
 
 def test_a_message_as_large_as_it_can_be(server):
@@ -801,7 +802,7 @@ def test_a_message_as_large_as_it_can_be(server):
     )
     began = time.process_time()
     found = message(server, raw)
-    assert time.process_time() - began < 2
+    in_time(time.process_time() - began, 2)
     assert found.html == page
     assert 2_900_000 < found.envelope.size < LARGEST
 

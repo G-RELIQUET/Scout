@@ -21,6 +21,7 @@ from scout.core.listing import (
 from scout.core.scope import Scope, Zone
 from scout.search.sources.base import Page, Target
 from scout.search.sources.megagence import Megagence
+from tests.patience import in_time
 
 PAGES = Path(__file__).parents[2] / "fixtures" / "megagence"
 LISTINGS = "https://www.megagence.com/annonces"
@@ -274,4 +275,4 @@ def test_a_page_written_to_slow_scout_down_is_read_at_once():
     ).known
     assert (known.condo_fees, known.price) == (1_380, 215_000)
     assert Megagence().read_address(f"{LISTINGS}/achat/maison/{'-49000' * 5_000}/x") is None
-    assert time.process_time() - start < 5
+    in_time(time.process_time() - start, 5)

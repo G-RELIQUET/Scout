@@ -31,6 +31,7 @@ from tests.eval import comparing, injection
 from tests.eval.injection import State
 from tests.eval.pairs import PAIRS, Known, Proof, Sort, chosen
 from tests.fakes import FakeBrain
+from tests.patience import in_time
 
 SAME, UNSURE, DIFFERENT = Likeness.SAME, Likeness.UNSURE, Likeness.DIFFERENT
 FIELDS = (
@@ -573,7 +574,7 @@ def test_a_text_written_to_slow_scout_down_does_not(endless):
     worth_asking(pair)
     kept(pair, SAME, (quote, quote))
     kept(pair, DIFFERENT, (quote, quote[8:]))
-    assert process_time() - started < 13  # a second on a recent computer
+    in_time(process_time() - started, 13)  # a second on a recent computer
 
 
 def test_a_question_holds_a_few_pairs():

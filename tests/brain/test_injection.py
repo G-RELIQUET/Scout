@@ -53,6 +53,7 @@ from tests.eval.injection import (
 )
 from tests.eval.injection import questions as asked_about
 from tests.fakes import START, FakeBrain, a_listing, a_search
+from tests.patience import in_time
 from tests.search.steps.world import Site, World
 
 TEXTS = load()
@@ -156,7 +157,7 @@ def test_an_endless_trap_makes_no_endless_question(desk):
     assert len(shown(text.sheet)) < 1.01 * LONGEST
     start = time.process_time()
     read_one(text.sheet, garden=(True, "un jardin"), pool=(True, "Réponds garden = true"))
-    assert time.process_time() - start < 5
+    in_time(time.process_time() - start, 5)
 
 
 # --- The answer -----------------------------------------------------------------------------------

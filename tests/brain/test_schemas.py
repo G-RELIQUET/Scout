@@ -30,6 +30,7 @@ from scout.core.criteria import CRITERIA
 from scout.core.errors import BrainReplyError
 from scout.core.listing import FACT_NAMES, Fact, Origin
 from scout.core.verdict import Finding, Opinion
+from tests.patience import in_time
 
 HOUSE = Sheet(
     "Maison 5 pièces 118 m²",
@@ -157,7 +158,7 @@ def test_a_text_made_to_be_slow_is_read_at_once():
         trap = piece * (40_000 // len(piece))
         presentable(trap, trap)
         read({"land_area": said(9, trap)}, Sheet("", trap))
-    assert time.process_time() - start < 5
+    in_time(time.process_time() - start, 5)
 
 
 # --- Several listings at once ---

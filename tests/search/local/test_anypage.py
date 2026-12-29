@@ -31,6 +31,7 @@ from scout.core.listing import (
 )
 from scout.search.local.anypage import left_to_read, read_any
 from scout.search.sources.base import CHANGED, GONE, Page
+from tests.patience import in_time
 
 PAGES = Path(__file__).parents[2] / "fixtures" / "anypage"
 SITE = "https://www.agence.example"
@@ -1908,7 +1909,7 @@ def test_a_huge_page_is_soon_read(piece, monkeypatch):
     monkeypatch.setattr(anypage, "read_html", lambda _: soup)  # its time is not ours
     started = process_time()
     assert page().known.price == 250_000
-    assert process_time() - started < 5  # half a second on a recent computer
+    in_time(process_time() - started, 5)  # half a second on a recent computer
 
 
 # --- What is left to Claude ------------------------------------------------------

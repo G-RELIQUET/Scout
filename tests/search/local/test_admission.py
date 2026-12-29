@@ -25,6 +25,7 @@ from scout.core.state import SourceInfo
 from scout.search.local.admission import look_at
 from scout.search.sources import structured
 from scout.search.sources.base import Page
+from tests.patience import in_time
 
 HOME = "https://www.agence.example"
 INFO = SourceInfo(key="agence.example", label="Agence", home=f"{HOME}/", kinds=frozenset(Kind))
@@ -769,7 +770,7 @@ def test_a_notice_written_to_be_slow_takes_a_moment(piece):
     began = process_time()
     visit(with_notice(text, "Tout robot est interdit."))
     visit(with_notice(text * 10))
-    assert process_time() - began < 8  # less than one on a recent computer
+    in_time(process_time() - began, 8)  # less than one on a recent computer
 
 
 SAVED = Path(__file__).parents[2] / "fixtures" / "private" / "agences"

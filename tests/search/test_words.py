@@ -15,6 +15,7 @@ from scout.core.listing import (
     strongest,
 )
 from scout.search.words import first_bid, may_be_an_offer, says_sold, with_words
+from tests.patience import in_time
 
 
 def said(
@@ -275,7 +276,7 @@ def test_a_text_written_to_slow_scout_down_takes_a_moment():
     assert said(text) is None
     assert area(areas, 90) is None
     assert not announced("déjà " * 20_000 + "vendu " * 20_000 + "- " * 100_000)
-    assert process_time() - started < 2
+    in_time(process_time() - started, 2)
 
 
 @pytest.mark.parametrize(
@@ -461,14 +462,14 @@ def test_a_home_said_a_thousand_times_does_not_slow_scout_down():
         assert not announced(words * 40_000)
     assert first_bid("", "prix de départ, nos ventes aux enchères " * 10_000) is None
     assert announced("vendu - " * 40_000)
-    assert process_time() - started < 6
+    in_time(process_time() - started, 6)
 
 
 def test_marks_by_the_thousand_do_not_slow_scout_down():
     text = "!*" * 50_000 + "- " * 50_000 + "ce bien " * 20_000 + "sous\u00a0" * 20_000
     started = process_time()
     assert not announced(text, text)
-    assert process_time() - started < 2
+    in_time(process_time() - started, 2)
 
 
 @pytest.mark.parametrize(
@@ -598,4 +599,4 @@ def test_figures_by_the_thousand_do_not_slow_scout_down(words):
     started = process_time()
     may_be_an_offer(words * 40_000)
     may_be_an_offer(words * 40_000, expected=True)
-    assert process_time() - started < 5  # half a second on a recent computer
+    in_time(process_time() - started, 5)  # half a second on a recent computer

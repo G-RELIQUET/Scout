@@ -3,6 +3,7 @@ import time
 import pytest
 
 from scout.core.privacy import REMOVED, scrub
+from tests.patience import in_time
 
 FRENCH = [
     "06 12 34 56 78",
@@ -362,4 +363,4 @@ def test_a_text_written_to_slow_the_reading_down_does_not(piece):
     text = piece * (500_000 // len(piece))
     start = time.process_time()
     scrub(text)
-    assert time.process_time() - start < 3
+    in_time(time.process_time() - start, 3)
