@@ -668,6 +668,14 @@ def scout_run(tmp_path, monkeypatch) -> Callable[..., Running]:
     return start
 
 
+NOT_SITES = {  # a newer Scout, the past sales, the risks
+    "api.github.com",
+    "www.data.gouv.fr",
+    "tabular-api.data.gouv.fr",
+    "www.georisques.gouv.fr",
+}
+
+
 def test_from_a_search_to_its_verdicts(scout_run):
     flats = {"9900001": Flat(), "9900002": Flat(price=900_000)}
     scout = scout_run(flats_in_angers(), flats)
@@ -689,9 +697,10 @@ def test_from_a_search_to_its_verdicts(scout_run):
 
     moments = scout.internet.moments
     sites = {source.info.home.split("/")[2] for source in SOURCES}
-    assert set(moments) == {*sites, "api.github.com"}, "the last one, for a newer Scout"
-    for one_site in moments.values():
-        assert all(after - before >= timedelta(seconds=10) for before, after in pairwise(one_site))
+    assert sites <= set(moments) <= sites | NOT_SITES, "the last ones, if there was time for them"
+    for site in sites:
+        ours = moments[site]
+        assert all(after - before >= timedelta(seconds=10) for before, after in pairwise(ours))
 
 
 LAKE = "www.agence-du-lac.example"

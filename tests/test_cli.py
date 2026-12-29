@@ -317,6 +317,22 @@ def test_status_says_what_the_loop_complains_about(world, ran_before, capsys):
     assert show_json(capsys)["problems"] == [missing]  # seen from here too: said once
 
 
+def test_status_never_shows_a_pass_more_recent_than_the_state(
+    world, ran_before, monkeypatch, capsys
+):
+    """The loop writes its state, then that the pass has ended: here, in the middle of the look."""
+    world.snapshot = replace(RUNNING, next_pass_at=START)
+    world.runs = [Run(1, "sites", START)]
+
+    def read(self: LoopState) -> LoopSnapshot:
+        world.runs = [Run(1, "sites", START, START, RunOutcome.DONE)]
+        return world.snapshot
+
+    monkeypatch.setattr(LoopState, "read", read)
+    [last] = show_json(capsys)["last_runs"]
+    assert last["outcome"] is None
+
+
 def test_status_lists_the_last_pass_of_each_task(world, ran_before, capsys):
     """The mailbox is read every few minutes: its passes would hide all the others."""
     world.snapshot = RUNNING

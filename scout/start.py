@@ -37,6 +37,9 @@ PATIENCE = 45  # seconds, for Scout to start or to stop: longer than a half that
 RESTS = (2, 10, 60, 300, 900)  # seconds before starting again a half that keeps falling
 SETTLED = 600  # seconds alive, after which its past falls are forgotten
 ELSEWHERE = 10  # seconds between two looks at a half that runs in a window of the user
+STOP = signal.SIGINT if sys.platform == "win32" else signal.SIGTERM
+"""What a half receives once it is alone. On Windows, Python only wakes a program that sleeps for
+the signal of Ctrl-C: any other one waits for the end of the sleep."""
 
 _NAMES = {"run": "La recherche", "dashboard": "Le tableau de bord"}
 _APART = (
@@ -312,7 +315,7 @@ def _end(halves: Sequence[Half]) -> None:
 def when_alone(end: Callable[[], object] | None = None, pipe: int = 0) -> None:
     """In a half: call ``end`` once the watcher has closed the pipe, or has died.
 
-    By default, the half receives the signal that asks a program to stop, and ends cleanly.
+    By default, the half receives ``STOP``, and ends cleanly.
     The pipe is read below Python's own files: a thread that waits in one of those makes Python
     crash when the half ends by itself.
     """
@@ -329,9 +332,9 @@ def when_alone(end: Callable[[], object] | None = None, pipe: int = 0) -> None:
 
 def _ask_to_stop() -> None:
     if sys.platform == "win32":
-        signal.raise_signal(signal.SIGTERM)
+        signal.raise_signal(STOP)
     else:  # the main thread, or its wait would go on
-        signal.pthread_kill(threading.main_thread().ident, signal.SIGTERM)
+        signal.pthread_kill(threading.main_thread().ident, STOP)
 
 
 def _in_background(command: Sequence[str], home: Home) -> subprocess.Popen[bytes]:

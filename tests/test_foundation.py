@@ -468,6 +468,8 @@ def test_start_then_stop(in_the_background, free_port):
     assert not any(map(is_held, (home.watch_lock, home.lock, home.dashboard_lock)))
     logs = {file.name: file.read_text("utf-8") for file in home.logs.iterdir()}
     assert {"start.log", "scout.log", "dashboard.log"} <= logs.keys()
+    assert "does not end by itself" not in logs["start.log"]  # asked, and never killed
+    assert status()["loop"]["snapshot"]["status"] == "stopped"
     assert "ticket=" not in "".join(logs.values())
     assert logs["run.err"] + logs["dashboard.err"] == ""
     assert Store.open(home.database).requests.latest(1) == []  # nobody was asked anything

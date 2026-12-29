@@ -372,6 +372,8 @@ def _look_at_the_loop(findings: _Findings) -> None:
             findings.sites, findings.last_runs = [], []
     if store is None:
         return
+    with findings.noting_problems():  # before the state, which the loop writes first
+        findings.last_runs = _last_passes(store)
     with findings.noting_problems():
         findings.snapshot = store.loop.read()
         if findings.alive and findings.news is None:
@@ -388,7 +390,6 @@ def _look_at_the_loop(findings: _Findings) -> None:
         if box and box.problem and box.status is MailboxStatus.REFUSED:
             findings.note(about("Boîte aux alertes", box.problem))
     with findings.noting_problems():
-        findings.last_runs = _last_passes(store)
         findings.newer = store.updates.after(__version__)
 
 

@@ -3,6 +3,7 @@
 import os
 import plistlib
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -107,10 +108,22 @@ def test_a_folder_of_windows_does_not_swallow_the_quote(word, written):
     assert autostart._in_windows(word) == written
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="there, it only looks like a missing folder")
 @pytest.mark.parametrize("system", ["darwin", "linux"])
 def test_a_computer_that_refuses(at_start, tmp_path, system):
     (tmp_path / "user").write_text("un fichier, là où il faut un dossier", "utf-8")
     for ask in (at_start(system).turn_on, at_start(system).is_on, at_start(system).turn_off):
+        with pytest.raises(StoreError, match="scout start"):
+            ask()
+
+
+def test_a_windows_that_refuses(at_start, monkeypatch):
+    def refuse(*_: object) -> None:
+        raise PermissionError(5, "Accès refusé")
+
+    monkeypatch.setattr(autostart, "_read_registry", refuse)
+    monkeypatch.setattr(autostart, "_write_registry", refuse)
+    for ask in (at_start("win32").turn_on, at_start("win32").is_on, at_start("win32").turn_off):
         with pytest.raises(StoreError, match="scout start"):
             ask()
 

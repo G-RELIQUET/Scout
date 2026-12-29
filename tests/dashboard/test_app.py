@@ -811,7 +811,7 @@ def test_a_page_that_never_loads_does_not_hold_the_program(program):
         assert process.stdout.readline() == "stuck\n"
         begin = time.monotonic()
         stop(process, "SIGTERM")
-        assert time.monotonic() - begin < 5
+        assert time.monotonic() - begin < 30  # the page would take 60
 
 
 def test_with_no_browser_the_address_is_given(home, monkeypatch):

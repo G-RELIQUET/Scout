@@ -24,7 +24,7 @@ from scout.start import Half
 ENDS_WITH_THE_WATCHER = """
 import signal, sys, time
 from scout import start
-signal.signal(signal.SIGTERM, lambda *_: sys.exit(7))
+signal.signal(start.STOP, lambda *_: sys.exit(7))
 start.when_alone()
 time.sleep(60)
 """
