@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from contextlib import closing
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -144,6 +145,51 @@ def test_the_choices_and_the_notes_of_before_are_still_there(path, tmp_path):
     refused = Decision(choice=Choice.DISCARDED, decided_at=START, reason=Refusal.PRICE)
     with Database(path).read() as connection:
         assert [read_decision(connection, home) for home in (1, 2)] == [planned, refused]
+
+
+def test_a_home_hidden_because_its_page_led_elsewhere_gets_another_look(path, tmp_path):
+    """Not one whose page said that it was sold. And only if its site still lists it."""
+    before = tmp_path / "before"
+    before.mkdir()
+    for file in MIGRATIONS.glob("*.sql"):
+        if file.name < "0012":
+            shutil.copy(file, before)
+    upgrade(path, before)
+    closed = "2026-12-23T17:02:32Z"
+    answers = {  # what came of its address, then of the one that it led to
+        "moved": [("moved", 200), ("moved", 308), ("elsewhere", 200)],
+        "sold": [("sold", 308), ("sold", 200)],
+        "renamed": [("renamed", 301), ("villa-renamed", 200)],  # its own page, which said « sold »
+        "last": [("last", 302)],
+        "missing": [("missing", 410)],
+        "gone": [("gone", 404)],
+    }
+    with closing(sqlite3.connect(path)) as connection:
+        for name, requests in answers.items():
+            url = f"https://exemple.example/{name}"
+            home = connection.execute("INSERT INTO properties (created_at) VALUES ('')").lastrowid
+            connection.execute(
+                "INSERT INTO listings (property_id, source, external_id, channel, url,"
+                " first_seen_at, last_seen_at, withdrawn_at, closed_at, title, description,"
+                " starting_stock) VALUES (?, 'exemple', ?, 'site', ?, ?, ?, ?, ?, '', '', 1)",
+                (home, name, url, closed, closed, closed, closed),
+            )
+            connection.executemany(
+                "INSERT INTO requests (site, purpose, url, sent_at, status)"
+                " VALUES ('exemple', 'page', ?, ?, ?)",
+                [(f"https://exemple.example/{to}", closed, status) for to, status in requests],
+            )
+        connection.commit()
+    listings = Store.open(path).listings
+    known = {name: one.id for name, one in listings.known("exemple").items()}
+    assert not any(one.online for one in listings.known("exemple").values()), "not by itself"
+    now = datetime(2026, 12, 30, tzinfo=UTC)
+    listings.still_online([one for name, one in known.items() if name != "gone"], now)
+    online = {name for name, one in listings.known("exemple").items() if one.online}
+    assert online == {"moved", "last", "missing"}
+    listings.lost(known["moved"], now)
+    listings.still_online([known["moved"]], now + timedelta(days=29))
+    assert not listings.known("exemple")["moved"].online, "the second time, it is believed"
 
 
 @pytest.mark.parametrize("end", ["", ";", "; -- the end;", ";\n-- the end\n"])

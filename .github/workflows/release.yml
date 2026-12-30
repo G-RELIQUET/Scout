@@ -26,7 +26,7 @@ jobs:
         run: |
           version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' scout/__init__.py)
           if [ "$TAG" != "v$version" ]; then
-            echo "::error::La version s'appelle « $TAG », le code dit « $version » : il faut « v$version »."
+            echo "::error::La version s'appelle « $TAG », le code dit « $version ». La demande de fusion qui change le numéro est-elle dans main ?"
             exit 1
           fi
       - name: Préparer le fichier
@@ -35,3 +35,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" scout.zip --clobber --repo "$GITHUB_REPOSITORY"
+      # People install the latest version, and GitHub never takes a pre-release for it. Without this,
+      # one version that has no file would keep everybody from installing Scout.
+      - name: Garder la version d'avant pour l'installation
+        if: failure() || cancelled()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release edit "$TAG" --prerelease --repo "$GITHUB_REPOSITORY"
+          echo "::error::« $TAG » n'a pas son fichier. C'est maintenant une préversion : l'installation donne toujours la version d'avant. Supprimez « $TAG » et son étiquette, puis publiez-la de nouveau (voir CONTRIBUTING.md)."

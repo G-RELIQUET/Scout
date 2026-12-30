@@ -105,7 +105,7 @@ Elles se tapent dans [un terminal](#ouvrir-un-terminal), la fenêtre où l'on é
 | `scout stop` | Arrête Scout |
 | `scout status` | Dit si Scout marche, où en est votre consommation Claude et ce qu'il reste à régler |
 | `scout login` | Ouvre la connexion officielle à Claude. Le compte choisi devient aussi celui de Claude Code sur cet ordinateur |
-| `scout autostart on` ou `off` | Démarre Scout avec l'ordinateur, ou plus. La page « État » le fait aussi |
+| `scout autostart on` ou `off` | Démarre Scout avec l'ordinateur, ou plus. La page « État » le fait aussi. Sans `on` ni `off`, dit ce qu'il en est |
 | `scout demo` | Montre Scout sur des annonces inventées |
 
 `scout start` lance deux programmes : celui qui cherche et celui qui affiche. Si l'un tombe en panne, il est relancé tout seul. Pour en suivre un dans une fenêtre, arrêtez Scout, puis tapez `scout run` (la recherche) ou `scout dashboard` (le tableau de bord) : il s'arrête avec `Ctrl` + `C`.

@@ -25,6 +25,12 @@ CHANGED = (
 )
 """What every enricher says the same way, for ``SiteBrokenError`` and ``SiteChangedError``."""
 
+
+class ServiceClosedError(SiteBrokenError):
+    """It sends whoever asks to a page for people. Maybe one of its machines only, and the same
+    question has its answer a moment later: see ``scout.search.steps.enriching``."""
+
+
 Open = Callable[[SourceInfo], Fetch]
 """The door of one of the sites of a service: ``Web.site``."""
 
@@ -73,7 +79,7 @@ async def ask(fetch: Fetch, url: str) -> Any:
     try:
         return json.loads(await read(fetch, url))
     except ValueError as error:
-        raise SiteBrokenError(CLOSED) from error
+        raise ServiceClosedError(CLOSED) from error
 
 
 async def read(fetch: Fetch, url: str) -> str:
@@ -81,7 +87,7 @@ async def read(fetch: Fetch, url: str) -> str:
     try:
         return (await fetch.page(url)).text
     except PageGoneError as error:
-        raise SiteBrokenError(CLOSED) from error
+        raise ServiceClosedError(CLOSED) from error
 
 
 def one_by_one(about: Sequence[str], towns: Towns) -> Iterable[Sequence[str]]:

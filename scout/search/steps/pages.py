@@ -190,16 +190,16 @@ def _well_placed(draft: ListingDraft, listing: Listing, towns: Towns) -> Listing
 
 
 def _lead_nowhere(visit: Visit, listing: Listing) -> None:
-    """This listing is gone, or the whole site is out of order: the other pages will tell."""
+    """This page alone is at fault, or the whole site is: the other pages will tell."""
     visit.gone.append(listing)
     _count_unreadable(visit, visit.unreadable + 1)
 
 
 def _site_works(visit: Visit) -> None:
-    """A page shows its listing, so those that led nowhere until then are gone for good."""
+    """A page shows its listing, so those that led nowhere until then are at fault themselves."""
     visit.works = True
     while visit.gone:
-        _close(visit, visit.gone.pop())
+        visit.kit.store.listings.lost(visit.gone.pop().id, visit.kit.clock.now())
 
 
 async def _settle(visit: Visit) -> None:

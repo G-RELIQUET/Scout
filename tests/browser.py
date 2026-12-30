@@ -46,6 +46,9 @@ SWITCHES = (
     "--password-store=basic",
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
 )
+# The ground of every map. No test has the Internet: the browser complains of it on each page that
+# shows a map, sooner or later.
+GROUND = "data.geopf.fr"
 KEYS = {
     "Enter": (13, "\r"),
     "Tab": (9, ""),
@@ -330,4 +333,6 @@ class Browser:
             case "Runtime.consoleAPICalled" if about["type"] in ("error", "warning"):
                 self.said.append(str(about["args"]))
             case "Log.entryAdded" if about["entry"]["level"] == "error":
-                self.said.append(f"{about['entry']['text']} {about['entry'].get('url', '')}")
+                text, address = about["entry"]["text"], about["entry"].get("url", "")
+                if urlsplit(address).netloc != GROUND:
+                    self.said.append(f"{text} {address}")

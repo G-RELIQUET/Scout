@@ -82,10 +82,12 @@ async def collect(kit: Kit, sources: Sequence[Source | TownSource], web: Doors) 
       the end of the pass.
     - A page that says « sold »: its listing is withdrawn, and closed for ``CLOSED_FOR``
       even when the site leaves it in its list, or for ``NEVER_FOR_SALE`` when it was
-      already sold the first time that Scout saw it. In the same way, a page that is no
-      longer there or that leads elsewhere, but only once another page of the same pass
-      shows its listing. A site out of order sends them all to the same place, and
-      must not empty what the user follows: until then, the listing is shown as it is.
+      already sold the first time that Scout saw it.
+    - A page that is no longer there or that leads elsewhere, once another page of the same
+      pass shows its listing: it is asked for again the day after, and closed in the same way
+      when it still leads nowhere. Meanwhile, the listing stays as it was when its page was read
+      before, and is put away otherwise. A site out of order sends all its pages to
+      the same place, and must not empty what the user follows: then the listing is shown.
     - A search changed meanwhile counts at once. When it looks where this pass did not,
       the turn ends there: the next pass surveys the site again.
     - A page that can't be read, or that ``robots.txt`` closes: the listing is marked as

@@ -296,8 +296,8 @@ const PERCENTS = Array.from({ length: 18 }, (_, step) => 10 + 5 * step); // as t
 const stopped = h("p", { class: "text small", role: "status" });
 
 /** Not drawn again at every status: a list that is open would close. */
-function stops() {
-  const fields = Object.entries(LIMITS).map(([name, label]) => stopAt(name, label));
+function stops(status) {
+  const fields = Object.entries(LIMITS).map(([name, label]) => stopAt(name, label, status[name]));
   return h("section", {},
     h("h2", {}, "Quand Scout s'arrête"),
     h("p", { class: "text" },
@@ -309,7 +309,7 @@ function stops() {
   );
 }
 
-function stopAt(name, label) {
+function stopAt(name, label, atFirst) {
   const box = h("select", { onchange: () => save() });
   let known = null; // what the server has
   let saving = false;
@@ -321,6 +321,7 @@ function stopAt(name, label) {
     fill(box, all.map((one) => h("option", { value: one }, percent(one))));
     box.value = value;
   };
+  show(atFirst);
   // With the arrows of the keyboard, some browsers choose each line on the way.
   const save = async () => {
     if (saving) return;
@@ -482,7 +483,7 @@ start(async (main) => {
     ),
     problems.element,
     plan.element,
-    stops(),
+    stops(status),
     looks(),
     onThisComputer,
     passes.element,

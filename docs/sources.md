@@ -209,7 +209,7 @@ Toutes gratuites et sans clé.
 | Temps de trajet en voiture ou à pied | Géoplateforme de l'IGN, isochrones | Oui |
 | Fond de carte | Géoplateforme de l'IGN, Plan IGN | Oui |
 | Prix des ventes passées | DVF géolocalisé : la fiche du jeu sur `www.data.gouv.fr`, les ventes par commune sur `tabular-api.data.gouv.fr`. Licence Ouverte 2.0, deux livraisons par an | Oui |
-| Risques | Géorisques : le rapport d'un point ou d'une commune. Fermé pour maintenance fin décembre 2026 | À refaire |
+| Risques | Géorisques : le rapport d'un point ou d'une commune. Se dit fermé par moments, quelques secondes ou plusieurs jours : Scout insiste un peu, puis attend | Oui |
 | Diagnostics énergétiques | ADEME | Oui |
 | Agences immobilières | OpenStreetMap, dans un annuaire livré avec Scout. Licence ODbL, © les contributeurs d'OpenStreetMap | Oui |
 

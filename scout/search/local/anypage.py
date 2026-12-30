@@ -51,8 +51,8 @@ _PERHAPS = {"ferme", "chateau", "propriete", "demeure"}
 nothing else says what it is."""
 
 _LABELS = {
-    "living_area": "surface habitable, habitable, surface habitable carrez, surf hab, surface hab"
-    ", superficie habitable, surface totale habitable",
+    "living_area": "surface habitable, habitable, hab, surface habitable carrez, surf hab"
+    ", surface hab, superficie habitable, surface totale habitable",
     "carrez": "loi carrez, surface carrez, surf carrez",
     "area": "surface, surface totale, superficie"  # not « surf totale »: that of the annexes
     ", surface du bien, surface du logement, surface de la maison, surface de l'appartement"
@@ -210,6 +210,19 @@ _NO_LEASE = re.compile(r"(?:/|par) ?m[²2è]|%|bar[èe]me|compromis|promesse|r[�
 _PICTURE = re.compile(r"\.(?:jpe?g|png|webp)$", re.I)
 _JS = re.compile(r"\s*javascript:", re.I)  # a button, which leads to no other page
 _HOMES = re.compile(r"annonce|detail|biens?\b|vente|achat", re.I)
+_FOR_WORK = re.compile(
+    r"\bimmeuble (?:a )?(?:usages? )?(?:de )?"
+    r"(?:commercia(?:l|ux)|professionnels?|tertiaires?|industriels?|bureaux|commerces?)\b"
+)
+_WORK_FIRST = re.compile(
+    r"(?:a vendre|vends?|vente)(?: d)?(?: une?| des?)? (?:local|locaux|murs|bureaux?)\b"
+)
+_LIVED_IN = re.compile(
+    r"\b(?:app?artements?|apparts?|app?ts?|logements?|logts?|habitations?|habitables?|habitats?"
+    r"|habiter|residentiel(?:le)?s?|studios?|studettes?|maisons?|duplex|triplex|souplex|lofts?"
+    r"|mixtes?|chambres?(?! (?:froides?|de commerce|des notaires))|[tf] ?[1-9](?: ?bis)?)\b"
+)
+_A_HEAD = re.compile(r"/ ?hab", re.I)  # « 45 m²/hab. » of green spaces, in the town
 _LEAST = 7  # m² for each room of a home. Of 4,142 homes for sale, the smallest has eight
 _CARD = 24  # pieces of text and pictures. The largest one met has twelve
 _MOST = 10_000  # pieces in a page, letters in a piece. The most met: 3,516 and 4,812
@@ -275,6 +288,8 @@ def read_any(
     if kind is Kind.OTHER or (price is None and _is_rental(bits, called)):
         raise NoHomeError(_NO_HOME)
     description = _description(bits)
+    if kind is Kind.BUILDING and _is_for_work([shown, *titles], description, bits):
+        raise NoHomeError(_NO_HOME)
     forms = {form for form, said in OUTRIGHT.items() if any(map(said.search, called))}
     lines = (bit.text for bit in bits if len(bit.text) < 90 and bit.inside != "a")
     size = next(filter(None, map(_SIZE.search, lines)), None)
@@ -546,7 +561,7 @@ def _told(bits: list[_Bit], graded: set[int]) -> tuple[dict[str, list[Any]], dic
     told: dict[str, list[Any]] = defaultdict(list)
     spent: dict[int, str] = {}
     for at, bit in enumerate(bits):
-        if bit.inside == "a":
+        if bit.inside == "a" or _A_HEAD.search(bit.text):
             continue
         name = _LABEL.get(_key(bit.text))
         found = _beside(bits, at, name, graded) if name else _said_at_once(bit.text, at)
@@ -727,6 +742,18 @@ def _kind_of(text: str) -> Kind | None:
             on_its_land = kind is Kind.LAND and _PERHAPS & set(words[:at])
             return Kind.HOUSE if on_its_land else kind
     return None
+
+
+def _is_for_work(names: list[str], description: str, bits: list[_Bit]) -> bool:
+    """« Immeuble commercial », or a building whose description begins with « À vendre local
+    commercial ». Not when anything in the page speaks of a place to live in: a shop with flats
+    above it is what many buy a building for. In a doubt, it is shown."""
+    titles, text = _bare(" ; ".join(names)), _bare(description)
+    if not (_FOR_WORK.search(titles) or _WORK_FIRST.match(text)):
+        return False
+    # « Nos appartements » is the way to others.
+    said = (_bare(bit.text) for bit in bits if bit.inside != "a" and not bit.leads)
+    return not any(map(_LIVED_IN.search, (titles, *said)))
 
 
 def _rooms(names: list[str]) -> int | None:

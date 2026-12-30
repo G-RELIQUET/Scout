@@ -35,7 +35,7 @@ def base(page, store):
     with served(store) as address:
         page.go(address)
         yield address.partition("#")[0]
-        assert [one for one in page.said if "data.geopf.fr" not in one] == []
+        assert page.said == []
         page.leave()
 
 

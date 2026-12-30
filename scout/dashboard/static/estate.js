@@ -1,7 +1,7 @@
 /** What the pages about properties share: how one looks, how the user sorts it, and the way from
  *  a list to one of them and back. */
 import {
-  area, button, count, dated, drawing, euros, h, icon, once, path, percent, shape,
+  area, button, count, dated, drawing, euros, fill, h, icon, once, path, percent, shape,
 } from "/static/base.js";
 
 // --- A property ---------------------------------------------------------------------------------
@@ -16,7 +16,17 @@ export const named = ({ title, city, price }) =>
  *  `href` makes it a link, for the mouse only: the title beside it must lead there too. What it
  *  shows of the `score` and of the `total` is only seen: to be said elsewhere. */
 export function photo(address, kind, { href, score = null, total = 0, eager = false } = {}) {
-  const image = address && h("img", {
+  const link = href && { href, tabindex: -1, "aria-hidden": "true" };
+  return h(href ? "a" : "div", { class: "photo", ...link },
+    drawing(kind),
+    address && picture(address, eager),
+    score !== null && h("span", { class: "score", "aria-hidden": "true" }, percent(score)),
+    total > 1 && h("span", { class: "number", "aria-hidden": "true" }, icon("photo"), total),
+  );
+}
+
+function picture(address, eager) {
+  const image = h("img", {
     src: address,
     alt: "",
     referrerpolicy: "no-referrer",
@@ -24,13 +34,42 @@ export function photo(address, kind, { href, score = null, total = 0, eager = fa
     decoding: "async",
     onerror: () => image.remove(),
   });
-  const link = href && { href, tabindex: -1, "aria-hidden": "true" };
-  return h(href ? "a" : "div", { class: "photo", ...link },
-    drawing(kind),
-    image,
-    score !== null && h("span", { class: "score", "aria-hidden": "true" }, percent(score)),
-    total > 1 && h("span", { class: "number", "aria-hidden": "true" }, icon("photo"), total),
-  );
+  return image;
+}
+
+/** Arrows over the `frame` of the first of several photos, to see the others without leaving the
+ *  list. For the mouse and the finger only, like the link of the photo: the keyboard goes from one
+ *  property to the next, and has the album of its page. No other photo is asked for before the
+ *  first click. Then the next one always is, ahead. */
+function turning(frame, addresses) {
+  const total = addresses.length;
+  const pictures = [frame.querySelector("img")];
+  const at = (rank) => (pictures[rank] ??= picture(addresses[rank], true));
+  let shown = 0;
+  const show = () => fill(frame.querySelector(".number"), icon("photo"), `${shown + 1}/${total}`);
+  const turn = (by) => {
+    shown = (shown + by + total) % total;
+    const image = at(shown);
+    frame.querySelector(".drawing").after(image); // under the former one, until it has come
+    const settle = () => {
+      if (image !== at(shown)) return; // another click since
+      for (const one of frame.querySelectorAll("img")) if (one !== image) one.remove();
+    };
+    image.decode().then(settle, () => {
+      settle();
+      if (image.complete && !image.naturalWidth) image.remove(); // it failed ahead of its turn
+    });
+    show();
+    at((shown + by + total) % total);
+  };
+  const arrow = (side, by) =>
+    button(side, icon(side), ({ currentTarget }) => {
+      turn(by);
+      // In « Nouveautés », the keys act on the property that has the focus: on this one.
+      currentTarget.closest("article").focus({ preventScroll: true });
+    }, { tabindex: -1, "aria-hidden": "true", onmousedown: (event) => event.preventDefault() });
+  show();
+  return h("div", { class: "photos" }, frame, arrow("left", -1), arrow("right", 1));
 }
 
 /** What the score of a verdict means. Never called « note »: the user writes one too. */
@@ -166,8 +205,11 @@ export function estateRow(card, ...actions) {
   const many = card.photo_count > 1 && ` · ${count(card.photo_count, "photo")}`;
   const photos = many && h("span", { class: "hidden-text" }, many); // those who see have a badge
   const score = card.verdict?.score ?? null;
+  const several = card.photos.length > 1;
+  const total = several ? card.photos.length : card.photo_count;
+  const cover = photo(card.photos[0], card.kind, { href, score, total });
   return h("article", { class: "estate", data, "aria-label": named(card) },
-    photo(card.photo, card.kind, { href, score, total: card.photo_count }),
+    several ? turning(cover, card.photos) : cover,
     h("div", { class: "facts" },
       h("h2", {}, titleLink(card)),
       price(card), // shown first, see base.css: from title to title, it would go with the next one

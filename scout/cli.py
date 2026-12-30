@@ -76,6 +76,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         End them.
     ``scout autostart on`` or ``off``
         With the computer or not, from the next session on. See ``scout.core.autostart``.
+        Alone, it says which of the two it is, and changes nothing.
     ``scout run``
         Hold the lock and work until Ctrl-C or a stop signal, which are normal
         ends. ``--verbose`` logs more.
@@ -161,7 +162,7 @@ def _parser() -> argparse.ArgumentParser:
     start.set_defaults(command=_start)
     commands.add_parser("stop").set_defaults(command=_stop)
     autostart = commands.add_parser("autostart")
-    autostart.add_argument("wanted", choices=("on", "off"))
+    autostart.add_argument("wanted", nargs="?", choices=("on", "off"))
     autostart.set_defaults(command=_autostart)
     run = commands.add_parser("run")
     run.add_argument("--verbose", action="store_true")
@@ -209,6 +210,11 @@ def _autostart(home: Home, asked: argparse.Namespace) -> int:
     if asked.wanted == "on":
         Autostart(home).turn_on()
         _show("Scout démarrera avec l'ordinateur. Pour changer d'avis : scout autostart off")
+    elif asked.wanted is None:
+        if Autostart(home).is_on():
+            _show("Scout démarre avec l'ordinateur. Pour l'éviter : scout autostart off")
+        else:
+            _show("Scout ne démarre pas avec l'ordinateur. Pour le vouloir : scout autostart on")
     else:
         Autostart(home).turn_off()
         _show("Scout ne démarrera plus avec l'ordinateur.")

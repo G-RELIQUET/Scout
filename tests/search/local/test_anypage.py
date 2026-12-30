@@ -313,6 +313,8 @@ def test_a_tab_or_a_sentence_is_not_the_title_of_other_homes():
         "<p>112 m² habitables</p>",
         "<p>112 m<sup>2</sup> habitables</p>",
         "<p><b>112 m2</b><i>habitables</i></p>",
+        "<p>112.0m² hab.</p>",
+        "<p>112 m² hab</p>",
         "<p>Surface : 112 m²</p>",
         "<p>Superficie : 112 m²</p>",
         "<p>112 m²</p><p>5 pièces</p>",
@@ -332,6 +334,10 @@ def test_an_area_is_read_however_it_is_written(written):
     "written",
     [
         "<p>Terrain : 10</p>",  # that many for sale
+        "<p>1 200 hab.</p>",  # who live in the town
+        "<p>120 hab./km²</p>",
+        "<p>45 m²/hab.</p>",  # of green spaces, in the town
+        "<p><b>45 m²</b><i>/ hab</i></p>",
         "<p>Surface : 112</p>",
         "<p>Surface habitable : 112</p>",
         "<p>Surface habitable : nous consulter</p>",
@@ -858,6 +864,69 @@ def test_a_page_that_lists_homes_begins_with_a_kind_too():
 def test_what_is_no_home_is_said_so(title):
     with pytest.raises(NoHomeError, match="logement à vendre"):
         page(PRICE, "<p>Surface : 80 m²</p>", title=title)
+
+
+@pytest.mark.parametrize(
+    ("title", "text"),
+    [
+        ("Vente immeuble commercial", "Au rez-de-chaussée, une salle de 56 places."),
+        ("Immeuble de bureaux à Rezé", ""),
+        ("Immeuble à usage professionnel", ""),
+        ("Immeuble disponible à Rezé", "À vendre local commercial libre d'occupant."),
+        ("Immeuble à Rezé", "Vente de bureaux, sur deux niveaux, près de la gare."),
+    ],
+)
+def test_a_building_to_work_in_is_no_home(title, text):
+    told = f"<p>{text} Un bien rare, en parfait état, au cœur d'un quartier recherché.</p>"
+    with pytest.raises(NoHomeError, match="logement à vendre"):
+        page(PRICE, "<p>Surface : 641 m²</p>", told if text else "", title=title)
+
+
+@pytest.mark.parametrize(
+    ("title", "text"),
+    [
+        ("Immeuble à Rezé", "Un immeuble de rapport, à deux pas de la gare et des commerces."),
+        ("Immeuble de rapport avec local commercial et appartements", ""),
+        ("Immeuble commercial et d'habitation", ""),
+        ("Immeuble commercial à Rezé", "Un commerce loué, et deux appartements à l'étage."),
+        ("Immeuble à Rezé", "À vendre local commercial, avec un logement au-dessus."),
+        ("Immeuble à Rezé", "Quatre plateaux, au-dessus d'un local commercial."),
+        ("Immeuble à Rezé - Immeubles, commerces, terrains : notre agence", ""),
+        ("Immeuble commercial", "Une boutique louée et, à l'étage, 2 appts loués."),
+        ("Immeuble commercial", "Une boutique au rez-de-chaussée, un T2bis au premier."),
+        ("Immeuble commercial", "Une boutique et un T 3 de 65 m² à l'étage, vendus loués."),
+        ("Immeuble commercial", "Une boutique, et une partie habitable à l'étage."),
+        ("Immeuble commercial", "Une boutique puis, à l'étage, séjour et trois chambres."),
+        ("Immeuble commercial", "Une boutique et son logt de fonction, refait à neuf."),
+        ("Immeuble commerce et habitat", "Une boutique louée, et de quoi vivre au-dessus."),
+        ("Immeuble professionnel et résidentiel", "Deux niveaux, une cour, une cave."),
+        ("Immeuble à Rezé", "Vente d'un local commercial et du triplex au-dessus, avec jardin."),
+    ],
+)
+def test_a_building_with_homes_above_its_shop_is_one(title, text):
+    told = f"<p>{text} Un bien rare, en parfait état, au cœur d'un quartier recherché.</p>"
+    known = page(PRICE, "<p>Surface : 641 m²</p>", told if text else "", title=title).known
+    assert known.kind is Kind.BUILDING
+
+
+@pytest.mark.parametrize(
+    "beside",
+    [
+        "<ul><li>Rez-de-chaussée : boutique</li><li>1er étage : appartement T3</li></ul>",
+        "<table><tr><td>Nombre d'appartements</td><td>3</td></tr></table>",
+        "<h2>Composition</h2><p>Un commerce, et deux appartements loués à l'année.</p>",
+        "<div><span>Chambres</span><span>4</span></div>",
+    ],
+)
+def test_the_homes_of_a_building_may_be_told_beside_its_text(beside):
+    told = "<p>Un emplacement rare pour ce bien vendu loué, au cœur d'un quartier recherché.</p>"
+    pieces = (PRICE, "<p>Surface : 641 m²</p>", told)
+    assert page(*pieces, beside, title="Immeuble commercial").known.kind is Kind.BUILDING
+    head = "<title>Immeuble commercial et deux logements</title>"
+    assert page(*pieces, title="Immeuble commercial", head=head).known.kind is Kind.BUILDING
+    elsewhere = '<a href="/appartements">Nos appartements</a><p>Une chambre froide</p>'
+    with pytest.raises(NoHomeError, match="logement à vendre"):
+        page(*pieces, elsewhere, title="Immeuble commercial")
 
 
 @pytest.mark.parametrize(

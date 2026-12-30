@@ -41,6 +41,8 @@ CLOSED_FOR = timedelta(days=7)
 NEVER_FOR_SALE = timedelta(days=30)
 """The same, when it has said so since the first time that Scout opened it: some sites leave
 what they sold in their list for years, and each look costs them a page."""
+LOST_FOR = timedelta(days=1)
+"""How long a page that led nowhere is believed the first time: see ``Listings.lost``."""
 OUT_OF_SIGHT = timedelta(days=30)
 """After that long without a sign of a listing, nobody can say that it is still for sale."""
 
@@ -59,7 +61,11 @@ _STILL_ONLINE = f"""
         compared_at = iif(withdrawn_at IS NULL, compared_at, NULL)
     WHERE id = ? AND (
         closed_at IS NULL
-        OR closed_at < iif(opened_at IS NULL AND channel = '{Channel.SITE}', ?, ?)
+        OR closed_at < CASE
+                WHEN closed_at = lost_at THEN ?
+                WHEN opened_at IS NULL AND channel = '{Channel.SITE}' THEN ?
+                ELSE ?
+            END
             AND property_id NOT IN ({NO_LONGER_WANTED})
     )
 """  # noqa: S608, only names from this program
@@ -75,7 +81,7 @@ _LOSE_SIGHT = f"""
 """  # noqa: S608, only names from this program
 _LAST_READ = f"""
     SELECT * FROM listings
-    WHERE {_OF_SITE} AND opened_at IS NOT NULL AND silent_at IS NULL
+    WHERE {_OF_SITE} AND opened_at IS NOT NULL AND silent_at IS NULL AND lost_at IS NULL
       AND EXISTS (SELECT 1 FROM facts WHERE listing_id = listings.id AND origin = ?)
     ORDER BY opened_at DESC, id DESC LIMIT ?
 """  # noqa: S608, only names from this program
@@ -232,7 +238,8 @@ class Listings:
                     _drop_facts(connection, listing_id, Origin.FIELD, "price")
             if whole_page:
                 connection.execute(
-                    "UPDATE listings SET opened_at = ?, silent_at = NULL WHERE id = ?",
+                    "UPDATE listings SET opened_at = ?, silent_at = NULL, lost_at = NULL"
+                    " WHERE id = ?",
                     (moment, listing_id),
                 )
                 origins = {fact.origin for fact in draft.facts}
@@ -320,22 +327,22 @@ class Listings:
         sold in their list. After that, it comes back as if it had never been opened, unless
         the user no longer wants it: nobody would open it, nor see again that it is sold.
         Sold when it was first opened, or again once it had come back: ``NEVER_FOR_SALE``.
+        One whose page has led nowhere a single time comes back after ``LOST_FOR``.
         One that Scout never opens, sent by the user or told by an alert, comes back after
         ``CLOSED_FOR`` with all that is known of it.
         """
-        moment, month = to_text(now), to_text(now - NEVER_FOR_SALE)
-        week = to_text(now - CLOSED_FOR)
+        ends = [to_text(now - one) for one in (LOST_FOR, NEVER_FOR_SALE, CLOSED_FOR)]
         with self._database.write() as connection:
             connection.executemany(
-                _STILL_ONLINE, [(moment, listing_id, month, week) for listing_id in ids]
+                _STILL_ONLINE, [(to_text(now), listing_id, *ends) for listing_id in ids]
             )
 
     def close(self, listing_id: int, now: datetime) -> None:
-        """Its own page says that it is sold, under offer or gone."""
+        """Its own page says that it is sold or under offer. So that page is there."""
         with self._database.write() as connection:
             connection.execute(
-                "UPDATE listings SET closed_at = :now, withdrawn_at = coalesce(withdrawn_at, :now)"
-                " WHERE id = :id",
+                "UPDATE listings SET closed_at = :now, lost_at = NULL,"
+                " withdrawn_at = coalesce(withdrawn_at, :now) WHERE id = :id",
                 {"id": listing_id, "now": to_text(now)},
             )
             _leave_room(connection, [listing_id])
@@ -380,6 +387,31 @@ class Listings:
         """
         with self._database.write() as connection:
             connection.execute(_LOSE_SIGHT, (to_text(now), to_text(now - OUT_OF_SIGHT)))
+
+    def lost(self, listing_id: int, now: datetime) -> None:
+        """Its page led nowhere, although its site still lists it. A site may send that of a home
+        still for sale somewhere else, for a moment: it is closed for good the second time only,
+        a day later at least.
+
+        The first time, one that was read before stays as it is, and counts as just opened:
+        ``to_follow`` gives it back the day after. For any other, nothing but an address says that
+        it is for sale, and that address leads nowhere: it is put away for ``LOST_FOR``.
+        """
+        with self._database.write() as connection:
+            known = {"id": listing_id, "now": to_text(now)}
+            stays = connection.execute(
+                "UPDATE listings SET opened_at = :now, lost_at = :now"
+                " WHERE id = :id AND opened_at IS NOT NULL AND lost_at IS NULL",
+                known,
+            )
+            if stays.rowcount:
+                return
+            connection.execute(
+                "UPDATE listings SET closed_at = :now, lost_at = coalesce(lost_at, :now),"
+                " withdrawn_at = coalesce(withdrawn_at, :now) WHERE id = :id",
+                known,
+            )
+            _leave_room(connection, [listing_id])
 
     def unopened(self, source: str) -> list[Listing]:
         """Online, and known by their address only. News first, the most recent ahead, and last
@@ -484,7 +516,7 @@ class Listings:
 
 
 # Columns that only the store needs.
-_NOT_SHOWN = ("read_tries", "compared_at", "silent_at")
+_NOT_SHOWN = ("read_tries", "compared_at", "silent_at", "lost_at")
 
 
 def read_listing(connection: sqlite3.Connection, row: sqlite3.Row) -> Listing:

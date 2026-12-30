@@ -25,6 +25,7 @@ from scout.core.state import ControlKind, RunReport, SourceInfo, SourceState, So
 from scout.core.travel import questions
 from scout.core.verdict import Outcome
 from scout.search import rules
+from scout.search.enrich.base import CLOSED, ServiceClosedError
 from scout.search.steps import PublicPass, forget_trips
 from scout.search.steps.enriching import AT_ONCE, EVERY, NO_ANSWER
 from tests.fakes import START, a_square
@@ -356,6 +357,84 @@ def test_a_service_that_does_not_answer_is_left_alone_for_an_hour(world, site, w
     assert enrich.run(after=timedelta(minutes=59)).asked == 0
     assert enrich.run(after=timedelta(minutes=1)).asked == 2
     assert (enrich.state().status, enrich.state().problem) == (SourceStatus.WORKING, None)
+
+
+@pytest.fixture
+def waits(world, monkeypatch) -> list[float]:
+    """The seconds that a pass waits for, which take no time here."""
+    seconds: list[float] = []
+
+    async def sleep(length: float) -> None:
+        seconds.append(length)
+        world.clock.computer_sleeps(timedelta(seconds=length))
+
+    monkeypatch.setattr(world.clock, "sleep", sleep)
+    return seconds
+
+
+@pytest.mark.parametrize("times", [1, 2, 3, 4])
+def test_a_service_closed_for_a_moment_is_asked_the_same_again(world, site, risks, waits, times):
+    """One of the machines of Géorisques was being repaired for days: one answer in two."""
+    sell(site, 1, 2)
+    enrich = Pass(world, risks)
+    world.collect()
+    risks.on_question = lambda one: risks.says.update(
+        {"*": ServiceClosedError(CLOSED) if len(risks.asked) <= times else DRY}
+    )
+    assert enrich.run() == RunReport(asked=2)
+    assert waits == [5, 10, 20, 40][:times]
+    assert len({*risks.asked[: times + 1]}) == 1 and len(risks.asked) == times + 2
+    assert (enrich.state().status, enrich.state().problem) == (SourceStatus.WORKING, None)
+
+
+def test_a_service_closed_for_longer_is_left_alone_for_an_hour(world, site, risks, waits):
+    sell(site, 1, 2)
+    enrich = Pass(world, risks)
+    world.collect()
+    risks.says = {"*": ServiceClosedError(CLOSED)}
+    assert enrich.run().errors == ("Service risks : " + CLOSED[0].lower() + CLOSED[1:],)
+    assert (waits, len(risks.asked), len({*risks.asked})) == ([5, 10, 20, 40], 5, 1)
+    assert enrich.state().status is SourceStatus.UNREACHABLE
+    assert enrich.run(after=timedelta(minutes=58)).asked == 0
+    risks.says = {}
+    assert enrich.run(after=timedelta(minutes=2)).asked == 2
+
+
+def test_a_service_closed_too_often_leaves_the_rest_to_the_next_pass(world, site, risks, waits):
+    """Else a hundred homes would take an hour. It is not in trouble: it answers in the end."""
+    sell(site, *range(1, 21))
+    enrich = Pass(world, risks)
+    world.collect()
+    risks.on_question = lambda one: risks.says.update(
+        {"*": DRY if len(risks.asked) % 4 == 0 else ServiceClosedError(CLOSED)}
+    )
+    first = enrich.run()
+    assert first == RunReport(asked=9)
+    assert sum(waits) == 9 * (5 + 10 + 20)
+    assert enrich.state().status is SourceStatus.WORKING
+    assert enrich.run(after=EVERY) == RunReport(asked=9)
+    assert enrich.run(after=EVERY) == RunReport(asked=2)
+
+
+def test_the_trips_of_a_search_wait_for_no_other_service(world, site, ways, risks, monkeypatch):
+    """« Une minute environ par adresse », even while Géorisques is being asked again."""
+    sell(site, 1)
+    enrich = Pass(world, ways, risks)
+    world.collect()
+    world.search(FLOOD, trips=(WORK,), id=1)
+
+    async def until_the_loop_is_told(length: float) -> None:
+        async with asyncio.timeout(20):
+            while not world.store.controls.waiting():  # noqa: ASYNC110, a thread writes it
+                await asyncio.sleep(0.001)
+
+    monkeypatch.setattr(world.clock, "sleep", until_the_loop_is_told)
+    risks.on_question = lambda one: risks.says.update(
+        {"*": ServiceClosedError(CLOSED) if len(risks.asked) == 1 else WET}
+    )
+    assert enrich.run().asked == len(questions(WORK)) + 1
+    assert world.outcomes("A1") == {1: Outcome.DISCARDED}, "judged with what came after the trips"
+    assert [one.kind for one in world.store.controls.waiting()] == [ControlKind.SEARCH_CHANGED]
 
 
 def test_what_it_gave_before_it_failed_is_kept(world, site, risks):
