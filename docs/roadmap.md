@@ -175,6 +175,7 @@ Une notification sur l'ordinateur s'y ajoute avec le jalon 8, si on l'allume dan
 - Dans « Suivi » : un cœur, et deux étapes de plus, « À visiter » et « Offre faite ».
 - Une seule commande, `scout start`, lance Scout et son tableau de bord, sans fenêtre à garder ouverte. Démarrage avec l'ordinateur. On installe une version publiée, jamais le travail en cours. Une version plus récente est signalée, jamais installée toute seule.
 - Premier lancement guidé : quatre étapes, cochées toutes seules, de Claude aux notifications.
+- Pourcentages de l'abonnement où Scout s'arrête, réglables dans « État » : un pour 5 heures, un pour la semaine.
 - Extension publiée dans les boutiques de Chrome et de Firefox.
 - Notification sur l'ordinateur, baisses de prix comprises, éteinte tant qu'on ne la demande pas. Guide utilisateur.
 - Audit de sécurité et avis d'un juriste sur la collecte.

@@ -812,7 +812,32 @@ class Reader:
         return {"wishes": [park], "summary": "Au dernier étage, face à un parc."}
 
 
-def test_a_life_annuity_is_discarded_and_a_pause_midway_loses_nothing(scout_run, monkeypatch):
+def test_the_limits_chosen_in_the_dashboard_stop_the_loop_and_let_it_go(scout_run, monkeypatch):
+    """The gauge says 10 %. The user stops Scout there, then leaves it more."""
+    scout, claude = scout_run(flats_in_angers(), {"9900001": Flat(says="Lot 1.")}), Reader()
+    store = scout.store
+    claude.may_answer.set()
+    monkeypatch.setattr(service, "Claude", lambda folder, *, seen: claude)
+    store.limits.choose(five_hour_max_percent=10, weekly_max_percent=None)
+
+    def pauses() -> bool:
+        said = store.loop.read()
+        return said is not None and said.pause_reason is PauseReason.FIVE_HOUR_LIMIT
+
+    async def script() -> None:
+        await scout.until(pauses)
+        assert store.loop.read().stops_at == 10
+        assert not claude.questions
+        store.limits.choose(five_hour_max_percent=95, weekly_max_percent=None)
+        store.controls.ask(ControlKind.LIMITS_CHANGED, scout.clock.now())
+        await scout.until(lambda: claude.questions)
+
+    scout.live(script)
+
+
+def test_a_life_annuity_is_discarded_and_a_pause_midway_loses_nothing(
+    scout_run, monkeypatch, tmp_path
+):
     """Twelve flats, so several questions, and the user asks for a pause in the middle of one."""
     names = [str(9900001 + place) for place in range(12)]
     annuity, *others = names
@@ -822,7 +847,8 @@ def test_a_life_annuity_is_discarded_and_a_pause_midway_loses_nothing(scout_run,
     scout = scout_run(flats_in_angers(refused, wishes=("vue sur un parc",)), flats)
     store, claude = scout.store, Reader()
     questions = claude.questions
-    monkeypatch.setattr(service, "Claude", lambda folder: claude)
+    kept: list[Path] = []
+    monkeypatch.setattr(service, "Claude", lambda folder, *, seen: kept.append(seen) or claude)
     midway: list[str] = []
 
     def unread() -> set[str]:
@@ -849,6 +875,7 @@ def test_a_life_annuity_is_discarded_and_a_pause_midway_loses_nothing(scout_run,
         await scout.until(lambda: not (unread() or store.matches.unweighed(scout.search.id, 1)))
 
     scout.live(script)
+    assert kept == [Home(tmp_path).claude]
     assert len(midway) > 1
     lots = {kind: Counter() for kind, _ in questions}
     for kind, asked in questions:
@@ -856,8 +883,8 @@ def test_a_life_annuity_is_discarded_and_a_pause_midway_loses_nothing(scout_run,
     assert lots[READ] == Counter(names), "each one read, and once"
     assert lots["weigh"] == Counter(others), "nothing is asked about a discarded one"
 
-    kept = dict.fromkeys(others, Outcome.KEPT)
-    assert scout.outcomes() == kept | {annuity: Outcome.DISCARDED}
+    right = dict.fromkeys(others, Outcome.KEPT)
+    assert scout.outcomes() == right | {annuity: Outcome.DISCARDED}
     found, verdicts = scout.found(), store.matches
     discarded = verdicts.of(found[annuity].property_id)[scout.search.id]
     (because,) = [one for one in discarded.judgments if one.key == "sale_forms"]

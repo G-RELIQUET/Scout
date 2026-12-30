@@ -307,9 +307,44 @@ async function enter() {
 
 /** Another key is another folder of Scout: the notes left here are about other properties. */
 function forget() {
+  sessionStorage.removeItem(LATE);
   for (const name of Object.keys(localStorage)) {
     if (name.startsWith("scout-")) localStorage.removeItem(name);
   }
+}
+
+const LATE = "scout-late"; // in this tab of the browser only
+const RECENT = 60_000;
+
+/** What was sent and had no answer yet, by this page or the one before it:
+ *  `{ address: { at, method, body } }`. */
+const unanswered = () => JSON.parse(sessionStorage.getItem(LATE)) ?? {};
+const note = (all) => sessionStorage.setItem(LATE, JSON.stringify(all));
+
+/** Notes a request until its answer, for the next page. Returns what forgets it. */
+function untilAnswered(address, { method, body }) {
+  const at = `${Date.now()} ${Math.random()}`;
+  note({ ...unanswered(), [address]: { at, method, body } });
+  return () => answered(address, at);
+}
+
+/** Unless the same address has been asked something else since. */
+function answered(address, at) {
+  const { [address]: last, ...others } = unanswered();
+  if (last?.at === at) note(others);
+}
+
+/** Who decides and leaves at once may be ahead of the server: on a slow computer, the last wish
+ *  comes after what this page asks for, which would show the one before. So it is said again
+ *  first. Twice changes nothing. */
+async function sayAgain() {
+  const said = Object.entries(unanswered()).map(async ([address, { at, ...wish }]) => {
+    const isRecent = Date.now() - parseInt(at) < RECENT;
+    if (isRecent) await send(address, { ...wish, keepalive: true }).catch(() => {});
+    answered(address, at);
+  });
+  // A dashboard that does not answer is said by the rest of the page.
+  await Promise.race([Promise.all(said), new Promise((go) => setTimeout(go, 5_000))]);
 }
 
 let entered = null;
@@ -318,8 +353,9 @@ let locked = false;
 /** Asks the API: `await api("/searches", { method: "POST", body })`. Throws a `Refusal`.
  *  With `keepalive`, a small request reaches it even if the page is closed meanwhile. */
 export async function api(address, options) {
+  const heard = options?.keepalive && untilAnswered(address, options);
   try {
-    await (entered ??= enter());
+    await (entered ??= enter().then(sayAgain));
   } catch (error) {
     entered = null; // the ticket was not used: the next call shows it again
     throw error;
@@ -329,6 +365,8 @@ export async function api(address, options) {
   } catch (error) {
     if (error.status === 401) showLocked();
     throw error;
+  } finally {
+    heard?.();
   }
 }
 
@@ -671,7 +709,8 @@ const watchers = new Set();
 let lastStatus = null;
 
 /** Calls `show(status)` now if it is known, then every ten seconds. See `StatusSent`.
- *  `status.silent` is true when the dashboard has stopped answering since. */
+ *  `status.silent` is true when the dashboard has stopped answering since. `status.askedAt` is a
+ *  `performance.now()`: what the user changed after it is not in there. */
 export function onStatus(show) {
   watchers.add(show);
   if (lastStatus?.version) show(lastStatus);
@@ -679,8 +718,9 @@ export function onStatus(show) {
 
 /** Asks at once, for instance after a request to the loop. */
 export async function refreshStatus() {
+  const askedAt = performance.now();
   try {
-    lastStatus = await api("/status");
+    lastStatus = { ...(await api("/status")), askedAt };
   } catch (error) {
     if (locked) return;
     lastStatus = { ...lastStatus, silent: true };

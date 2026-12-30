@@ -8,7 +8,7 @@ from fastapi import APIRouter
 
 from scout import __version__
 from scout.core.agency import Standing
-from scout.core.french import about, when, without_promise
+from scout.core.french import about, limit_reached, when, without_promise
 from scout.core.mailbox import MailboxState, MailboxStatus
 from scout.core.public import Service
 from scout.core.settings import Settings
@@ -57,7 +57,8 @@ _OUTCOMES = {
 def status(tools: Using) -> StatusSent:
     """Asked every ten seconds by every page: only reads the database and the lock.
 
-    The gauge and the limits are those of the loop (``LoopSnapshot``), not of the file.
+    The gauge is the one of the loop (``LoopSnapshot``). So are the limits, unless the user has
+    set them on the page: see ``Store.limits``.
     A loop whose lock is held but that gives no more news is said to be in trouble. One
     that no longer runs is « arrêté », whatever its last snapshot says.
     """
@@ -69,7 +70,7 @@ def status(tools: Using) -> StatusSent:
     lacks = _lacks(since, sites, box, tools.store)
     passes = [run for run in runs if since and run.started_at >= since]
     settings = settings_in_use(tools, last)
-    limits = settings.claude
+    limits = tools.store.limits.applied(settings.claude)
     plan = None if lacks else _plan(loop, sites, box, settings)
     sentence = _sentence(loop, lacks, plan)
     services = tools.store.sources.services()
@@ -118,7 +119,7 @@ def status(tools: Using) -> StatusSent:
 def ask(tools: Using, wanted: ControlReceived) -> ControlSent:
     """Left for the loop, which answers within ten seconds. 409 when it doesn't run.
 
-    None of them lifts the stop at 80 %: the answer of the loop says so.
+    None of them lifts the stop at a limit: the answer of the loop says so.
     """
     if not tools.loop_is_running():
         raise Unable(409, f"Scout est arrêté. {_RESTART}")
@@ -218,12 +219,9 @@ def _activity(news: LoopSnapshot, now: datetime, lacks: str | None, plan: str | 
     if news.pause_reason is PauseReason.USER:
         return "Scout est en pause, à votre demande. Il reprendra quand vous le lui demanderez."
     if news.status is LoopStatus.PAUSED:
-        limit = "hebdomadaire" if news.pause_reason is PauseReason.WEEKLY_LIMIT else "de 5 heures"
+        why = limit_reached(news.pause_reason is PauseReason.WEEKLY_LIMIT, news.stops_at)
         resume = when(news.resume_at, now) if news.resume_at else "dès qu'elle sera remise à zéro"
-        return (
-            f"Scout est en pause. La limite {limit} de votre abonnement Claude est presque"
-            f" atteinte, et Scout vous laisse ce qui reste. Il reprendra {resume}."
-        )
+        return f"Scout est en pause. {why}. Il reprendra {resume}."
     if lacks:
         return f"Scout est en marche, mais ne cherche rien. {_LACKS[lacks]}"
     if TaskName.SITES in news.working_on:

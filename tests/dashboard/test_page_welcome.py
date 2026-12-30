@@ -171,7 +171,8 @@ def test_the_limit_is_the_one_of_the_user(page, store, first_day):
     limits = ClaudeSettings(five_hour_max_percent=50, weekly_max_percent=60)
     says(store, settings=Settings(claude=limits))
     first_day()
-    assert "À 50 % de sa limite" in page.text("main")
+    asked = "À 50 % de la limite de 5 heures, ou à 60 % de celle de la semaine, il s'arrête"
+    assert asked in page.text("main")
 
 
 def test_the_last_link_keeps_the_keyboard(page, store, first_day):

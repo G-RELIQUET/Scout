@@ -124,6 +124,14 @@ details p {
     letter-spacing: -0.03em;
   }
 }
+.stops {
+  & .field > span {
+    font-weight: 600;
+  }
+  & select {
+    max-width: 9rem;
+  }
+}
 .limit[data-over] .gauge::before {
   opacity: 0.4;
 }

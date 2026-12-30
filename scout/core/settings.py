@@ -13,9 +13,13 @@ import yaml
 
 from scout.core.errors import SettingsError
 
+LEAST_PERCENT, MOST_PERCENT = 10, 95
+"""Where the user may have Scout stop. Beyond, one question could use up the rest of the plan."""
+
 
 @dataclass(frozen=True, slots=True)
 class ClaudeSettings:
+    # What the user sets in « État » comes before these two: see ``Store.limits``.
     five_hour_max_percent: int = 80  # 10 to 95
     weekly_max_percent: int = 80  # 10 to 95
     reading_model: str = "haiku"  # short names follow Claude's updates
@@ -44,8 +48,8 @@ class Settings:
 
 
 _RANGES = {
-    "five_hour_max_percent": (10, 95),
-    "weekly_max_percent": (10, 95),
+    "five_hour_max_percent": (LEAST_PERCENT, MOST_PERCENT),
+    "weekly_max_percent": (LEAST_PERCENT, MOST_PERCENT),
     "interval_minutes": (30, 1440),
     "mailbox_minutes": (5, 1440),
     "seconds_between_requests": (3, 60),

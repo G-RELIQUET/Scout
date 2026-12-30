@@ -6,7 +6,7 @@ import logging
 import os
 import subprocess
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
@@ -85,8 +85,9 @@ def world(monkeypatch, home):
         return value
 
     class FakeClaude(Claude):
-        def __init__(self, folder: Path, command: Sequence[str] | None = None) -> None:
-            super().__init__(folder, command)
+        def __init__(self, folder: Path, *, seen: Path) -> None:
+            assert seen == home.claude
+            super().__init__(folder, seen=seen)
             self.folder = folder
 
         async def account(self) -> Account:
@@ -642,6 +643,17 @@ def test_status_reads_the_gauge_with_the_limits_of_the_user(world, home, capsys)
     expected = f"Scout s'arrête à {percent(60)} sur 5 heures et à {percent(80)} sur la semaine."
     assert expected in show(capsys)
     assert ("guard", ClaudeSettings(five_hour_max_percent=60)) in world.calls
+
+
+def test_status_follows_what_was_chosen_on_the_page(world, home, capsys):
+    """It comes before the file, and the other limit stays the one of the file."""
+    write_settings(home, "claude:\n  five_hour_max_percent: 60\n  weekly_max_percent: 70\n")
+    home.data.mkdir(parents=True)
+    Store.open(home.database).limits.choose(five_hour_max_percent=90)
+    expected = f"Scout s'arrête à {percent(90)} sur 5 heures et à {percent(70)} sur la semaine."
+    assert expected in show(capsys)
+    limits = ClaudeSettings(five_hour_max_percent=90, weekly_max_percent=70)
+    assert ("guard", limits) in world.calls
 
 
 @pytest.mark.parametrize(

@@ -20,6 +20,7 @@ from scout.core.errors import ToFix
 from scout.core.listing import Channel, EnergyClass, Kind
 from scout.core.mailbox import MailboxStatus
 from scout.core.public import Service
+from scout.core.settings import LEAST_PERCENT, MOST_PERCENT
 from scout.core.state import LoopStatus, PauseReason, RequestPurpose, RunOutcome, SourceStatus
 from scout.core.verdict import Finding, Outcome
 from scout.store.board import Tab
@@ -550,6 +551,19 @@ class SwitchReceived(Received):
 
 class SwitchSent(Sent):
     enabled: bool | None  # None: nothing to choose here
+
+
+class LimitsReceived(Received):
+    """Where Scout stops, in percent of a limit of the plan. Without a value: left as it is."""
+
+    five_hour_max_percent: int | None = Field(None, ge=LEAST_PERCENT, le=MOST_PERCENT)
+    weekly_max_percent: int | None = Field(None, ge=LEAST_PERCENT, le=MOST_PERCENT)
+
+
+class LimitsSent(Sent):
+    five_hour_max_percent: int
+    weekly_max_percent: int
+    told: str  # French: saved, and what Scout does about it
 
 
 class NoticesSent(SwitchSent):

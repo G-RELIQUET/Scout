@@ -22,7 +22,8 @@ from scout.core.price_story import LEAST, Cause
 from scout.core.public import Service
 from scout.core.risks import place_of
 from scout.core.scope import Scope, Zone
-from scout.core.state import LoopStatus, SourceInfo, SourceStatus
+from scout.core.settings import Settings
+from scout.core.state import LoopStatus, PauseReason, SourceInfo, SourceStatus
 from scout.core.travel import Outline, address_of, questions, reaches, ride_of
 from scout.demo.claude import StandIn
 from scout.demo.homes import AGAIN, Invented
@@ -316,6 +317,25 @@ def test_the_loop_lives_as_long_as_the_dashboard(monkeypatch, blank):
     assert "inventés" in said[0]
     assert not seen["home"].root.exists()
     assert not [thread for thread in threading.enumerate() if thread.name == "loop"]
+
+
+def test_the_loop_stops_where_the_page_says(store, towns):
+    """The page announces the pause: the invented gauge has to keep the promise."""
+    clock = FakeClock(OPENING)
+    store.limits.choose(five_hour_max_percent=30)
+    loop = Stage(store, OPENING, towns).loop(Settings(), clock)
+
+    async def scenario() -> None:
+        running = asyncio.create_task(loop.run())
+        async with asyncio.timeout(20):
+            while not ((said := store.loop.read()) and said.gauge):  # noqa: ASYNC110
+                await asyncio.sleep(0.01)
+        loop.request_stop()
+        await running
+        assert said.pause_reason is PauseReason.FIVE_HOUR_LIMIT
+        assert (said.gauge.five_hour.percent, said.stops_at) == (34, 30)
+
+    asyncio.run(scenario())
 
 
 def test_a_day_goes_by_before_the_last_pass():

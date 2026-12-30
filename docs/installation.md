@@ -47,6 +47,8 @@ Sans la commande `claude`, l'ensemble occupe environ 160 Mo. Tout reste dans vot
 
 ## Votre première recherche
 
+En bref. Le [guide d'utilisation](guides/utiliser.md) détaille chaque étape, avec des images.
+
 1. Dans [un terminal](#ouvrir-un-terminal), tapez `scout start`. Le tableau de bord s'ouvre dans votre navigateur.
 2. Vous pouvez fermer le terminal : Scout continue sans lui, jusqu'à ce que vous l'arrêtiez avec `scout stop` ou que vous éteigniez l'ordinateur. Pour qu'il revienne tout seul avec l'ordinateur, page « État », « Démarrer Scout avec l'ordinateur ».
 3. Cliquez sur « Commencer ». La page « Premiers pas » vous guide en quatre étapes : Claude, votre recherche, les alertes des grands sites, et ce que Scout fait sur votre ordinateur. Les deux premières suffisent. Chacune se coche toute seule, et vous pouvez y revenir depuis « État ».
@@ -91,7 +93,7 @@ Chercher ne consomme rien : c'est votre ordinateur qui ouvre les sites. Seul ce 
 
 Mesuré le 24 décembre 2026 sur de vraies annonces, avec un abonnement Max : 96 annonces lues et 85 biens résumés en onze minutes, pour moins d'un point de la limite de 5 heures. Un abonnement Pro a une limite plus basse : la même lecture y prend une plus grande part. Les souhaits libres comptent aussi : avec vingt, le maximum, Claude écrit presque deux fois plus pour les mêmes annonces.
 
-Les premiers jours sont les plus chargés, car Claude lit ce qui est déjà en ligne. Une recherche très large peut aussi lui donner des centaines d'annonces par jour. Dans tous les cas, Scout s'arrête à 80 % de la limite et reprend après la remise à zéro. La page « État » dit ce qu'il a demandé à Claude depuis sept jours.
+Les premiers jours sont les plus chargés, car Claude lit ce qui est déjà en ligne. Une recherche très large peut aussi lui donner des centaines d'annonces par jour. Votre abonnement a deux limites : l'une repart à zéro toutes les 5 heures, l'autre chaque semaine. Scout s'arrête à 80 % de l'une ou de l'autre, et reprend après sa remise à zéro. Ces deux pourcentages se règlent dans la page « État », de 10 à 95 % : plus bas, il vous en reste plus ; plus haut, Scout travaille plus longtemps. La page « État » dit ce qu'il a demandé à Claude depuis sept jours.
 
 ## Les commandes de Scout
 
@@ -143,12 +145,12 @@ Si vous avez branché une boîte aux alertes, commencez par le tableau de bord :
 | Ce que vous voyez | Que faire |
 |---|---|
 | `command not found`, ou « scout » n'est pas reconnu | Fermez toutes les fenêtres de terminal et rouvrez-en une. Si rien ne change, tapez `uv tool update-shell` et recommencez |
-| Scout ne trouve pas Claude | Il lui manque la commande `claude`. Installez-la avec le [guide officiel](https://code.claude.com/docs/fr/terminal-guide), puis tapez `scout login` |
+| Scout ne trouve pas Claude | Il lui manque la commande `claude`. Installez-la avec le [guide officiel](https://code.claude.com/docs/fr/terminal-guide), puis tapez `scout login`. Si elle marche déjà dans un terminal, tapez-y seulement `scout status` : Scout retient où elle est |
 | Scout dit que personne n'est connecté | Tapez `scout login` et connectez-vous dans la page qui s'ouvre. Si elle affiche un code, collez-le dans le terminal et nulle part ailleurs |
 | Scout ne voit pas d'abonnement | Vous êtes peut-être connecté avec un autre compte : tapez `scout login` et choisissez celui qui a l'abonnement |
 | Scout n'arrive pas à lire votre consommation | Vérifiez votre connexion Internet. Si le message reste, tapez `claude update`, puis `scout login`. En attendant, Scout n'utilise pas Claude |
 | Les pages sont noires, ou blanches | Scout prend l'affichage de votre ordinateur. Pour en changer, cliquez sur le soleil ou la lune, en haut à droite |
-| Scout est arrêté à 80 % | C'est voulu, pour vous laisser de quoi travailler ([ce que Scout consomme](#ce-que-scout-consomme)). Il reprend seul après la remise à zéro |
+| Scout est en pause à cause de votre abonnement | C'est voulu, pour vous laisser de quoi travailler ([ce que Scout consomme](#ce-que-scout-consomme)). Il reprend seul après la remise à zéro. Pour qu'il reprenne plus tôt, relevez son pourcentage dans « État », « Quand Scout s'arrête » |
 | Scout dit qu'il tourne déjà | Il a été lancé par `scout start`, ou dans une autre fenêtre. `scout stop` l'arrête, ou vous dit de fermer cette fenêtre |
 | Le navigateur demande d'ouvrir Scout depuis le terminal | Tapez `scout start`. Lui seul donne à votre navigateur la clé du tableau de bord |
 | Le tableau de bord s'affiche mal ou sans couleurs | Mettez votre navigateur à jour. Il faut Chrome ou Edge 123, Firefox 121, Safari 17.5, ou une version plus récente |

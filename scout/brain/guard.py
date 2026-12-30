@@ -1,6 +1,6 @@
-"""The 80 % guard: may Scout work right now, and may it call Claude?"""
+"""The guard of the user's plan: may Scout work right now, and may it call Claude?"""
 
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -27,6 +27,7 @@ class Ruling:
     gauge: Gauge | None = None  # None when it could not be read
     pause_reason: PauseReason | None = None  # with STOP
     resume_at: datetime | None = None  # with STOP, None when Claude gives no time
+    stops_at: int | None = None  # with STOP: the percent that was reached
     problem: str | None = None  # with NO_CLAUDE: French, what to do
 
 
@@ -34,6 +35,7 @@ class Guard:
     """Reads the gauge again at every call. Keeps nothing between two calls.
 
     ``models``: the ones it lets work, those of the loop unless told otherwise.
+    ``limits`` gives the settings with what the user has chosen since: asked at every call too.
     """
 
     def __init__(
@@ -42,11 +44,14 @@ class Guard:
         settings: ClaudeSettings,
         clock: Clock,
         models: Collection[str] | None = None,
+        *,
+        limits: Callable[[ClaudeSettings], ClaudeSettings] = lambda settings: settings,
     ) -> None:
         self._claude = claude
         self._settings = settings
         self._clock = clock
         self._models = models or (settings.reading_model, settings.scoring_model)
+        self._limits = limits
 
     async def check(self) -> Ruling:
         """Never raises for an expected problem: the answer is in the ruling.
@@ -81,24 +86,28 @@ class Guard:
             raise
 
     def _judge(self, gauge: Gauge) -> Ruling:
+        limits = self._limits(self._settings)
         weeks = [gauge.weekly]
         weeks += [week for name, week in gauge.weekly_by_model.items() if self._uses(name)]
         reached = [
-            (week, PauseReason.WEEKLY_LIMIT)
+            (week, PauseReason.WEEKLY_LIMIT, limits.weekly_max_percent)
             for week in weeks
-            if week.percent >= self._settings.weekly_max_percent
+            if week.percent >= limits.weekly_max_percent
         ]
-        if gauge.five_hour.percent >= self._settings.five_hour_max_percent:
-            reached.append((gauge.five_hour, PauseReason.FIVE_HOUR_LIMIT))
+        if gauge.five_hour.percent >= limits.five_hour_max_percent:
+            reached.append(
+                (gauge.five_hour, PauseReason.FIVE_HOUR_LIMIT, limits.five_hour_max_percent)
+            )
         if not reached:
             return Ruling(permission=Permission.GO, gauge=gauge)
         # The last window to reset is the one Scout waits for. Without a time, it is the last.
-        window, reason = max(reached, key=lambda each: each[0].resets_at or _NEVER)
+        window, reason, percent = max(reached, key=lambda each: each[0].resets_at or _NEVER)
         return Ruling(
             permission=Permission.STOP,
             gauge=gauge,
             pause_reason=reason,
             resume_at=window.resets_at,
+            stops_at=percent,
         )
 
     def _uses(self, name: str) -> bool:

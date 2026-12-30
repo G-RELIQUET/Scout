@@ -21,6 +21,11 @@ CHANGE_STEP = """{
     steps.value = "visited";
     steps.dispatchEvent(new Event("change"));
 }"""
+LISTEN = """(() => {
+    window.told = 0;
+    new BroadcastChannel("scout").addEventListener("message", () => (window.told += 1));
+})()"""
+"""Counts what this tab tells the others. Closed before, it may not have told them yet."""
 TABS = "[...document.querySelectorAll('.tabs a')].map((one) => one.textContent).join(' | ')"
 
 
@@ -317,7 +322,10 @@ def test_the_drops_hear_of_the_step_given_in_another_tab(page, store, base, lake
         page.click(ALBUM)
         settled(store, lake, Choice.TO_CONTACT, loved=True)
         page.wait("document.querySelector('main select')")
+        page.wait_for("Dans vos coups de cœur")
+        page.run(LISTEN)
         page.run(CHANGE_STEP)
+        page.wait("window.told")
         settled(store, lake, Choice.VISITED, loved=True)
     wait_on(page, True)
     page.wait_for("Suivi : visité")
@@ -330,8 +338,9 @@ def test_the_drops_let_go_of_a_home_set_aside_in_another_tab(page, store, base, 
     on_the_drops(page, base)
     with page.another_tab():
         page.go(base + f"bien?id={lake}")
+        page.run(LISTEN)
         page.click(".choice .button:not(.keep)")
-        page.wait_for("Écarté. Pourquoi ?")
+        page.wait("window.told")
         settled(store, lake, Choice.DISCARDED)
     page.wait(f"document.querySelector('{HEART}') === null")
 

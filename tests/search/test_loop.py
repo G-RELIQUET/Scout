@@ -209,7 +209,11 @@ class FakeGuard:
     def limit(self, resume_at, reason=PauseReason.FIVE_HOUR_LIMIT):
         gauge = Gauge(Window(80, resume_at), Window(41), self._clock.now())
         self.ruling = Ruling(
-            permission=Permission.STOP, gauge=gauge, pause_reason=reason, resume_at=resume_at
+            permission=Permission.STOP,
+            gauge=gauge,
+            pause_reason=reason,
+            resume_at=resume_at,
+            stops_at=80,
         )
 
     async def check(self):
@@ -1054,7 +1058,7 @@ async def test_no_request_lifts_the_limit(world, kind):
     ("reason", "resume_at", "name", "end"),
     [
         (PauseReason.FIVE_HOUR_LIMIT, START + 2 * HOUR, "limite de 5 heures", "à 11:00"),
-        (PauseReason.WEEKLY_LIMIT, None, "limite hebdomadaire", "dès qu'elle sera remise à zéro"),
+        (PauseReason.WEEKLY_LIMIT, None, "limite de la semaine", "dès qu'elle sera remise à zéro"),
     ],
 )
 @simulated
@@ -1067,8 +1071,63 @@ async def test_the_answer_knows_the_limit_from_the_first_second(
     async with world.running(world.work()):
         await world.clock.advance(SECOND)
         answer = world.store.controls.get(control).answer
-        assert f"La {name} de votre abonnement Claude est presque atteinte" in answer
+        assert f"Votre abonnement Claude a atteint {french.percent(80)} de sa {name}," in answer
         assert f"Il reprendra {end} et fera alors le passage demandé." in answer
+
+
+@simulated
+async def test_a_higher_limit_has_scout_resume_without_waiting(world):
+    """The user has just said that it may go further into their plan."""
+    sites = world.work()
+    world.guard.limit(START + 2 * HOUR)
+    async with world.running(sites):
+        assert (world.state.status, world.state.stops_at) == (LoopStatus.PAUSED, 80)
+        reads = len(world.guard.reads)
+        world.guard.ruling = GO
+        answer = await world.answer(ControlKind.LIMITS_CHANGED)
+        assert answer == "C'est noté. Scout relit votre consommation."
+        await world.clock.advance(2 * TICK)
+        assert (world.state.status, world.state.stops_at) == (LoopStatus.RUNNING, None)
+        assert len(world.guard.reads) == reads + 1, "read once more, not at every beat"
+        assert len(sites.starts) == 1
+
+
+@simulated
+async def test_a_lower_limit_stops_what_goes_on(world):
+    sites = world.work(lasts=HOUR)
+    async with world.running(sites):
+        assert world.state.working_on == ("sites",)
+        world.guard.limit(START + 2 * HOUR)
+        await world.answer(ControlKind.LIMITS_CHANGED)
+        await world.clock.advance(2 * TICK)
+        assert (world.state.status, world.state.working_on) == (LoopStatus.PAUSED, ())
+
+
+@simulated
+async def test_a_limit_changed_while_the_gauge_is_read_is_heard_too(world):
+    """That reading may have looked at the limit before."""
+    world.guard.limit(START + 2 * HOUR)
+    async with world.running(world.work()):
+        world.guard.takes = 2 * TICK
+        await world.answer(ControlKind.LIMITS_CHANGED)
+        await world.clock.advance(TICK)
+        reads = len(world.guard.reads)
+        await world.answer(ControlKind.LIMITS_CHANGED)
+        await world.clock.advance(6 * TICK)
+        assert len(world.guard.reads) == reads + 1
+
+
+@simulated
+async def test_a_higher_limit_does_not_lift_a_stop_that_nobody_can_check(world):
+    world.guard.limit(START + 2 * HOUR)
+    async with world.running(world.work()):
+        world.guard.ruling = Ruling(permission=Permission.NO_CLAUDE, problem="Jauge illisible.")
+        await world.answer(ControlKind.LIMITS_CHANGED)
+        await world.clock.advance(2 * TICK)
+        assert (world.state.status, world.state.stops_at) == (LoopStatus.PAUSED, 80)
+        world.guard.ruling = GO
+        await world.clock.advance(6 * MINUTE)
+        assert world.state.status is LoopStatus.RUNNING
 
 
 @simulated

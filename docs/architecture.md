@@ -172,7 +172,7 @@ Trois entrées complètent le relevé des sites, surtout pour les grands portail
 | Extension de navigateur | L'utilisateur clique. L'extension envoie la page affichée au tableau de bord, qui la dépose dans la base |
 | Copier-coller | Même chemin que l'extension, depuis la page « Ajouter une annonce » |
 
-Le tableau de bord retire téléphones et e-mails, puis dépose. C'est la boucle qui lit et note, en une minute environ, sans attendre le passage suivant. Pendant une pause à 80 %, l'annonce attend la reprise. Elle vaut au jour où l'utilisateur l'a envoyée : si une alerte plus récente donne un autre prix, c'est elle que Scout croit, dans quelque ordre qu'il les lise.
+Le tableau de bord retire téléphones et e-mails, puis dépose. C'est la boucle qui lit et note, en une minute environ, sans attendre le passage suivant. Pendant une pause due à l'abonnement, l'annonce attend la reprise. Elle vaut au jour où l'utilisateur l'a envoyée : si une alerte plus récente donne un autre prix, c'est elle que Scout croit, dans quelque ordre qu'il les lise.
 
 Des règles lisent d'abord ce qui arrive : les mêmes pour toutes les pages, qui reconnaissent une annonce sur n'importe quel site. Si Scout a déjà lu cette annonce sur le site d'un réseau ou d'une agence, il ne prend de la page que le prix, car le lecteur de ce site en sait plus. Ce qu'aucune règle ne comprend est donné à Claude, à deux conditions. La première : le site n'a pas demandé qu'une IA laisse ses textes de côté. Scout ne le sait que des sites qu'il lit lui-même. La seconde : la page a tout d'une annonce, c'est-à-dire un prix, une taille et un mot de vente. Un clic au mauvais moment envoie parfois la page d'une banque ou d'un assureur : il y manque presque toujours l'un des trois, et personne ne la lit. Celle d'une messagerie est refusée d'après son adresse. Pour un texte collé à la main, ou à l'adresse d'une annonce que Scout sait reconnaître, l'erreur est peu probable : un prix et une taille suffisent. Quand personne n'y arrive, la page « Ajouter une annonce » dit pourquoi, et quoi faire. Une fois l'annonce lue, la page reçue est effacée : seuls restent les faits et la description. D'une page que Scout n'a pas gardée, il reste trente jours le titre, l'adresse et la raison.
 
@@ -199,6 +199,7 @@ Scout retient jusqu'où il a lu. Une coupure ne fait ni perdre ni relire une ale
 - Elle se relie à Scout sans code à recopier : un clic sur son icône, depuis une page du tableau de bord. La page demande alors un jeton pour ce navigateur, avec sa propre clé, que l'extension ne voit jamais. Ce jeton ne permet que de déposer une page. La base n'en garde que l'empreinte, et l'utilisateur peut délier un navigateur d'un clic. L'extension se tire aussi un nom au hasard, une fois pour toutes : reliée de nouveau, elle reprend sa place au lieu d'en prendre une deuxième.
 - Avant chaque envoi, elle s'assure que c'est bien Scout qui écoute. Elle tire un nombre au hasard, et Scout doit répondre avec une preuve (HMAC-SHA256) faite de ce nombre, de l'adresse du serveur et de l'empreinte du jeton. Un programme qui a pris la place de Scout n'a pas cette empreinte : il ne reçoit ni la page ni le jeton. Il lui faudrait une copie de la base, où se trouve déjà tout ce que Scout garde. Interroger le vrai Scout à un autre port ne l'aide pas non plus, puisque l'adresse est dans la preuve.
 - Le serveur n'accepte d'elle que deux adresses : `POST /api/proofs`, pour cette preuve, et `POST /api/pages`. Il refuse toute autre origine, et contrôle le jeton avant de lire la page.
+- Le même code sert à Chrome et à Firefox (essayé avec Firefox 162 le 29 décembre 2026). Seul le manifeste change, et `tools/pack_extension.py` l'écrit pour chaque boutique ([comment la publier](boutiques.md)). Firefox ne laisse pas une page attendre une promesse de l'extension : ce que deux clics partagent reste donc du côté de l'extension.
 - Limite : un programme installé sur l'ordinateur peut imiter toute une page de Scout. Si l'utilisateur y clique sur l'icône, l'extension se relie à lui.
 
 Chrome limite depuis la version 142 [l'accès des pages aux adresses locales](https://developer.chrome.com/blog/local-network-access). Essayé le 26 décembre 2026 avec Chrome 159 : la même adresse est fermée à une page d'un site public, et ouverte à l'extension, sans question ni réglage.
@@ -233,7 +234,9 @@ La fiche montre aussi les autres risques présents, et mène au rapport complet 
 
 Chaque service a son fichier dans `scout/search/enrich/`, qui dit quoi demander et comment lire la réponse. L'étape `enriching` fait le reste : quand demander, quand redemander, quoi garder.
 
-## Claude et le garde-fou des 80 %
+## Claude et le garde-fou
+
+Claude compte ce qu'un abonné consomme de deux façons : par tranche de 5 heures, et par semaine. Scout s'arrête au pourcentage que l'utilisateur choisit pour chacune dans « État », de 10 à 95 %. Sans choix, 80 % pour les deux (décisions D3, D16 et D31).
 
 ### Lire la jauge
 
@@ -246,7 +249,7 @@ claude -p "/usage" --output-format stream-json --verbose --safe-mode \
 
 Essais du 23 décembre 2026 avec Claude Code 2.1.332 : réponse en une à deux secondes, 0 token consommé. Chaque ligne de la réponse est un objet JSON, et l'un d'eux porte un rapport, `usage_report`. Scout y lit une ligne par limite, avec son pourcentage et son heure de remise à zéro : `session` pour la fenêtre de 5 heures, `weekly_all` pour la semaine, `weekly_scoped` pour la semaine d'un modèle.
 
-La même réponse contient un texte, que Scout n'utilise pas. Réseau coupé, ce texte redonne d'anciens chiffres sans le signaler, et Scout dépasserait 80 % en croyant avoir de la marge. Le rapport, lui, répond `null` dès que la dernière lecture a plus d'une minute.
+La même réponse contient un texte, que Scout n'utilise pas. Réseau coupé, ce texte redonne d'anciens chiffres sans le signaler, et Scout dépasserait sa limite en croyant avoir de la marge. Le rapport, lui, répond `null` dès que la dernière lecture a plus d'une minute.
 
 Le rapport existe depuis Claude Code 2.1.273 (15 septembre 2026), dans un format annoncé comme expérimental. S'il manque ou s'il change, Scout n'appelle plus Claude et dit quoi mettre à jour.
 
@@ -258,16 +261,16 @@ La réponse décrit aussi l'activité de l'utilisateur, noms de dossiers compris
 
 | Situation | Comportement |
 |---|---|
-| Moins de 80 % sur 5 heures | La boucle tourne. La jauge est relue avant chaque lot envoyé à Claude |
-| 80 % ou plus | **Tout s'arrête**, relevé compris, jusqu'à la remise à zéro. Le tableau de bord affiche l'heure de reprise |
-| 80 % ou plus sur la semaine | Même arrêt (décision D16) |
+| Sous les deux pourcentages | La boucle tourne. La jauge est relue avant chaque lot envoyé à Claude |
+| L'un des deux atteint | **Tout s'arrête**, relevé compris, jusqu'à la remise à zéro. Le tableau de bord dit laquelle des deux limites est atteinte, à quel pourcentage, et l'heure de reprise |
+| L'utilisateur change un pourcentage | La boucle relit la jauge en une dizaine de secondes, puis reprend ou s'arrête. La semaine d'un modèle suit le pourcentage de la semaine |
 | Jauge illisible | Aucun appel à Claude tant qu'elle le reste, avec un avertissement visible. Le relevé continue |
-| Jauge illisible pendant un arrêt | L'arrêt tient au moins jusqu'à l'heure de reprise annoncée : ne plus savoir n'est pas être sous 80 % |
+| Jauge illisible pendant un arrêt | L'arrêt tient au moins jusqu'à l'heure de reprise annoncée : ne plus savoir n'est pas être sous la limite |
 | Claude absent ou déconnecté | Pas d'appel. Le relevé continue, les annonces attendent d'être lues |
 
 La jauge porte sur tout le compte, usage personnel compris. Si l'utilisateur travaille beaucoup avec Claude, Scout lui laisse la place.
 
-Le relevé des annonces ne consomme rien sur l'abonnement. Seules les questions posées à Claude en utilisent : lire une annonce, en comparer deux, juger un bien, comprendre une recherche écrite en une phrase, lire une alerte ou une page envoyée que les règles n'ont pas comprise. L'arrêt complet à 80 %, relevé compris, est une décision du projet (D3).
+Le relevé des annonces ne consomme rien sur l'abonnement. Seules les questions posées à Claude en utilisent : lire une annonce, en comparer deux, juger un bien, comprendre une recherche écrite en une phrase, lire une alerte ou une page envoyée que les règles n'ont pas comprise. L'arrêt complet, relevé compris, est une décision du projet (D3).
 
 ### Appeler Claude
 
@@ -308,7 +311,8 @@ La documentation annonce que `--bare`, qui ignore la connexion Claude.ai, devien
 | `opinions` | Avis de Claude sur chaque souhait libre, avec les mots de l'annonce |
 | `matches` | Résultat d'un bien pour une recherche : verdict, note, raisons, phrase de Claude |
 | `decisions` | Choix de l'utilisateur : étape d'un bien gardé, écarté et pourquoi, cœur, notes |
-| `controls` | Demandes du tableau de bord à la boucle : pause, reprise (Scout repart aussitôt voir les sites), passage immédiat, recherche modifiée, essai de la boîte mail. Aucune ne lève l'arrêt à 80 % |
+| `controls` | Demandes du tableau de bord à la boucle : pause, reprise (Scout repart aussitôt voir les sites), passage immédiat, recherche modifiée, pourcentages d'arrêt changés, essai de la boîte mail. Seul un pourcentage plus haut peut lever un arrêt dû à l'abonnement |
+| `limits` | Pourcentages d'arrêt choisis dans « État », pour 5 heures et pour la semaine. Ils passent avant ceux de `scout.yaml` |
 | `loop_state` | Dernier signe de vie de la boucle, pause en cours et son motif, heure de reprise, dernière jauge lue, réglages suivis |
 | `runs` | Journal des passages : trouvées, nouvelles, ouvertes, erreurs |
 | `requests` | Une ligne par requête : heure, site, adresse, réponse. Sert au rythme, au plafond quotidien et à la preuve |
@@ -329,7 +333,7 @@ Quand les critères changent, Scout recalcule les verdicts à partir des faits e
 | Baisses de prix | Les biens qui coûtent moins qu'avant, le nombre de nouveaux dans le menu, et ceux dont Scout demande si c'est le même | 7 |
 | Ma recherche | Critères et niveaux, saisie par formulaire, puis par phrase | 3 et 4 |
 | Sources | Réseaux, agences locales et services publics : activer, voir les pannes et les clauses, brancher les alertes e-mail | 3, 5, 6 et 7 |
-| État | Jauge Claude, ce que Scout en a pris, pause, dernier passage, journal | 3 et 4 |
+| État | Jauge Claude, ce que Scout en a pris, pourcentages où il s'arrête, pause, dernier passage, journal | 3 et 4 |
 | Ajouter une annonce | Coller une annonce, installer et relier l'extension, voir ce que sont devenus les derniers envois | 5 |
 | Carte | Les biens à trier et ceux que l'utilisateur suit, les adresses qui comptent pour lui, et d'où l'on y arrive à temps | 7 |
 
@@ -348,6 +352,8 @@ Pages en HTML, CSS et JavaScript sans étape de compilation : on modifie un fich
 Un fichier, `start.on`, dit que Scout doit tourner, et le surveillant le regarde deux fois par seconde. `scout stop` l'efface : cela marche même quand le disque est plein, et même si le surveillant n'a pas fini de démarrer. Retaper `scout start` le touche : une moitié qui attendait est alors relancée aussitôt. Les deux moitiés lisent un tuyau que lui seul tient : quand il s'arrête, ou s'il est tué, ce tuyau se ferme et elles s'arrêtent proprement.
 
 Démarrer avec l'ordinateur tient en un petit fichier (macOS, Linux) ou en une ligne du registre (Windows), pour cet utilisateur seulement (`scout/core/autostart.py`). Aucun droit d'administrateur n'est demandé. Il contient le chemin de ce Scout et de ses données : si l'un des deux change de place, la page « État » montre l'interrupteur éteint.
+
+Un programme lancé ainsi ne connaît pas les dossiers que le terminal connaît, et certains outils, comme nvm, y rangent la commande `claude`. Chaque fois que Scout la trouve, il note donc où elle est (`claude.txt`, dans ses données), et il regarde là quand le chemin habituel ne la donne pas (`locate`, `scout/brain/runtime.py`).
 
 ## Les notifications
 
@@ -368,8 +374,8 @@ Une fois par jour, tant qu'une recherche est active, Scout demande à GitHub que
 
 ```yaml
 claude:
-  five_hour_max_percent: 80
-  weekly_max_percent: 80
+  five_hour_max_percent: 80          # de 10 à 95 ; ce que l'on choisit dans « État » passe avant
+  weekly_max_percent: 80             # de même
   reading_model: haiku               # lit les annonces
   scoring_model: haiku               # donne un avis sur les souhaits
   sentence_model: sonnet             # comprend la phrase écrite dans « Ma recherche »
@@ -432,7 +438,7 @@ Scout/
 ├── tests/
 │   ├── eval/             mesurer comment Claude lit, sur de vraies annonces gardées chez soi
 │   └── fixtures/         annonces inventées
-├── tools/                outils du projet : mise à jour des communes et de l'annuaire des agences
+├── tools/                outils du projet : mise à jour des communes et de l'annuaire des agences, paquets de l'extension
 ├── docs/                 installation, cadrage, critères, sources, repères, architecture, design, jalons
 │   └── guides/           pas à pas pour l'utilisateur : ses alertes e-mail, l'extension
 └── data/                 base, copies des plans de site et journaux (ignoré par git)

@@ -101,13 +101,18 @@ class WastedCallError(BrainReplyError):
         self.reply = reply
 
 
-def locate(environ: Mapping[str, str] | None = None, platform: str | None = None) -> str:
+def locate(
+    environ: Mapping[str, str] | None = None,
+    platform: str | None = None,
+    seen: Path | None = None,
+) -> str:
     """Path of the ``claude`` command, found without running it.
 
     ``SCOUT_CLAUDE_PATH`` alone when it is set, even if it leads nowhere. Else the
-    ``PATH``, then the usual places, because a program started with the computer
-    gets a short ``PATH``. On Windows, a real ``claude.exe`` comes before npm's
-    ``claude.cmd``, whose arguments would go through another command interpreter.
+    ``PATH``, then where it was last ``seen``, then the usual places, because a program
+    started with the computer gets a short ``PATH``. On Windows, a real ``claude.exe``
+    comes before npm's ``claude.cmd``, whose arguments would go through another command
+    interpreter.
 
     ``ClaudeMissingError`` says how to install Claude Code.
     """
@@ -119,7 +124,7 @@ def locate(environ: Mapping[str, str] | None = None, platform: str | None = None
         places = [path.parent / _NPM_PROGRAM if path.suffix.lower() == ".cmd" else path]
         problem = "Le réglage SCOUT_CLAUDE_PATH ne mène pas à Claude Code : corrigez-le."
     else:
-        places = _usual_places(environ, platform)
+        places = _usual_places(environ, platform, seen)
         problem = "Claude Code est introuvable sur cet ordinateur."
     for place in places:
         if os.access(place, os.X_OK) and place.is_file():
@@ -127,17 +132,50 @@ def locate(environ: Mapping[str, str] | None = None, platform: str | None = None
     raise _missing(problem, platform)
 
 
-def _usual_places(environ: Mapping[str, str], platform: str) -> list[Path]:
+def _usual_places(environ: Mapping[str, str], platform: str, seen: Path | None) -> list[Path]:
     windows = platform == "win32"
-    folders = [Path(folder) for folder in environ.get("PATH", "").split(os.pathsep)]
-    folders = [folder for folder in folders if folder.is_absolute()]
+    on_path = [Path(folder) for folder in environ.get("PATH", "").split(os.pathsep)]
+    on_path = [folder for folder in on_path if folder.is_absolute()]
     home = environ.get("USERPROFILE" if windows else "HOME")
-    if home:
-        folders.append(Path(home, ".local", "bin"))
+    usual = [Path(home, ".local", "bin")] if home else []
+    known = [seen] if seen else []
     if windows:
         names = (Path("claude.exe"), _NPM_PROGRAM)
-        return [folder / name for name in names for folder in folders]
-    return [folder / "claude" for folder in (*folders, *_SYSTEM_FOLDERS)]
+        return [folder / name for name in names for folder in (*on_path, *usual)] + known
+    # The one of the user's terminal: an older one may lie in a usual place.
+    return [
+        *(folder / "claude" for folder in on_path),
+        *known,
+        *(folder / "claude" for folder in (*usual, *_SYSTEM_FOLDERS)),
+    ]
+
+
+class _Whereabouts:
+    """Where the command was last found, in a small file.
+
+    Tools such as nvm put it in a folder that only a terminal knows: started with the computer,
+    Scout would not find it any more. What the file says is only a place to look at. One that
+    cannot be read, or written, changes nothing else.
+    """
+
+    def __init__(self, file: Path | None) -> None:
+        self._file = file
+
+    def locate(self) -> str:
+        seen = self._read()
+        found = locate(seen=seen)
+        if self._file and found != str(seen):
+            with contextlib.suppress(OSError, ValueError):
+                self._file.write_text(found, encoding="utf-8")
+        return found
+
+    def _read(self) -> Path | None:
+        if self._file:
+            with contextlib.suppress(OSError, ValueError):
+                seen = self._file.read_text(encoding="utf-8")
+                if "\0" not in seen and Path(seen).is_absolute():
+                    return Path(seen)
+        return None
 
 
 def _missing(problem: str, platform: str) -> ClaudeMissingError:
@@ -162,16 +200,19 @@ class Claude:
     Every method raises ``ClaudeMissingError`` when the command isn't there.
     """
 
-    def __init__(self, folder: Path, command: Sequence[str] | None = None) -> None:
+    def __init__(
+        self, folder: Path, command: Sequence[str] | None = None, seen: Path | None = None
+    ) -> None:
         """``folder`` is empty. Created when missing, but never its parent: a data folder
         moved while Scout runs must not come back.
 
         ``command`` starts the program: a path, or an interpreter and a script.
         Without it, ``locate`` is asked at every run: Claude Code installed while
-        Scout runs is noticed without a restart.
+        Scout runs is noticed without a restart. ``seen`` is the file that keeps where it was.
         """
         self._folder = folder
         self._command = None if command is None else tuple(command)
+        self._whereabouts = _Whereabouts(seen)
 
     async def account(self) -> Account:
         """``claude auth status``: JSON, exit code 1 when nobody is signed in.
@@ -306,7 +347,7 @@ class Claude:
         return process.returncode, output
 
     async def _start(self, *arguments: str, **options: Any) -> asyncio.subprocess.Process:
-        command = (locate(),) if self._command is None else self._command
+        command = (self._whereabouts.locate(),) if self._command is None else self._command
         self._folder.mkdir(exist_ok=True)
         starting = asyncio.ensure_future(
             asyncio.create_subprocess_exec(

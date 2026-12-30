@@ -4,7 +4,7 @@ import asyncio
 from datetime import datetime, timedelta
 from typing import NamedTuple
 
-from scout.brain.guard import Permission, Ruling
+from scout.brain.guard import Guard
 from scout.core.agency import Agency
 from scout.core.clock import Clock
 from scout.core.criteria import (
@@ -96,7 +96,7 @@ class Stage:
         reader = StandIn(self._store, clock, pause=2).reader
         return Loop(
             self._store,
-            _InventedGauge(clock),
+            _InventedGauge(settings, clock, self._store),
             service.tasks(settings, kit, sites, web, reader, reception, tour=tour, public=public),
             clock,
             service.handlers(kit, sites),
@@ -165,18 +165,19 @@ class _Stopped:
         await asyncio.sleep(0)
 
 
-class _InventedGauge:
-    def __init__(self, clock: Clock) -> None:
-        self._clock = clock
+class _InventedGauge(Guard):
+    """The guard itself, which follows the limits chosen on the page. Nobody asks Claude."""
+
+    def __init__(self, settings: Settings, clock: Clock, store: Store) -> None:
+        super().__init__(None, settings.claude, clock, limits=store.limits.applied)
         self._resets_at = clock.now() + timedelta(hours=3, minutes=10)
 
-    async def check(self) -> Ruling:
+    async def _read_gauge(self) -> Gauge:
         now = self._clock.now()
         while self._resets_at <= now:
             self._resets_at += timedelta(hours=5)
-        gauge = Gauge(
+        return Gauge(
             five_hour=Window(34, self._resets_at),
             weekly=Window(12, self._resets_at + timedelta(days=4)),
             read_at=now,
         )
-        return Ruling(permission=Permission.GO, gauge=gauge)

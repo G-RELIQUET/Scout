@@ -94,6 +94,13 @@ def percent(value: float) -> str:
     return measure(value, "%")
 
 
+def limit_reached(over_the_week: bool, stops_at: int | None) -> str:
+    """Why Scout waits. The caller ends the sentence. ``stops_at``: None when it is not known."""
+    limit = "sa limite de la semaine" if over_the_week else "sa limite de 5 heures"
+    reached = f"a atteint {percent(stops_at)} de" if stops_at else "a presque atteint"
+    return f"Votre abonnement Claude {reached} {limit}, et Scout vous laisse le reste"
+
+
 def number(value: float) -> str:
     """« 350 000 », « 92,5 ». At most two decimals, none when they are zero."""
     return _two_decimals(value).rstrip("0").rstrip(",")
