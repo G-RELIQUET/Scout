@@ -864,10 +864,18 @@ def test_autostart(home, monkeypatch, tmp_path, capsys):
     assert cli.main(["autostart", "on"]) == 0
     assert at_start.is_on()
     assert "démarrera avec l'ordinateur" in capsys.readouterr().out
+    assert cli.main(["autostart"]) == 0
+    assert at_start.is_on(), "to ask changes nothing"
+    said = capsys.readouterr().out
+    assert "Scout démarre avec l'ordinateur" in said and "scout autostart off" in said
     assert cli.main(["autostart", "off"]) == 0
     assert not at_start.is_on()
     assert "ne démarrera plus" in capsys.readouterr().out
-    assert cli.main(["autostart"]) == 2
+    assert cli.main(["autostart"]) == 0
+    assert not at_start.is_on()
+    said = capsys.readouterr().out
+    assert "Scout ne démarre pas avec l'ordinateur" in said and "scout autostart on" in said
+    assert cli.main(["autostart", "oui"]) == 2
 
 
 @pytest.mark.parametrize("command", ["run", "dashboard"])

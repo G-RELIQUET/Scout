@@ -70,6 +70,8 @@ Pour chaque bien, un geste :
 
 Un clic de trop ? Cliquez sur « Annuler », à la place du bien. Plus tard, c'est « Remettre à trier », sur sa fiche. Ceux que vous avez écartés se retrouvent tout en bas de « Suivi » : cliquez sur le lien vers les « biens que vous avez écartés ». « Raccourcis clavier » montre comment trier sans la souris.
 
+**Voir les autres photos** : passez la souris sur un bien, puis cliquez sur les flèches, à gauche et à droite de sa photo. Sur un écran tactile, elles sont toujours là. Un clic ailleurs sur la photo ouvre la fiche.
+
 Le pourcentage, en haut de la photo, est la part de votre recherche que le bien remplit. Un critère encore « à vérifier » compte pour moitié : un bien à 70 % a donc parfois une annonce trop courte plutôt qu'un défaut.
 
 **Trop peu d'annonces ?** Ouvrez « Écartées par Scout ». Vous y voyez lesquelles il a refusées, et quel critère en écarte le plus. Vous pouvez en reprendre une avec « Garder quand même », ou assouplir ce critère.

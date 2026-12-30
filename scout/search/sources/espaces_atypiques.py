@@ -108,7 +108,8 @@ class EspacesAtypiques(SitemapSource):
 
         kinds, tags = _terms(article, "type-de-bien-"), _terms(article, "hashtag-")
         kind = next((KINDS[name] for name in KINDS if name in kinds), None)
-        if kind is None and "usage-professionnel" in article["class"]:
+        # A building of offices is one too. The others are « usage-residentiel ».
+        if kind in (None, Kind.BUILDING) and "usage-professionnel" in article["class"]:
             kind = Kind.OTHER
         # A house has one too: how high it goes.
         is_flat = kind is Kind.APARTMENT

@@ -277,15 +277,96 @@ def test_a_listing_keeps_the_address_of_the_list(world, site):
     "trouble", [{"at_the_door": GONE}, {"in_the_page": GONE}, {"leads_to": "A1"}]
 )
 def test_a_page_that_is_gone_withdraws_its_listing(world, site, trouble):
+    """The site still has it in its list. It is believed the second time, the day after."""
     site.sell("A1", price=250_000)
     site.adverts["A2"] = replace(site.sell("A2"), **trouble)
     assert world.collect().errors == ()
     assert world.online() == {"A1"}
-    listing = world.listing("A2")
-    assert (listing.withdrawn_at, listing.known.price) == (START, None)
+    assert world.listing("A2").known.price is None
     assert world.listing("A1").known.price == 250_000
-    world.collect(after=HOUR)  # the site still has it in its list
+    world.collect(after=HOUR)
     assert (world.online(), world.asked) == ({"A1"}, [])
+    world.collect(after=DAY)
+    assert (world.online(), world.asked) == ({"A1"}, ["A1", "A2"])
+    world.collect(after=DAY + HOUR)
+    assert world.asked == ["A1"]
+
+
+@pytest.mark.parametrize(
+    "trouble", [{"at_the_door": GONE}, {"in_the_page": GONE}, {"leads_to": "A1"}]
+)
+def test_a_page_that_leads_elsewhere_for_a_moment_hides_nothing(world, site, trouble):
+    """Seen on a real network: two homes in four were still for sale."""
+    site.sell("A1", "A2")
+    world.collect()
+    new = site.sell("A3")
+    for name in ("A2", "A3"):
+        site.adverts[name] = replace(site.adverts[name], **trouble)
+    assert world.collect(after=DAY + HOUR).errors == ()
+    assert world.asked == ["A3", "A1", "A2"]
+    assert world.online() == {"A1", "A2"}, "the one that was read stays as it was"
+    assert world.listing("A2").known.price == 300_000
+    site.adverts |= {"A2": replace(new, url=site.adverts["A2"].url), "A3": new}
+    world.collect(after=HOUR)
+    assert world.asked == [], "once a day, like the others"
+    world.collect(after=DAY)
+    assert (world.online(), {*world.asked}) == ({"A1", "A2", "A3"}, {"A1", "A2", "A3"})
+    site.adverts["A2"] = replace(site.adverts["A2"], **trouble)
+    world.collect(after=DAY + HOUR)
+    assert world.online() == {"A1", "A2", "A3"}, "it was read since: the count starts again"
+
+
+def test_nobody_hears_of_a_new_home_whose_page_leads_nowhere(world, site):
+    """The list alone says that it is for sale: it is judged, then told, once its page is read."""
+    site.sell("A1")
+    world.collect()
+    good = site.sell("A2")
+    site.adverts["A2"] = replace(good, at_the_door=GONE)
+    world.collect(after=DAY + HOUR)
+    assert (world.asked, world.online()) == (["A2", "A1"], {"A1"})
+    assert world.outcomes("A2") == {}
+    site.adverts["A2"] = good
+    world.collect(after=DAY + HOUR)
+    assert world.outcomes("A2") == {1: Outcome.KEPT}
+
+
+@pytest.mark.parametrize("choice", [None, Choice.TO_CONTACT])
+def test_what_was_said_sold_does_not_come_back_with_a_page_that_leads_nowhere(world, site, choice):
+    """The list of the site still has it, a week later. Its page was only taken away."""
+    site.sell("A1", "A2")
+    world.collect()
+    if choice:
+        decision = Decision(choice=choice, decided_at=START)
+        world.store.decisions.save(world.listing("A2").property_id, decision)
+    good = site.adverts["A2"]
+    site.adverts["A2"] = replace(good, in_the_page=SOLD)
+    world.collect(after=DAY + HOUR)
+    assert world.online() == {"A1"}
+    site.adverts["A2"] = replace(good, at_the_door=GONE)
+    asked = []
+    for _ in range(20):
+        world.collect(after=DAY + HOUR)
+        assert world.online() == {"A1"}
+        asked += [name for name in world.asked if name == "A2"]
+    assert len(asked) == 2, "after a week, then the day after, then not for a month"
+
+
+def test_a_page_that_said_sold_was_there_so_the_count_starts_again(world, site):
+    """Lost for a moment, under offer the day after, then for sale: a second moment, much later,
+    must not hide it for a month."""
+    site.sell("A1", "A2")
+    world.collect()
+    good = site.adverts["A2"]
+    for trouble in ({"at_the_door": GONE}, {"in_the_page": SOLD}):
+        site.adverts["A2"] = replace(good, **trouble)
+        world.collect(after=DAY + HOUR)
+    assert world.online() == {"A1"}
+    site.adverts["A2"] = replace(good, at_the_door=GONE)
+    world.collect(after=8 * DAY)
+    assert {*world.asked} == {"A1", "A2"}
+    site.adverts["A2"] = good
+    world.collect(after=DAY + HOUR)
+    assert world.online() == {"A1", "A2"}
 
 
 @pytest.mark.parametrize(
@@ -321,7 +402,9 @@ def test_a_page_that_leads_nowhere_alone_proves_nothing(world, site, trouble):
     assert world.asked == [], "once a day, like the others"
     site.sell("A2")
     world.collect(after=DAY)
-    assert (world.online(), world.asked) == ({"A2"}, ["A2", "A1"])
+    assert (world.online(), world.asked) == ({"A1", "A2"}, ["A2", "A1"])
+    world.collect(after=DAY + HOUR)
+    assert (world.online(), world.asked) == ({"A2"}, ["A1", "A2"])
 
 
 def test_a_position_that_the_town_denies_is_left_out(world, site):
@@ -368,6 +451,8 @@ def test_a_site_out_of_order_does_not_empty_what_the_user_follows(world, site, t
     assert world.state().status is SourceStatus.CHANGED
     site.sell(*names[:-1])
     assert world.collect(after=DAY).errors == ()
+    assert world.online() == {*names}
+    assert world.collect(after=DAY + HOUR).errors == ()
     assert world.online() == {*names[:-1]}
 
 
@@ -441,6 +526,9 @@ def test_a_list_that_keeps_many_homes_that_are_gone_is_no_site_in_trouble(world,
     assert world.collect().errors == ()
     gone = [f"A{number}" for number in range(12, 1, -1)]
     assert world.asked == ["A13", *gone[:5], "A13", *gone[5:10], "A13", gone[10], "A1", "A0"]
+    assert world.online() == {"A13", "A1", "A0"}
+    assert world.state().status is SourceStatus.WORKING
+    assert world.collect(after=DAY + HOUR).errors == ()
     assert world.online() == {"A13", "A1", "A0"}
     assert world.state().status is SourceStatus.WORKING
 

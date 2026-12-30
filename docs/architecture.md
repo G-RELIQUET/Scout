@@ -75,13 +75,13 @@ Quand une annonce est-elle partie ?
 
 - **Absente de la liste du site** deux fois de suite, après des relevés complets et réussis. Une panne, un fichier coupé, une liste qui perd la moitié de ses annonces en un jour ou dont Scout ne reconnaît plus les villes ne retirent rien.
 - **Vendue, d'après sa propre page.** Beaucoup de sites laissent ces annonces dans leur liste. Parfois, aucune case ne le dit : c'est le texte qui commence par « VENDU » ou « Sous compromis ».
-- **Introuvable** : sa page n'existe plus, ou mène ailleurs. Mais un site en panne répond la même chose partout. Scout n'y croit que si, dans le même passage, une autre page du site montre bien son annonce. Faute d'en avoir ouvert une, il redemande jusqu'à trois pages déjà lues. Si aucune ne répond comme avant, il garde l'annonce et réessaie le lendemain.
+- **Introuvable** : sa page n'existe plus, ou mène ailleurs. Mais un site en panne répond la même chose partout. Scout n'y croit que si, dans le même passage, une autre page du site montre bien son annonce. Faute d'en avoir ouvert une, il redemande jusqu'à trois pages déjà lues. Si aucune ne répond comme avant, il garde l'annonce et réessaie le lendemain. Et il ne croit jamais une page introuvable du premier coup : un site détourne parfois, pour un moment, celle d'un bien encore en vente. Scout la redemande le lendemain. D'ici là, un bien déjà lu reste affiché, et un bien jamais ouvert est mis de côté : rien ne prouve encore qu'il est à vendre.
 
 Dans ces deux derniers cas, la page est crue une semaine, puis Scout la relit, car une vente échoue parfois. Un bien déjà vendu la première fois que Scout l'ouvre attend un mois.
 
 Et quand un site ne laisse plus Scout voir sa liste, parce qu'il le refuse, change ou n'est plus suivi, ses annonces sont **perdues de vue** au bout d'un mois. Scout ne dit pas qu'elles sont vendues : il dit qu'il n'en sait plus rien. Un ordinateur resté éteint n'y suffit pas : il faut aussi que Scout ait travaillé sept jours depuis.
 
-La page d'une location, d'un garage, d'un local ou d'un programme neuf n'est pas celle d'un bien à vendre : l'annonce n'est jamais montrée.
+La page d'une location, d'un garage, d'un local, d'un immeuble de bureaux ou de commerces sans logement, ou d'un programme neuf n'est pas celle d'un bien à vendre : l'annonce n'est jamais montrée.
 
 Une fiche illisible ne bloque rien : l'annonce est montrée avec ce que dit son adresse. Une fiche qui ne répond pas passe après les autres. Cinq pages de suite sans aucune annonce, illisibles ou introuvables, et le site est noté « a changé ».
 
@@ -217,8 +217,8 @@ Trois services de l'État, gratuits et sans compte. Chacun se coupe dans « Sour
 - **Pour les biens qui comptent.** Ceux que l'utilisateur suit, que Scout retient ou qu'il laisse vérifier. Jamais pour les milliers qu'il écarte.
 - **Une réponse sert à tous.** Elle est gardée par commune, par lieu ou par adresse : un second bien au même endroit ne demande rien de plus.
 - **Les trajets se calculent ici.** L'IGN dessine les contours, une fois. Scout cherche ensuite dans lesquels tombe chaque bien, sans rien envoyer.
-- **Une recherche peut attendre.** Quand seuls des trajets obligatoires disent où chercher, Scout ne visite aucun site avant d'avoir leurs contours, soit une minute environ par adresse. Il le dit.
-- **Une panne n'efface rien.** Ce que le service a déjà donné reste. Scout le laisse une heure, puis réessaie. En attendant, le critère est « à vérifier » et la fiche dit pourquoi.
+- **Une recherche peut attendre.** Quand seuls des trajets obligatoires disent où chercher, Scout ne visite aucun site avant d'avoir leurs contours, soit une minute environ par adresse. Il le dit. Les trajets n'attendent aucun autre service.
+- **Une panne n'efface rien.** Ce que le service a déjà donné reste. Un service qui se dit fermé est redemandé quatre fois, en un peu plus d'une minute : fin décembre 2026, Géorisques l'a dit à une demande sur deux, quelques secondes à chaque fois. S'il échoue encore, Scout le laisse une heure, puis réessaie. Et s'il ne répond qu'à force d'insister, Scout s'arrête après cinq minutes d'attente en tout : le reste est pour le quart d'heure suivant. En attendant, le critère est « à vérifier » et la fiche dit pourquoi.
 - **La même porte que pour les annonces.** Trois secondes entre deux requêtes, arrêt au premier refus, une ligne par requête dans le journal.
 - **Une question ne bloque pas les autres.** Celle qui fait échouer un service passe après toutes les autres. S'il échoue encore à la même, alors qu'il répond aux autres, elle attend une semaine et le service n'est pas dit en panne.
 

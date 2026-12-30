@@ -181,9 +181,12 @@
 /* What was sorted is of the same size as what it replaces, for nothing around may move. When what
    is asked below the photo needs more room, the photo gives it, then the rest scrolls. */
 .sorted {
-  & > .photo {
+  & > :is(.photo, .photos) {
     flex: 0 9999 auto;
     min-height: 4.5rem;
+  }
+  & > .photos > .button {
+    display: none; /* too low for them, and there is nothing left to choose */
   }
   & > .facts {
     min-height: 0;

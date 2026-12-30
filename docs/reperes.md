@@ -46,7 +46,7 @@ Mesuré sur 5 672 vraies fiches de trois zones, le 26 décembre 2026.
 - Quelques locations se glissent dans les fichiers de vente.
 - Les données structurées coupent la description après 300 caractères, ne comptent pas les salles d'eau et, pour un terrain, donnent sa surface comme « habitable ».
 - L'exposition et les mentions « vendu » et « sous compromis » ne sont que dans la fiche donnée aux scripts de la page (`"annonce":`). La position donnée est celle de la commune : Scout la laisse de côté.
-- Une annonce retirée mène à `/bien-indisponible`, une adresse que son `robots.txt` ferme. Scout ne la demande pas, et sait ainsi que l'annonce n'est plus là.
+- Une annonce retirée mène à `/bien-indisponible`, une adresse que son `robots.txt` ferme. Scout ne la demande pas. Une seule fois ne prouve rien : le 23 décembre 2026, deux biens encore en vente y menaient.
 - Seule la description dit si une maison est individuelle ou mitoyenne.
 
 ### IAD

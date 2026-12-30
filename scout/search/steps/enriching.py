@@ -23,7 +23,7 @@ from scout.core.listing import Facts, Listing
 from scout.core.public import Said, Service
 from scout.core.state import ControlKind, RunReport, SourceState, SourceStatus
 from scout.core.travel import questions
-from scout.search.enrich.base import CHANGED, Enricher
+from scout.search.enrich.base import CHANGED, Enricher, ServiceClosedError
 from scout.search.steps.judging import judge_again
 from scout.search.steps.kit import DAY, Doors, Kit, aside
 from scout.search.steps.turn import is_welcome
@@ -40,6 +40,10 @@ AT_ONCE = 100
 _HOMES = 200  # read together
 _REST = timedelta(hours=1)  # after a service has failed
 _AGAIN = timedelta(days=7)  # for a question that it could not answer
+_WAITS = (5, 10, 20, 40)
+"""Seconds before a service that says it is closed is asked the same thing again. For a whole
+day, Géorisques sent one request in two to its page for repairs, for some ten seconds each time."""
+_ENOUGH = 300  # seconds that a pass waits for one service in all: the next one asks the rest
 _IN_A_ROW = 3  # questions without an answer, and it is the service that has changed
 
 NO_ANSWER = "Ce service n'a pas su répondre pour ce lieu. Scout lui redemandera dans une semaine."
@@ -56,6 +60,7 @@ class _Round:
     service: Enricher
     never: dict[str, None] = field(default_factory=dict)  # never asked yet, in order
     again: dict[str, datetime] = field(default_factory=dict)  # when each was asked, too long ago
+    waited: int = 0  # seconds, for it to open again
 
     def questions(self, last: Collection[str] = ()) -> list[str]:
         """What has never been asked first, and ``last`` after all the others: a question that is
@@ -77,6 +82,8 @@ class PublicPass:
     When something goes wrong
     - No service waits for another. One that fails is left alone for an hour, or for as long as
       it asks. What it gave before stays.
+    - One that says it is closed is first asked the same thing again, after each of ``_WAITS``.
+      After ``_ENOUGH`` of them in all, the rest is for the next pass.
     - A question that it can't answer is asked again a week later. ``_IN_A_ROW`` of them, over
       several passes if needed, and it is the service that has changed.
     - The question that it was asked when it failed comes last from then on. A service that fails
@@ -112,7 +119,7 @@ class PublicPass:
         trips = _trips(await aside(kit.store.searches.all, active_only=True))
         rounds = await self._prepare(trips, now)
         # Even cut, ``gather`` waits for every service. An error that comes out is not theirs.
-        answers = await asyncio.gather(*map(self._go_round, rounds), return_exceptions=True)
+        answers = await asyncio.gather(*map(self._hear, rounds), return_exceptions=True)
         for answer in answers:
             if isinstance(answer, BaseException):
                 raise answer
@@ -121,9 +128,7 @@ class PublicPass:
             for one, (answered, _) in zip(rounds, answers, strict=True)
             if answered
         }
-        if Service.TRIPS in told:  # the loop judges again, then visits the sites
-            await aside(kit.store.controls.ask, ControlKind.SEARCH_CHANGED, kit.clock.now())
-        elif told:
+        if told - {Service.TRIPS}:
             await judge_again(kit)
         return RunReport(
             asked=sum(answered for answered, _ in answers),
@@ -174,6 +179,15 @@ class PublicPass:
             elif _is_old(line, one.service.lasts, now):
                 one.again[question] = line.tried_at
 
+    async def _hear(self, one: _Round) -> tuple[int, str | None]:
+        """See ``_go_round``. A search may wait for its trips: they wait for no other service."""
+        answered, problem = await self._go_round(one)
+        if answered and one.service.service is Service.TRIPS:
+            # The loop judges again, then visits the sites.
+            controls, now = self._kit.store.controls, self._kit.clock.now()
+            await aside(controls.ask, ControlKind.SEARCH_CHANGED, now)
+        return answered, problem
+
     async def _go_round(self, one: _Round) -> tuple[int, str | None]:
         """How many questions the service answered, and its trouble, if it has any."""
         kit, service, answered, is_well = self._kit, one.service, 0, False
@@ -181,8 +195,11 @@ class PublicPass:
         in_vain = state.unreadable if state else 0
         failed_at = self._failed_at[service.service]
         for some in service.together(one.questions(failed_at), kit.towns):
+            if one.waited >= _ENOUGH:
+                log.info("%s: closed too often, the rest waits", service.service)
+                break
             try:
-                said = await service.answer(some, self._web.site, kit.towns)
+                said = await self._insist(one, some)
             except DailyLimitError as error:  # no trouble: the rest waits for tomorrow
                 log.info("%s: %s", service.service, error)
                 break
@@ -212,6 +229,16 @@ class PublicPass:
         if answered or is_well:
             await aside(self._note_success, service, in_vain)
         return answered, None
+
+    async def _insist(self, one: _Round, some: Sequence[str]) -> Mapping[str, Said]:
+        """Its answer, even when it said at first that it was closed."""
+        for wait in _WAITS:
+            try:
+                return await one.service.answer(some, self._web.site, self._kit.towns)
+            except ServiceClosedError:
+                one.waited += wait
+                await self._kit.clock.sleep(wait)
+        return await one.service.answer(some, self._web.site, self._kit.towns)
 
     def _keep(self, service: Enricher, said: Mapping[str, Said]) -> None:
         self._kit.store.public.keep(service.service, said, self._kit.clock.now())

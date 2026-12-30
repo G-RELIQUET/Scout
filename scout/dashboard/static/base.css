@@ -9,7 +9,7 @@
    .field .hint .error, input, select, textarea, .switch .choice   forms
    .levels .choices .chips .suggest                          the search form
    .tabs .count .tag .dpe .sign .reasons                     lists and labels
-   .estate .photo .figures .price .step .rows .foot .back    a property, and a list of them
+   .estate .photo .photos .figures .price .step .rows .foot .back   a property, a list of them
    .notice .empty .skeleton .waiting .gauge .table .dialog .pill .say   state, floating parts
 
    A page adds its own file after this one. Rules below are in layers: whatever a page
@@ -1201,6 +1201,47 @@
       inset: var(--s3) auto auto var(--s3);
       font-size: var(--small);
       font-weight: 700;
+    }
+  }
+
+  /* Several photos: an arrow on each side, for the time that the mouse is on the property. Always
+     there on a touch screen, even that of a computer that has a mouse. */
+  .photos {
+    position: relative;
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    align-self: start;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+
+    & > .photo {
+      height: 100%;
+      aspect-ratio: auto;
+    }
+    & > .button {
+      position: absolute;
+      inset-block: 0;
+      width: 2.5rem;
+      height: 2.5rem;
+      min-height: 0;
+      margin-block: auto;
+      padding: 0;
+      background: var(--veil);
+      color: #fff;
+    }
+    & > .left {
+      left: var(--s3);
+    }
+    & > .right {
+      right: var(--s3);
+    }
+    & > .button:hover {
+      background: #141414;
+    }
+  }
+  @media (hover: hover) and (not (any-pointer: coarse)) {
+    .estate:not(:hover) > .photos > .button {
+      visibility: hidden;
     }
   }
 

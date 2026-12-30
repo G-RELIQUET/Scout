@@ -352,6 +352,7 @@ def _card(
     # Without a price today, there is nothing to compare the former ones with.
     costs = whole.prices
     changed = known.price is not None and len(costs) > 1
+    pictured = next((one for one in estate.listings if one.photos == whole.photos != ()), None)
     if changed and costs[-2].price < known.price:
         # Nobody asks for more when the cheapest listing has just gone.
         own = next(one.prices for one in estate.listings if one.id == whole.id)
@@ -373,7 +374,7 @@ def _card(
         bedrooms=known.bedrooms,
         energy_class=known.energy_class,
         trips=times(known),
-        photo=next(map(tools.photo, whole.photos), None),
+        photos=_photos(tools, pictured, sites) if pictured else [],
         photo_count=len(whole.photos) or None if known.photo_count is None else known.photo_count,
         links=[
             Link(source=sites.label(each.source), url=each.url, online=each.withdrawn_at is None)
@@ -409,7 +410,6 @@ def _listing(
     tools: Tools, listing: Listing, sites: _Sites, name: str, joined: Joined | None
 ) -> ListingSent:
     texts = sites.texts(listing.source)
-    photos = listing.photos[:1] if texts is Texts.EXTRACT else listing.photos
     return ListingSent(
         id=listing.id,
         source=name,
@@ -426,10 +426,16 @@ def _listing(
         first_seen_at=listing.first_seen_at,
         last_seen_at=listing.last_seen_at,
         withdrawn_at=listing.withdrawn_at,
-        photos=list(map(tools.photo, photos)),
+        photos=_photos(tools, listing, sites),
         prices=[Price(price=point.price, seen_at=point.seen_at) for point in listing.prices],
         joined=wording.together(joined),
     )
+
+
+def _photos(tools: Tools, listing: Listing, sites: _Sites) -> list[str]:
+    """Those that may be shown out of their site: a single one, when it only allows an extract."""
+    is_extract = sites.texts(listing.source) is Texts.EXTRACT
+    return list(map(tools.photo, listing.photos[:1] if is_extract else listing.photos))
 
 
 def _unreadable(listing: Listing) -> bool:

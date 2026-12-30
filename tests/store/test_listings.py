@@ -586,6 +586,7 @@ def test_the_last_ones_read_are_online_and_told_something(listings):
     opened("read", 1), opened("read after", 2), opened("said nothing", 3, BARE)
     listings.close(opened("sold", 4), LATER)
     listings.silent(opened("silent since", 5), LATER)
+    listings.lost(opened("nowhere since", 5), START + timedelta(hours=7))
     opened("elsewhere", 6, replace(FULL, source="ailleurs"))
     assert [one.external_id for one in listings.last_read("exemple", 9)] == ["read after", "read"]
     assert [one.external_id for one in listings.last_read("exemple", 1)] == ["read after"]
@@ -650,6 +651,51 @@ def test_a_page_that_says_sold_is_believed_against_the_list_of_its_site(listings
         listings.still_online([listing.id], LATER + timedelta(days=days))
         assert listings.get(listing.id).withdrawn_at == LATER
         assert not listings.known("exemple")["A1"].online
+
+
+def test_a_page_that_leads_nowhere_is_to_be_asked_for_again_the_day_after(store):
+    listings, day = store.listings, timedelta(days=1)
+    new = listings.save(replace(FULL, external_id="new"), START).listing
+    read = listings.save(replace(FULL, external_id="read"), START, whole_page=True).listing
+    store.decisions.save(read.property_id, Decision(choice=Choice.TO_CONTACT, decided_at=START))
+
+    def to_open(now):
+        """Their site still lists them."""
+        listings.still_online([new.id, read.id], now)
+        found = [*listings.unopened("exemple"), *listings.to_follow("exemple", now - day)]
+        return [one.external_id for one in found]
+
+    first = START + 2 * day
+    assert to_open(first) == ["new", "read"]
+    for one in (new, read):
+        listings.lost(one.id, first)
+    assert to_open(first + timedelta(hours=23)) == []
+    assert listings.get(new.id).withdrawn_at == first, "nobody has seen that it is for sale"
+    assert (listings.get(read.id).withdrawn_at, listings.get(read.id).facts) == (None, read.facts)
+    second = first + day + timedelta(minutes=1)
+    assert to_open(second) == ["new", "read"]
+    for one in (new, read):
+        listings.lost(one.id, second)
+        assert listings.get(one.id).withdrawn_at == second
+    assert to_open(second + 6 * day) == []
+    assert to_open(second + 8 * day) == ["read"], "it was for sale once: like a page that says sold"
+    assert sorted(to_open(second + 31 * day)) == ["new", "read"]
+    listings.lost(new.id, second + 31 * day)
+    assert to_open(second + 33 * day) == ["read"], "for good at once: it never showed anything"
+
+
+@pytest.mark.parametrize("said", ["the page", "sold"])
+def test_a_page_that_speaks_of_its_home_again_is_not_lost_any_more(listings, said):
+    day = timedelta(days=1)
+    listing = listings.save(FULL, START, whole_page=True).listing
+    listings.lost(listing.id, START + day)
+    if said == "sold":
+        listings.close(listing.id, START + 2 * day)
+        listings.for_sale_again(listing.id, START + 3 * day)
+    else:
+        listings.save(FULL, START + 2 * day, whole_page=True)
+    listings.lost(listing.id, START + 4 * day)
+    assert listings.get(listing.id).withdrawn_at is None
 
 
 def test_a_sale_that_fell_through_is_looked_at_again_after_a_week(listings):

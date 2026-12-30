@@ -220,6 +220,7 @@ def test_the_area_of_a_plot_is_not_one_to_live_in():
     ("filed", "kind"),
     [
         ("type-de-bien-immeuble usage-residentiel", Kind.BUILDING),
+        ("type-de-bien-immeuble usage-professionnel", Kind.OTHER),  # offices
         ("type-de-bien-bureau usage-professionnel", Kind.OTHER),
         ("type-de-bien-peniche usage-residentiel", None),  # for the user to say
     ],

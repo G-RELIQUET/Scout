@@ -486,6 +486,7 @@ def test_a_home_that_is_gone_is_seen_as_on_any_site(street):
     quai.adverts["A2"].at_the_door = PageGoneError("Plus en ligne.")
     del quai.adverts["A3"]
     street.read(after=DAY + HOUR)
+    street.read(after=DAY + HOUR)
     assert street.online("quai.example") == {"A1"}
 
 

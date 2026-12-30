@@ -133,8 +133,8 @@ class EstateCard(Sent):
     bedrooms: int | None
     energy_class: EnergyClass | None
     trips: list[TripTime]  # those of the search on the screen, in its order
-    photo: str | None
-    photo_count: int | None
+    photos: list[str]  # those of one listing, to look at in a list. The first one is shown
+    photo_count: int | None  # as the site says: there may be more there
     links: list[Link]  # one per listing, online first
     online: bool  # at least one of them
     lost: bool  # no longer online, but only because Scout has not seen it for a month

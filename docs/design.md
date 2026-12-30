@@ -8,7 +8,7 @@ On choisit un logement avec les yeux. Scout laisse donc la couleur aux photos : 
 
 | Élément | Règle |
 |---|---|
-| Photo | Grande, à coins ronds, sans bordure ni ombre. Le texte vient dessous. Trois petits signes seulement : la part de la recherche que le bien remplit en haut à gauche (« 95 % »), le cœur en haut à droite, le nombre de photos en bas à droite |
+| Photo | Grande, à coins ronds, sans bordure ni ombre. Le texte vient dessous. Trois petits signes seulement : la part de la recherche que le bien remplit en haut à gauche (« 95 % »), le cœur en haut à droite, le nombre de photos en bas à droite. Dans une liste, deux flèches font défiler les photos sans ouvrir la fiche. Elles ne paraissent qu'au passage de la souris, et restent là sur un écran tactile. Le nombre devient alors un rang, « 3/12 », et la dernière photo ramène à la première. Le site de l'annonce n'apprend rien de plus avant le premier clic : les autres photos ne sont demandées qu'ensuite |
 | Titre | Très grand, gras, serré. Un seul par page |
 | Bloc gris | Réunit ce qui va ensemble, sans bordure. Ce qui se pose dessus est blanc |
 | Bouton | Toujours rond. Noir pour ce que la personne est venue faire, gris pour le reste |
@@ -127,7 +127,7 @@ On trie vite, dans plusieurs onglets, et on ferme la page sans attendre.
 
 ## Accessible à tous
 
-- Tout se fait au clavier, dans l'ordre de lecture, avec un contour visible. Dans la grille, les flèches vont où elles pointent, quel que soit le nombre de biens par rangée.
+- Tout se fait au clavier, dans l'ordre de lecture, avec un contour visible. Dans la grille, les flèches vont où elles pointent, quel que soit le nombre de biens par rangée. Celles des photos sont pour la souris et le doigt : au clavier, l'album est sur la fiche.
 - Quand un élément disparaît, le clavier reprend à un endroit logique, jamais en haut de la page sans raison, ni sur un bouton qu'un second appui déclencherait.
 - La liste ne défile seule que pour montrer en entier le bien atteint au clavier. Jamais quand la fenêtre revient au premier plan : le clic tomberait sur un autre bien.
 - Dans une fenêtre de moins de 30rem de haut, rien ne reste collé à l'écran. C'est ce que voit une personne qui agrandit la page quatre fois.

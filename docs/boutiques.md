@@ -8,7 +8,7 @@ Edge, Brave et Opera installent les extensions du Chrome Web Store : deux dossie
 
 - **Une version publiée de Scout.** Les paquets se font depuis elle, jamais depuis un travail en cours ([comment la publier](../CONTRIBUTING.md#publier-une-version)).
 - **Une adresse e-mail réservée à cela.** Les boutiques affichent le nom et l'adresse de qui publie. N'y mettez pas votre adresse personnelle.
-- **La validation en deux étapes** sur le compte Google : le Chrome Web Store l'exige.
+- **La validation en deux étapes**, sur les deux comptes. Le Chrome Web Store l'exige du compte Google. Firefox l'exige du compte Mozilla : [une application de codes](https://blog.mozilla.org/addons/2021/03/11/two-factor-authentication-required-for-extension-developers/) ou [une clé d'accès](https://support.mozilla.org/en-US/kb/use-passkey-mozilla-account). Gardez les codes de secours de Mozilla : sans eux, un téléphone perdu ferme pour toujours le compte et l'extension.
 - **Des frais d'inscription chez Chrome**, à payer une seule fois. Le montant s'affiche à l'inscription. Aucuns frais ne sont annoncés chez Firefox.
 
 ## Faire les paquets

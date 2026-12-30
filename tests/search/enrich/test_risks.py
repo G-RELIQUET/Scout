@@ -9,11 +9,12 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from scout.core.codec import from_plain
-from scout.core.errors import PageGoneError, SiteBrokenError, SiteChangedError
+from scout.core.errors import PageGoneError, SiteChangedError
 from scout.core.geo import Towns, load_towns
 from scout.core.listing import Facts, Risk
 from scout.core.public import Service
 from scout.core.risks import Danger, Dangers
+from scout.search.enrich.base import ServiceClosedError
 from scout.search.enrich.risks import RiskReports
 from scout.search.sources.base import Page
 
@@ -313,7 +314,7 @@ def test_an_answer_of_another_shape_is_a_changed_service(answer):
 )
 def test_a_page_for_people_in_its_place_is_a_closed_service(answer):
     """That is what it answers while it is being repaired."""
-    with pytest.raises(SiteBrokenError, match="fermé pour le moment"):
+    with pytest.raises(ServiceClosedError, match="fermé pour le moment"):
         said(answer)
 
 

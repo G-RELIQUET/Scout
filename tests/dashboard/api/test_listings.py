@@ -181,7 +181,7 @@ def test_a_card_shows_what_its_listing_says(card, search_id, store):
         "bedrooms": 3,
         "energy_class": "D",
         "trips": [],
-        "photo": photos[0],
+        "photos": list(photos),
         "photo_count": 14,
         "links": [{"source": "Safti", "url": "https://agence.example/annonces/A1", "online": True}],
         "online": True,
@@ -223,8 +223,9 @@ def test_a_card_invents_nothing(card):
     assert silent == {
         *("kind", "kind_label", "city", "postcode", "price", "price_per_m2", "previous_price"),
         *("price_changed_at", "living_area", "land_area", "rooms", "bedrooms", "energy_class"),
-        *("photo", "photo_count", "published_at", "decision"),
+        *("photo_count", "published_at", "decision"),
     }
+    assert shown["photos"] == []
 
 
 def test_the_photos_of_the_demonstration_are_drawn(client, add, search_id):
@@ -232,7 +233,7 @@ def test_the_photos_of_the_demonstration_are_drawn(client, add, search_id):
     home = add(options={"photos": ("https://photos.example/1", "https://photos.example/2")})
     page = client.get(f"/api/estates/{home}").json()
     drawn = ["HTTPS://PHOTOS.EXAMPLE/1", "HTTPS://PHOTOS.EXAMPLE/2"]
-    assert (page["card"]["photo"], page["listings"][0]["photos"]) == (drawn[0], drawn)
+    assert (page["card"]["photos"], page["listings"][0]["photos"]) == (drawn, drawn)
 
 
 def test_photos_are_counted_when_the_listing_does_not_say_how_many(card):
@@ -304,7 +305,7 @@ def test_a_card_tells_all_that_its_listings_know(add, join, inbox, clock):
     (card,) = inbox()["estates"]
     assert (card["title"], card["price"], card["price_per_m2"]) == ("La moins chère", 310_000, 3100)
     assert (card["rooms"], card["energy_class"]) == (5, "D")
-    assert (card["photo"], card["photo_count"]) == (photo, 1)
+    assert (card["photos"], card["photo_count"]) == ([photo], 1)
     assert card["first_seen_at"] == "2026-12-23T09:00:00Z"
     assert card["published_at"] == "2026-12-22T09:00:00Z"
 
@@ -466,6 +467,7 @@ def test_a_site_that_only_lets_an_extract_be_shown_is_obeyed(add, page, store):
     assert 250 < len(listing["description"]) <= 301
     assert long.startswith(listing["description"].removesuffix("…"))
     assert (listing["photos"], answer["card"]["photo_count"]) == (list(photos[:1]), 4)
+    assert answer["card"]["photos"] == list(photos[:1]), "in the lists too"
     assert "La suite est sur la page de l'annonce" in listing["reserve"]
     short = add(options={"source": "safti", "description": "Maison de ville."})
     assert page(short)["listings"][0]["description"] == "Maison de ville."
