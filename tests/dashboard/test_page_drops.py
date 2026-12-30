@@ -106,6 +106,33 @@ def test_what_goes_down_meanwhile_is_told_without_moving_the_list(page, store, o
     page.wait_for("Maison du port", "ol.rows")
 
 
+def test_an_answer_that_comes_late_is_no_news(page, store, open_at, lowered):
+    """The top bar asked how Scout is doing before this page has shown its drops, and hears of it
+    after: the list went down for a drop that was already in it."""
+    source = """{
+      const { fetch } = window, held = new Promise((go) => { window.release = go; });
+      let first = true;
+      window.fetch = async (path, about) => {
+        const late = first && path === "/api/status";
+        if (late) first = false;
+        const answer = await fetch(path, about);
+        if (late) await held;
+        return answer;
+      };
+    }"""
+    script = page.ask("Page.addScriptToEvaluateOnNewDocument", source=source)["identifier"]
+    try:
+        open_at("/baisses", "Maison du lac")
+        page.wait_for("En marche", ".state")  # a later question, once the drop was seen
+        assert store.drops.news() == 0
+        page.run("window.release()")
+        time.sleep(0.5)
+        assert "nouvelle baisse" not in page.text()
+        assert page.run(COUNT) == ""
+    finally:
+        page.ask("Page.removeScriptToEvaluateOnNewDocument", identifier=script)
+
+
 def test_nothing_went_down_yet(page, open_at):
     open_at("/baisses", "Aucune baisse de prix pour l'instant")
     assert page.run("document.querySelector('.maybe')") is None

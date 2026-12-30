@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 
 import pytest
+import yaml
 
 from scout import __version__
 
@@ -31,6 +32,17 @@ def test_a_published_version_gets_the_file_that_people_install():
     assert "types: [published]" in workflow
     assert "--output=scout.zip" in workflow
     assert 'gh release upload "$TAG" scout.zip' in workflow
+
+
+def test_a_version_without_its_file_is_not_the_one_that_people_install():
+    """Its number was not the one of the code, or the file did not go through. As the latest
+    version, it would leave everybody with a link that leads nowhere."""
+    text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    *before, last = yaml.safe_load(text)["jobs"]["package"]["steps"]
+    assert "gh release upload" in before[-1]["run"]
+    assert last["if"] == "failure() || cancelled()"
+    assert 'gh release edit "$TAG" --prerelease' in last["run"]
+    assert last["env"] == before[-1]["env"]
 
 
 def test_its_number_is_read_where_the_code_writes_it():

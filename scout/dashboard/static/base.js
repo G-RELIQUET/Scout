@@ -707,6 +707,7 @@ const demo = h("aside", { class: "demo", "aria-label": "Démonstration", hidden:
   "Démonstration : ces annonces et leurs photos sont inventées. Tout s'efface à la fin.");
 const watchers = new Set();
 let lastStatus = null;
+let lastAsked = 0; // when its question was, for two may cross
 
 /** Calls `show(status)` now if it is known, then every ten seconds. See `StatusSent`.
  *  `status.silent` is true when the dashboard has stopped answering since. `status.askedAt` is a
@@ -719,12 +720,16 @@ export function onStatus(show) {
 /** Asks at once, for instance after a request to the loop. */
 export async function refreshStatus() {
   const askedAt = performance.now();
+  let status;
   try {
-    lastStatus = { ...(await api("/status")), askedAt };
+    status = { ...(await api("/status")), askedAt };
   } catch (error) {
     if (locked) return;
-    lastStatus = { ...lastStatus, silent: true };
+    status = { ...lastStatus, silent: true };
   }
+  if (askedAt < lastAsked) return; // a later question has had its answer: this one is too old
+  lastAsked = askedAt;
+  lastStatus = status;
   const [kind, words, address = "/etat", end = ""] = stateOf(lastStatus);
   // The page « État » says it by itself.
   const isNews = ![undefined, kind].includes(state.dataset.state) && location.pathname !== "/etat";

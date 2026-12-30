@@ -69,6 +69,27 @@ def test_each_limit_has_its_own_percentage(page, store, state):
         assert page.run(VALUES) == [60, 50]
 
 
+def test_the_percentages_come_with_the_page(page, store, state):
+    """Not after it: the top bar asks for the state of Scout too, and may have it later."""
+    source = """{
+      const { fetch } = window;
+      let first = true;
+      window.fetch = (path, about) => {
+        if (path !== "/api/status" || !first) return fetch(path, about);
+        first = false;
+        return new Promise(() => {});
+      };
+    }"""
+    script = page.ask("Page.addScriptToEvaluateOnNewDocument", source=source)["identifier"]
+    try:
+        with served(store) as address:
+            state(address)
+            assert page.text(".state") == "…"
+            assert page.run(VALUES) == [80, 72]
+    finally:
+        page.ask("Page.removeScriptToEvaluateOnNewDocument", identifier=script)
+
+
 def test_only_the_last_choice_counts(page, store, state):
     with served(store) as address:
         state(address)

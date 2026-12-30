@@ -52,6 +52,13 @@ def three(name: str) -> list[str]:
     return [f"https://agence.example/{name}-{rank}.jpg" for rank in (1, 2, 3)]
 
 
+def opened(page, address: str) -> None:
+    """The server of these tests draws the photos, as in the demonstration: the page says so above
+    the list, which goes down once the state of Scout is there. No arrow is aimed at before."""
+    page.go(address)
+    page.wait("document.querySelector('.demo').checkVisibility()")
+
+
 @pytest.fixture
 def base(page, store):
     with served(store, demo=drawn) as address:
@@ -62,7 +69,7 @@ def base(page, store):
 
 def test_the_arrows_show_the_other_photos_without_leaving_the_list(page, store, base):
     home = sell(store, "claire", *three("claire"))
-    page.go(base)
+    opened(page, base)
     page.wait_for("1/3", ".rows .number")
     here = page.run("location.href")
     for arrow, rank in ((RIGHT, 2), (RIGHT, 3), (RIGHT, 1), (LEFT, 3), (LEFT, 2)):
@@ -78,7 +85,7 @@ def test_the_arrows_show_the_other_photos_without_leaving_the_list(page, store, 
 
 def test_the_arrows_come_with_the_mouse(page, store, base):
     sell(store, "claire", *three("claire"))
-    page.go(base)
+    opened(page, base)
     page.wait_for("1/3", ".rows .number")
     if not page.run("matchMedia('(hover: hover) and (not (any-pointer: coarse))').matches"):
         assert page.run(SEEN) == "visible", "a finger hovers over nothing"
@@ -102,7 +109,7 @@ def test_there_is_no_arrow_when_there_is_nothing_more_to_see(
     page, store, base, photos, told, badge
 ):
     sell(store, "sobre", *(f"https://agence.example/{one}" for one in photos), **told)
-    page.go(base)
+    opened(page, base)
     page.wait_for("Maison sobre")
     assert not page.run("document.querySelector('.photos')")
     assert (page.run(f"{CARD}.querySelector('.number')?.textContent") or "") == badge
@@ -114,7 +121,7 @@ def test_a_site_that_allows_a_single_photo_is_obeyed(page, store, base):
     )
     store.sources.lets("exemple", Texts.EXTRACT)
     sell(store, "réservée", *three("réservée"))
-    page.go(base)
+    opened(page, base)
     page.wait_for("Maison réservée")
     assert not page.run("document.querySelector('.photos')")
     assert "-2.jpg" not in page.run("document.documentElement.outerHTML")
@@ -125,7 +132,7 @@ def test_no_other_photo_is_asked_for_before_the_first_click(page, store, base):
     came = "performance.getEntriesByType('resource')"
     asked = f"{came}.filter((one) => one.name.includes('absente')).length"
     sell(store, "vue", "https://a.example/1.jpg", *(f"https://a.example/absente-{n}" for n in "23"))
-    page.go(base)
+    opened(page, base)
     page.wait(f"{SRC} && {CARD}.querySelector('img').complete")
     assert page.run(asked) == 0
     turn(page, RIGHT)
@@ -135,7 +142,7 @@ def test_no_other_photo_is_asked_for_before_the_first_click(page, store, base):
 def test_a_photo_that_does_not_come_does_not_stop_the_others(page, store, base):
     photos = ("https://a.example/1.jpg", "https://a.example/absente", "https://a.example/3.jpg")
     sell(store, "trouée", *photos)
-    page.go(base)
+    opened(page, base)
     page.wait_for("1/3", ".rows .number")
     turn(page, RIGHT)
     page.wait(f"!{CARD}.querySelector('.photo img')")
@@ -148,7 +155,7 @@ def test_a_photo_that_failed_ahead_of_its_turn_leaves_the_drawing(page, store, b
     """Some browsers draw a question mark where it should be."""
     names = ("1.jpg", "2.jpg", "absente", "4.jpg")
     sell(store, "trouée", *(f"https://a.example/{name}" for name in names))
-    page.go(base)
+    opened(page, base)
     page.wait_for("1/4", ".rows .number")
     turn(page, RIGHT)
     page.wait(f"{ALONE} && {SRC}.includes('2.jpg')")
@@ -163,7 +170,7 @@ def test_a_photo_that_failed_ahead_of_its_turn_leaves_the_drawing(page, store, b
 
 def test_clicks_in_a_row_end_on_the_last_one(page, store, base):
     sell(store, "vive", *three("vive"))
-    page.go(base)
+    opened(page, base)
     page.wait_for("1/3", ".rows .number")
     page.run(f"for (let n = 0; n < 5; n++) document.querySelector('{RIGHT}').click()")
     page.wait_for("3/3", ".rows .number")
@@ -173,7 +180,7 @@ def test_clicks_in_a_row_end_on_the_last_one(page, store, base):
 def test_after_a_click_the_keys_act_on_this_home(page, store, base):
     """Not on the one that had the focus before. And they still go from a home to the next."""
     homes = {name: sell(store, name, *three(name), hours=n) for n, name in enumerate("abc")}
-    page.go(base)
+    opened(page, base)
     page.wait("document.querySelectorAll('.rows > li').length === 3")
     page.run("document.querySelectorAll('.rows .estate')[0].focus()")
     second = "document.querySelectorAll('.rows > li')[1]"
@@ -191,7 +198,7 @@ def test_after_a_click_the_keys_act_on_this_home(page, store, base):
 
 def test_a_sorted_home_keeps_the_photo_that_was_chosen(page, store, base):
     sell(store, "choisie", *three("choisie"))
-    page.go(base)
+    opened(page, base)
     page.wait_for("1/3", ".rows .number")
     turn(page, RIGHT)
     page.wait(f"{ALONE} && {SRC}.includes('choisie-2.jpg')")
@@ -214,7 +221,7 @@ def test_the_other_lists_have_them_too(page, store, base, address):
         store.listings.save(a_listing(options=dearer, price=price), at, whole_page=True)
     listings = store.board.estate(home).listings
     store.drops.note({tuple(one.id for one in listings): fallen(listings)}, START)
-    page.go(base + address)
+    opened(page, base + address)
     page.wait_for("1/3", ".estate .number")
     turn(page, ".estate .photos > .right")
     page.wait_for("2/3", ".estate .number")
@@ -226,7 +233,7 @@ def test_nothing_lies_over_the_arrows(page, store, base, width):
     """Neither the heart, nor the count, nor the share of the search."""
     sell(store, "serrée", *three("serrée"))
     page.size(width)
-    page.go(base)
+    opened(page, base)
     page.wait_for("1/3", ".rows .number")
     hidden = page.run("""[...document.querySelectorAll('.rows .photos > .button')].filter((one) => {
         const { x, y, width, height } = one.getBoundingClientRect();
