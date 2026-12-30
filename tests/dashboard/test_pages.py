@@ -66,11 +66,6 @@ def open_one(page: Browser, base: str, address: str) -> None:
     page.go(base + address)
 
 
-def complaints(page) -> list[str]:
-    """What the console says, but for the ground of the maps: no test has the Internet."""
-    return [one for one in page.said if "data.geopf.fr" not in one]
-
-
 @pytest.mark.parametrize("width", [1280, 320])
 @pytest.mark.parametrize("address", [*PAGES, "/?tab=stock", "/?tab=discarded"])
 def test_every_page_is_drawn(page, filled, address, width):
@@ -83,7 +78,7 @@ def test_every_page_is_drawn(page, filled, address, width):
         assert page.run(f"{part}.scrollWidth <= {part}.clientWidth"), f"{part} sticks out"
     fonts = "document.fonts.ready.then((fonts) => [...fonts].map((one) => one.status))"
     assert page.run(fonts) == ["loaded"]
-    assert complaints(page) == []
+    assert page.said == []
 
 
 @pytest.mark.parametrize("width", [320, 600, 1280])
@@ -165,7 +160,7 @@ def test_a_first_day_in_a_narrow_window_and_without_a_mouse(page):
         while page.run("document.querySelectorAll('.estate').length") != 5:
             page.go(address.partition("#")[0] + "suivi")
             page.wait("document.querySelectorAll('.estate').length")
-        assert complaints(page) == []
+        assert page.said == []
 
 
 def test_who_types_fast_does_not_get_another_town(page, filled):
@@ -418,7 +413,7 @@ def test_a_search_is_changed_where_it_is(page, store):
         page.wait_for("C'est enregistré.")
         [after] = store.searches.all()
         assert (after.id, after.get("price").setting.maximum) == (before.id, 365_000)
-        assert complaints(page) == []
+        assert page.said == []
 
 
 def test_a_radius_taken_back_leaves_nothing_to_correct(page, store):
@@ -749,7 +744,7 @@ def test_an_empty_list_does_not_blame_the_search_for_a_site_in_trouble(
         assert page.run("[...document.querySelectorAll('.foot a')].map((a) => a.text)") == ways
         assert ("Atlas" in page.text(".foot")) is (lost == 1)
         assert page.text(".top .state") == state
-        assert complaints(page) == []
+        assert page.said == []
 
 
 def test_a_scout_that_only_has_alerts_says_when_it_reads_them(page, store):
@@ -1573,7 +1568,7 @@ def test_what_a_site_keeps_on_its_page_is_to_be_read_there(page, store):
         silent = page.run("document.querySelector('.reasons li').textContent")
         assert "Non précisé" in silent, silent
         assert "DPE" not in silent
-        assert complaints(page) == []
+        assert page.said == []
 
 
 def sold_by(store: Store, *sites: str, together: bool = True) -> list[Listing]:
@@ -1633,7 +1628,7 @@ def test_a_listing_put_with_the_wrong_home_leaves_it_and_comes_back(page, store)
         assert "Vous avez séparé" not in page.text()
         assert "Vous l'avez remise avec ce bien." in page.text(".together")
         assert of_the_home(store, home) == ["orpi", "safti"]
-        assert complaints(page) == []
+        assert page.said == []
 
 
 def test_a_listing_taken_apart_is_a_home_to_look_at(page, store):
@@ -1660,7 +1655,7 @@ def test_a_listing_taken_apart_is_a_home_to_look_at(page, store):
         assert page.run("location.search") == f"?id={home}"
         assert page.text(".choice").startswith("Gardé")
         assert "Vous avez séparé" not in page.text()
-        assert complaints(page) == []
+        assert page.said == []
 
 
 def test_a_pasted_text_is_not_said_to_come_from_a_site(page, store):
@@ -1779,7 +1774,7 @@ def test_an_old_card_sorts_the_home_and_takes_it_back(page, store):
         until(lambda: store.decisions.get(one.property_id), "never sorted")
         page.click(f"{row} [aria-label^=Annuler]")
         until(lambda: store.decisions.get(one.property_id) is None, "never taken back")
-        assert complaints(page) == []
+        assert page.said == []
 
 
 def test_an_old_page_leads_to_the_home_once_it_is_sorted(page, store):
@@ -1923,7 +1918,7 @@ def test_a_listing_can_not_slip_code_into_the_page(page, store):
         assert plain_count(page) >= 3
         assert page.run("document.querySelectorAll('main script, img[src=x]').length") == 0
         assert "pris" not in page.run("document.title").replace(HOSTILE, "")
-        assert complaints(page) == []
+        assert page.said == []
 
 
 def plain_count(page: Browser) -> int:
@@ -2020,7 +2015,7 @@ def test_a_sentence_becomes_a_search_without_a_mouse(page, store, brain):
         assert new.get("radius").setting.kilometers == 15
         assert new.get("price").setting.maximum == 365_000, "the user has the last word"
         assert page.run("document.querySelector('.sentence')") is None, "from now on, by hand"
-        assert complaints(page) == []
+        assert page.said == []
 
 
 def test_a_saved_search_is_changed_by_hand_wishes_included(page, store):
@@ -2175,7 +2170,7 @@ def test_an_answer_that_comes_after_the_save_changes_nothing(page, store, brain)
         page.run("new Promise((go) => setTimeout(go, 200))")
         assert page.run(PRICE) == "200000"
         assert page.run("document.querySelector('.sentence, dialog')") is None
-        assert complaints(page) == []
+        assert page.said == []
 
 
 def test_the_page_is_not_stuck_while_claude_reads(page, store, brain):
@@ -2310,7 +2305,7 @@ def test_wishes_are_added_and_removed_without_a_mouse(page, store):
         page.wait_for("C'est enregistré.", ".save")
         assert store.searches.all()[0].wishes == ("lumineux",)
         assert page.run(CHIPS) == ["lumineux"]
-        assert complaints(page) == []
+        assert page.said == []
 
 
 def test_a_search_holds_twenty_wishes_and_no_more(page, store):
@@ -2386,7 +2381,7 @@ def test_the_demonstration_understands_a_simple_sentence(page):
         page.tab_to("Maximum")
         page.press("Enter")
         page.wait_for("C'est noté", ".save")
-        assert complaints(page) == []
+        assert page.said == []
 
 
 # --- The extension -------------------------------------------------------------------------
@@ -2413,5 +2408,5 @@ def test_a_page_gives_an_extension_the_right_to_send(page, store):
         second = ask(name="Chrome sur Mac", extension=itself)
         assert [one.id for one in store.browsers.all()] == [second["id"]]
         assert store.browsers.holds(first["token"]) is None
-        assert complaints(page) == []
+        assert page.said == []
         assert list(ask(name="", extension=itself)) == ["problem"]

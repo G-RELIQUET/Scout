@@ -89,7 +89,7 @@ def open_at(page, store):
             page.wait(f"{ANSWERED} && ({until})")
 
         yield go
-        assert [one for one in page.said if "data.geopf.fr" not in one] == []
+        assert page.said == []
         page.leave()
 
 
