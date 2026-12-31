@@ -27,6 +27,17 @@ def test_everybody_installs_the_last_published_version(guide):
     )
 
 
+def test_a_failed_update_does_not_leave_scout_stopped():
+    """One did, for a whole day: the file was missing, and nothing started Scout again."""
+    guide = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    update = guide.split("\n### Mettre à jour\n")[1].split("\n### ")[0]
+    file = f"{REPOSITORY}/releases/latest/download/scout.zip"
+    order = ["curl -fsSL -o /dev/null " + file, "lancez `scout stop`", "[étape 3]", "`scout start`"]
+    places = [update.index(step) for step in order]
+    assert places == sorted(places)
+    assert "`scout start`, que l'installation ait réussi ou non" in update
+
+
 def test_a_published_version_gets_the_file_that_people_install():
     workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
     assert "types: [published]" in workflow
