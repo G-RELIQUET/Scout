@@ -85,7 +85,7 @@ Gardez `--reinstall`. L'adresse est la même pour toutes les versions : sans lui
 | `is not on your PATH` | Rien pour l'instant : l'étape 4 le vérifie |
 | `unexpected argument '--managed-python'` | `uv` est trop ancien. Proposez `uv self update` ou, s'il refuse, une mise à jour par l'outil qui l'a installé (Homebrew, winget) |
 | `Executable already exists: scout` | Un autre programme porte ce nom. `--force` le remplacerait : jamais sans l'accord de la personne |
-| `Failed to download` | Réseau coupé ou filtré. Une version déjà installée marche toujours. Réessayez plus tard. Avec `404`, une version vient d'être publiée et son fichier n'est pas encore prêt : attendez cinq minutes |
+| `Failed to download` | Réseau coupé ou filtré. Une version déjà installée marche toujours : si vous la mettiez à jour, [relancez-la](#mettre-à-jour) sans attendre. Réessayez plus tard. Avec `404`, une version vient d'être publiée et son fichier n'est pas encore prêt : attendez cinq minutes |
 | Un conseil qui contient `uv tool install scout-immo` | Ne le suivez pas : sans l'adresse, `uv` chercherait sur PyPI. Reprenez la commande ci-dessus |
 
 ### Étape 4. Vérifier
@@ -139,7 +139,19 @@ Le reste est écrit pour elle. Donnez-lui les adresses complètes : https://gith
 
 ### Mettre à jour
 
-Lancez `scout stop`. S'il répond que Scout tourne encore dans une autre fenêtre, demandez-lui d'y faire `Ctrl` + `C`. Reprenez ensuite la commande de l'étape 3, puis l'étape 4, et relancez avec `scout start` si Scout tournait. Ses données sont conservées.
+Ses données sont conservées. Suivez l'ordre : une mise à jour ratée ne doit pas laisser Scout arrêté, car rien d'autre ne le relancerait.
+
+1. **Vérifiez que le fichier est là, avant d'arrêter quoi que ce soit.** Sous Windows : `curl.exe`, et `NUL` au lieu de `/dev/null`.
+
+   ```sh
+   curl -fsSL -o /dev/null https://github.com/G-RELIQUET/Scout/releases/latest/download/scout.zip
+   ```
+
+   Une erreur ? N'arrêtez pas Scout. Avec `404`, attendez cinq minutes et réessayez une fois. Sinon, ou si cela continue, dites-lui que la mise à jour n'est pas possible pour l'instant et que sa version actuelle marche toujours. Arrêtez-vous là.
+2. **Arrêtez Scout.** Notez si `scout status --json` donne `alive` à `true` dans `loop`, puis lancez `scout stop`. S'il répond que Scout tourne encore dans une autre fenêtre, demandez-lui d'y faire `Ctrl` + `C`.
+3. **Installez** avec la commande de l'[étape 3](#étape-3-installer).
+4. **Relancez avec `scout start`, que l'installation ait réussi ou non.** Si elle a échoué, la version d'avant est intacte. Si Scout était déjà arrêté au départ, demandez-lui d'abord si elle veut le lancer.
+5. **Vérifiez** avec l'[étape 4](#étape-4-vérifier), puis dites-lui la version installée et si Scout tourne.
 
 ### Désinstaller
 

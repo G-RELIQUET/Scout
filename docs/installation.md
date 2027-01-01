@@ -126,7 +126,7 @@ Le seuil d'arrêt et le rythme des passages se règlent, si besoin, dans un fich
 
 > Mets à jour Scout depuis https://github.com/G-RELIQUET/Scout.
 
-Scout s'arrête le temps de la mise à jour, puis repart. Vos données sont conservées.
+Scout s'arrête le temps de la mise à jour, puis repart. Vos données sont conservées. Si la mise à jour échoue, votre version d'avant marche toujours : si Scout est resté arrêté, tapez `scout start`.
 
 Une fois par jour, dès que vous avez une recherche, Scout demande à GitHub, le site qui le distribue, si une version plus récente est publiée. GitHub voit alors l'adresse Internet de votre ordinateur, rien d'autre sur vous. La page « État » vous prévient, et rien ne s'installe tout seul. Pour couper cette vérification : même page, « Me signaler les nouvelles versions ».
 
@@ -209,7 +209,7 @@ Vous pouvez aussi ouvrir un [ticket](https://github.com/G-RELIQUET/Scout/issues)
 
    S'il reste quelque chose à régler, Scout le dit. Voir [Quand ça bloque](#quand-ça-bloque).
 
-Pour mettre à jour, tapez `scout stop`, puis de nouveau la ligne de l'étape 4, puis `scout start`.
+Pour mettre à jour, tapez `scout stop`, puis de nouveau la ligne de l'étape 4, puis `scout start`. Tapez cette dernière commande même si la ligne de l'étape 4 a échoué : votre version d'avant est toujours là.
 
 ## Tout enlever à la main
 
